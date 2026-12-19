@@ -475,6 +475,112 @@ body[dir=rtl] .site-modal-note{border-left:0;border-right:3px solid var(--teal)}
   .shortlist-actions{justify-content:space-between}
 }
 
+/* SABIL Build a Tour studio */
+.tb-hero{position:relative;background:linear-gradient(100deg,rgba(20,43,53,.96) 0%,rgba(20,43,53,.88) 58%,rgba(20,43,53,.72) 100%),url("media/oasis-ubari-4x4.webp") center/cover;color:#fff;padding:66px 0 72px;overflow:hidden}
+body[dir=rtl] .tb-hero{background:linear-gradient(260deg,rgba(20,43,53,.96) 0%,rgba(20,43,53,.88) 58%,rgba(20,43,53,.72) 100%),url("media/oasis-ubari-4x4.webp") center/cover}
+.tb-hero-inner{display:grid;grid-template-columns:1.2fr .8fr;gap:42px;align-items:center}
+.tb-hero h2{color:#fff;font-size:clamp(32px,4.2vw,50px);line-height:1.12;margin:18px 0 16px}
+.tb-hero h2 em{color:#e6d5ab;font-style:normal}
+.tb-hero p{font-size:13.5px;line-height:1.85;color:#d2dcde;max-width:560px;margin:0}
+.tb-hero-badges{background:rgba(16,36,45,.86);backdrop-filter:blur(8px);border:1px solid rgba(184,155,95,.34);padding:22px 24px;display:grid;gap:14px}
+.tb-hero-badges>div{padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.1)}
+.tb-hero-badges>div:last-child{padding-bottom:0;border-bottom:0}
+.tb-hero-badges strong{display:block;font:700 13px Manrope,sans-serif;color:#e6d5ab;margin-bottom:3px}
+.tb-hero-badges small{display:block;font-size:11px;line-height:1.6;color:#c7d3d4}
+
+.tb-workspace{background:#e9ece7;padding:48px 0 92px}
+.tb-layout{display:grid;grid-template-columns:1.32fr .68fr;gap:24px;align-items:start}
+.tb-builder-col{display:grid;gap:20px}
+.tb-panel{background:#fff;border:1px solid #d4dbd6;padding:26px 26px 24px}
+.tb-panel-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.tb-panel h3{font:700 20px Manrope,sans-serif;color:var(--navy);margin:8px 0 0;letter-spacing:-.02em}
+
+.tb-presets-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tb-preset-card{border:1px solid #d4dbd6;background:#fbfcf9;padding:16px 18px;text-align:inherit;cursor:pointer;display:flex;flex-direction:column;gap:6px;transition:.16s}
+.tb-preset-card:hover{border-color:var(--navy);background:#fff}
+.tb-preset-card.active{background:var(--navy);border-color:var(--navy);color:#fff}
+.tb-preset-meta{font-size:10px;font-weight:700;letter-spacing:.1em;color:var(--bronze);text-transform:uppercase}
+.tb-preset-card strong{font:700 14.5px Manrope,sans-serif;color:var(--navy)}
+.tb-preset-card.active strong{color:#fff}
+.tb-preset-card p{font-size:11px;line-height:1.65;color:var(--muted);margin:0}
+.tb-preset-card.active p{color:#c7d3d4}
+
+.tb-picker-controls{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.tb-picker-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tb-pick-card{border:1px solid #dce2de;background:#fbfcf9;padding:15px 16px;display:flex;flex-direction:column;gap:10px;transition:.15s}
+.tb-pick-card.picked{background:#fff;border-color:var(--bronze);box-shadow:0 0 0 1px var(--bronze)}
+.tb-pick-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.tb-pick-kicker{font-size:9.5px;font-weight:700;letter-spacing:.1em;color:var(--muted);text-transform:uppercase;margin-bottom:4px}
+.tb-pick-kicker b{color:var(--bronze)}
+.tb-pick-card h4{font:700 14.5px Manrope,sans-serif;color:var(--navy);margin:0 0 3px;line-height:1.3}
+.tb-pick-card p{font-size:11px;line-height:1.5;color:var(--muted);margin:0}
+.tb-pick-meta{display:flex;gap:6px;flex-wrap:wrap}
+.tb-pick-meta span{font-size:10px;font-weight:600;color:#4a5a60;background:#eef2ef;padding:3px 7px}
+.tb-pick-acts{border-top:1px solid #e6ebe8;padding-top:10px;display:grid;gap:7px}
+.tb-pick-acts-label{font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--teal);text-transform:uppercase}
+.tb-act-check{display:flex;align-items:flex-start;gap:8px;font-size:11px;line-height:1.5;color:var(--ink);cursor:pointer}
+.tb-act-check input{margin-top:2px;flex:0 0 auto}
+.tb-act-check small{color:var(--muted)}
+
+.tb-prefs-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0 20px}
+.tb-prefs-grid label{display:flex;flex-direction:column;gap:7px;font-size:11px;font-weight:700;color:#46545a}
+.tb-prefs-grid input,.tb-prefs-grid select{width:100%;border:1px solid #d4dbd6;background:#fbfcf9;padding:11px 12px;color:var(--ink);font-size:12px;outline:none;border-radius:0}
+.tb-prefs-grid input:focus,.tb-prefs-grid select:focus{border-color:var(--teal);background:#fff}
+.tb-addons-title{font-size:11px;font-weight:700;color:var(--navy);margin-bottom:10px}
+.tb-addons-grid{display:grid;gap:9px}
+.tb-addon{display:flex;align-items:flex-start;gap:10px;background:#f8f8f4;border:1px solid #e1e6e2;padding:11px 13px;font-size:11.5px;line-height:1.55;color:#2f3f45;cursor:pointer}
+.tb-addon input{margin-top:2px;flex:0 0 auto}
+
+/* Sticky right itinerary summary */
+.tb-summary-col{position:sticky;top:98px}
+.tb-summary-card{background:#fff;border:1px solid #cfd7d2;padding:24px 22px}
+.tb-summary-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px}
+.tb-summary-head h3{font:700 19px Manrope,sans-serif;color:var(--navy);margin:6px 0 0}
+.tb-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#d8dfdb;border:1px solid #d8dfdb;margin-bottom:14px}
+.tb-metrics>div{background:#f8f8f4;padding:10px 8px;text-align:center}
+.tb-metrics strong{display:block;font:700 20px Manrope,sans-serif;color:var(--navy);line-height:1.1}
+.tb-metrics span{display:block;font-size:9.5px;color:var(--muted);margin-top:3px;font-weight:600}
+
+.tb-advisor{background:#eef3f2;border-left:3px solid var(--teal);padding:11px 13px;margin-bottom:16px;display:grid;gap:6px}
+body[dir=rtl] .tb-advisor{border-left:0;border-right:3px solid var(--teal)}
+.tb-advisor p{margin:0;font-size:11px;line-height:1.65;color:#233d45}
+
+.tb-stops-list{display:grid;gap:8px;max-height:310px;overflow-y:auto;margin-bottom:18px;padding-right:2px}
+.tb-stops-empty{padding:20px 14px;text-align:center;font-size:11.5px;color:var(--muted);background:#f8f8f4;border:1px dashed #cfd7d2}
+.tb-stop-row{border:1px solid #e1e6e2;background:#fbfcf9;padding:10px 11px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.tb-stop-main{display:flex;align-items:flex-start;gap:9px;min-width:0}
+.tb-day-pill{flex:0 0 auto;background:var(--navy);color:#e6d5ab;font-size:9.5px;font-weight:700;padding:3px 7px;letter-spacing:.04em;white-space:nowrap}
+.tb-stop-main strong{display:block;font-size:12px;color:var(--navy);line-height:1.3}
+.tb-stop-main small{display:block;font-size:10px;color:var(--muted);margin-top:2px;line-height:1.4}
+.tb-stop-controls{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+.tb-day-stepper{display:inline-flex;align-items:center;border:1px solid #cfd7d2;background:#fff}
+.tb-day-stepper button{border:0;background:transparent;width:22px;height:24px;cursor:pointer;font-weight:700;color:var(--navy);padding:0}
+.tb-day-stepper button:hover{background:#eef2ef}
+.tb-day-stepper span{font-size:10.5px;font-weight:700;padding:0 5px;color:var(--ink)}
+.tb-icon-btn{border:1px solid #d4dbd6;background:#fff;width:24px;height:24px;display:grid;place-items:center;cursor:pointer;font-size:11px;color:var(--navy);padding:0}
+.tb-icon-btn:disabled{opacity:.35;cursor:not-allowed}
+.tb-icon-btn:hover:not(:disabled){background:#eef2ef}
+.tb-remove-btn{color:#9a3d33}
+
+.tb-submit-box{border-top:1px solid var(--line);padding-top:18px}
+.tb-submit-box h4{font:700 15px Manrope,sans-serif;color:var(--navy);margin:0 0 6px}
+.tb-submit-box .button{width:100%}
+.tb-evisa-link-row{margin-top:14px;padding-top:12px;border-top:1px solid #eef0ed}
+
+@media(max-width:1080px){
+  .tb-hero-inner,.tb-layout{grid-template-columns:1fr}
+  .tb-summary-col{position:static}
+}
+@media(max-width:680px){
+  .tb-hero{padding:48px 0 54px}
+  .tb-workspace{padding:32px 0 64px}
+  .tb-panel,.tb-summary-card{padding:20px 16px}
+  .tb-presets-grid,.tb-picker-grid,.tb-prefs-grid{grid-template-columns:1fr}
+  .tb-stop-row{flex-direction:column;align-items:stretch}
+  .tb-stop-controls{justify-content:flex-end}
+}
+
+
 
 
 

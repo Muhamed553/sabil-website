@@ -234,10 +234,7 @@
     byId("shortlistSub").textContent = names;
     const reqLink = byId("shortlistRequest");
     if (reqLink) {
-      const summary = encodeURIComponent(
-        `Custom Libya Tour enquiry (${picked.length} sites, ~${estDays} days): ${picked.map((s) => s.name_en).join(", ")}`
-      );
-      reqLink.href = `contact.html?service=Travel&notes=${summary}#contact`;
+      reqLink.href = "build-tour.html";
     }
     tray.classList.remove("hidden");
   }
@@ -314,14 +311,19 @@
       "تشمل جميع رحلات سبيل الكفالة السياحية المرخصة والمرشدين المحليين والتنقل وتنسيق التصاريح."
     )}</div>
         <div class="site-modal-footer">
-          <a class="button button-bronze" href="contact.html?service=Travel&notes=${encodeURIComponent(
-            "Interested in visiting " + site.name_en
-          )}#contact">${tr("Enquire about this site", "استفسر عن زيارة هذا المعلم")}</a>
+          <button class="button button-bronze" id="modalOpenBuilder" type="button">${tr("Build a tour with this site →", "صمّم رحلة تشمل هذا المعلم ←")}</button>
           <a class="text-link" href="evisa.html">${tr("Check Libya eVisa requirements →", "راجع متطلبات التأشيرة الإلكترونية ←")}</a>
         </div>
       </div>`;
 
     byId("modalSaveBtn")?.addEventListener("click", () => toggleShortlist(site.id));
+    byId("modalOpenBuilder")?.addEventListener("click", () => {
+      if (!state.shortlist.includes(site.id)) {
+        state.shortlist.push(site.id);
+        saveShortlist();
+      }
+      location.href = "build-tour.html";
+    });
     body.querySelectorAll("[data-thumb]").forEach((tBtn) =>
       tBtn.addEventListener("click", () => {
         const img = byId("siteModalMainImg");

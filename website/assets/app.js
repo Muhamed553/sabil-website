@@ -11,6 +11,7 @@ const I18N_TEXT={
   "Home":"الرئيسية",
   "Divisions":"القطاعات",
   "Destinations":"الوجهات",
+  "Build a Tour":"صمّم رحلتك",
   "Libya eVisa":"التأشيرة الإلكترونية",
   "Business Solutions":"حلول الأعمال",
   "About SABIL":"عن سبيل",
@@ -110,6 +111,7 @@ const I18N_TITLES={
   "SABIL | Integrated Services Group":"سبيل | مجموعة الخدمات المتكاملة",
   "SABIL | Our Divisions":"سبيل | قطاعاتنا",
   "SABIL | Discover Libya Destinations":"سبيل | اكتشف وجهات ليبيا",
+  "SABIL | Build Your Libya Tour":"سبيل | صمّم رحلتك إلى ليبيا",
   "SABIL | Libya eVisa Assistance":"سبيل | مساعدة التأشيرة الإلكترونية إلى ليبيا",
   "SABIL | Travel":"سبيل | السفر",
   "SABIL | Mobility":"سبيل | التنقل",
@@ -185,7 +187,7 @@ function applyLanguage(lang){
     translateTextNode(el,language);
   });
   $$("#enquiryForm label, #accountProfileForm label").forEach(l=>translateLabel(l,language));
-  $$("#enquiryForm input[placeholder], #enquiryForm textarea[placeholder], #accountProfileForm input[placeholder], #evisaForm input[placeholder], #evisaForm textarea[placeholder]").forEach(el=>{
+  $$("#enquiryForm input[placeholder], #enquiryForm textarea[placeholder], #accountProfileForm input[placeholder], #evisaForm input[placeholder], #evisaForm textarea[placeholder], #tbQuoteForm input[placeholder]").forEach(el=>{
     if(!el.dataset.phEn) el.dataset.phEn=el.placeholder;
     const ar=I18N_PLACEHOLDERS[el.dataset.phEn];
     if(ar) el.placeholder=isAr?ar:el.dataset.phEn;
