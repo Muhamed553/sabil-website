@@ -220,6 +220,6 @@ body[dir=rtl] .service-media .service-badge{left:auto;right:16px}
   .media-diptych figure{height:210px}
 }
 .footer-bottom{align-items:center}
-.footer-partner{display:inline-flex;align-items:center;background:rgba(245,245,240,.95);padding:6px 12px;border-radius:4px}
-.footer-lmp-logo{display:block;height:28px;width:auto}
+.footer-partner{display:inline-flex;align-items:center;background:transparent;padding:0}
+.footer-lmp-logo{display:block;height:36px;width:auto}
 
