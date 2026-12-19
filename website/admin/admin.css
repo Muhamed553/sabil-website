@@ -132,6 +132,19 @@ footer{padding:20px 0;color:#95a09f;font-size:10px}
 .login-card button{width:100%}
 .login-error{color:#a84c42;font-size:12px;min-height:18px;margin-top:10px}
 
-@media(max-width:1020px){.stats-six{grid-template-columns:repeat(2,1fr)}.split-layout{grid-template-columns:1fr}.split-list{max-height:300px}}
-@media(max-width:850px){.layout{grid-template-columns:1fr}.sidebar{flex-direction:row;flex-wrap:wrap;gap:6px;padding:10px 14px;border-right:0;border-bottom:1px solid var(--line);position:sticky;top:72px;z-index:5}.side-label,.side-note{display:none}.nav{width:auto;padding:9px 12px;gap:6px}main{padding:24px 16px}.page-heading h1{font-size:24px}.detail-grid,.edit-row{grid-template-columns:1fr}.topbar{padding:0 16px}.top-actions{gap:10px}.top-actions #adminIdentity,.top-actions .gmail-pill{display:none}}
-@media(max-width:520px){.stats,.stats-six{grid-template-columns:1fr}.toolbar{flex-direction:column}.toolbar select{width:100%}.panel{padding:15px}}
+/* Operations desks: Quotations, Bookings & Payments */
+.stats-three{grid-template-columns:repeat(3,1fr)}
+.ops-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.inline-status-cell{display:flex;align-items:center;gap:6px}
+.inline-select{border:1px solid #dce3dd;border-radius:6px;padding:6px 8px;font:11px Manrope,Arial,sans-serif;color:var(--ink);background:#fff;width:auto}
+.btn.sm{padding:6px 10px;font-size:11px}
+.quick-actions-bar{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 4px}
+.status.draft,.status.requested,.status.pending{background:#f7efdc;color:#8b6a2f}
+.status.quoted,.status.in_progress,.status.submitted{background:#e8eef3;color:#3d5e72}
+.status.confirmed,.status.completed{background:#e4f0e9;color:#356b52}
+.status.expired,.status.cancelled,.status.refunded{background:#f7e9e6;color:#985449}
+
+@media(max-width:1020px){.stats-six,.stats-three{grid-template-columns:repeat(2,1fr)}.split-layout{grid-template-columns:1fr}.split-list{max-height:300px}}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.sidebar{flex-direction:row;flex-wrap:wrap;gap:6px;padding:10px 14px;border-right:0;border-bottom:1px solid var(--line);position:sticky;top:72px;z-index:5}.side-label,.side-note{display:none}.nav{width:auto;padding:9px 12px;gap:6px}main{padding:24px 16px}.page-heading h1{font-size:24px}.detail-grid,.edit-row,.ops-form-grid{grid-template-columns:1fr}.topbar{padding:0 16px}.top-actions{gap:10px}.top-actions #adminIdentity,.top-actions .gmail-pill{display:none}}
+@media(max-width:520px){.stats,.stats-six,.stats-three{grid-template-columns:1fr}.toolbar{flex-direction:column}.toolbar select{width:100%}.panel{padding:15px}}
+

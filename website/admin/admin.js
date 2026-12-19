@@ -10,6 +10,9 @@ const state = {
   mailSelected: null,
   evisaItems: [],
   evisaSelected: null,
+  quotations: [],
+  bookings: [],
+  payments: [],
   gmail: { connected: false, senderEmail: null, connectedAt: null },
 };
 
@@ -24,6 +27,20 @@ const EVISA_STATUSES = [
   ["withdrawn", "Withdrawn"],
 ];
 
+const QUOTE_STATUSES = ["draft", "sent", "accepted", "rejected", "expired"];
+const BOOKING_STATUSES = ["requested", "confirmed", "in_progress", "completed", "cancelled"];
+const PAYMENT_STATUSES = ["pending", "submitted", "verified", "rejected", "refunded"];
+const BOOKING_TYPE_LABELS = {
+  travel: "Travel",
+  mobility: "Mobility",
+  hospitality: "Hospitality",
+  equipment: "Media & Equipment",
+  academy: "Discovery",
+  events: "Events",
+  outdoor: "Outdoor",
+  business_solutions: "Business Solutions",
+};
+
 const fmtDate = (v) => {
   if (!v) return "—";
   const value = String(v);
@@ -31,6 +48,11 @@ const fmtDate = (v) => {
   const date = new Date(normalized);
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
 };
+const fmtMoney = (minor, currency = "LYD") => {
+  const amt = (Number(minor || 0) / 100).toFixed(2);
+  return `${amt} ${currency || "LYD"}`;
+};
+const toMinor = (v) => Math.max(0, Math.round((Number(v) || 0) * 100));
 const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const statusLabel = (s) => (s || "new").replaceAll("_", " ");
@@ -99,7 +121,7 @@ function updateGmailUI(g) {
 }
 
 function showView(name, updateHash = true) {
-  const validViews = ["overview", "enquiries", "mail", "evisa", "customers"];
+  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "payments", "customers"];
   const target = validViews.includes(name) ? name : "overview";
   state.view = target;
   $$(".view").forEach((v) => v.classList.add("hidden"));
@@ -110,6 +132,9 @@ function showView(name, updateHash = true) {
   if (target === "enquiries") loadEnquiries();
   if (target === "mail") loadMailDesk();
   if (target === "evisa") loadEvisaDesk();
+  if (target === "quotations") loadQuotations();
+  if (target === "bookings") loadBookings();
+  if (target === "payments") loadPayments();
   if (target === "customers") loadCustomers();
 }
 
@@ -171,6 +196,14 @@ async function loadOverview() {
     $("#statEvisaPending").textContent = evPending;
     $("#statEvisaTotal").textContent = `Of ${evTotal} total applications`;
     $("#evisaPendingCount").textContent = evPending;
+    const qTotal = d.stats.quotations_total ?? 0;
+    const bkActive = d.stats.bookings_active ?? 0;
+    const payVer = d.stats.payments_verified ?? 0;
+    if ($("#statQuotations")) $("#statQuotations").textContent = qTotal;
+    if ($("#statBookings")) $("#statBookings").textContent = bkActive;
+    if ($("#statPayments")) $("#statPayments").textContent = payVer;
+    if ($("#quotationsCount")) $("#quotationsCount").textContent = qTotal;
+    if ($("#bookingsActiveCount")) $("#bookingsActiveCount").textContent = bkActive;
     if (d.gmail) updateGmailUI(d.gmail);
     $("#recentTable").innerHTML = enquiryRows(d.recent || []);
     $("#recentEvisaTable").innerHTML = evisaOverviewRows(d.recentEvisa || []);
@@ -255,6 +288,10 @@ async function openEnquiry(id) {
         )}</textarea></div>
         <button id="saveEnquiry" class="btn primary" type="button">Save changes</button>
       </div>
+      <div class="quick-actions-bar">
+        <button id="enquiryToQuote" class="btn secondary" type="button">Issue quotation →</button>
+        <button id="enquiryToBooking" class="btn secondary" type="button">Create booking →</button>
+      </div>
       <div class="reply-section">
         <label class="eyebrow">EMAIL REPLY HISTORY</label>
         <div id="detailReplies">${renderReplyHistoryHtml(e.replies)}</div>
@@ -275,6 +312,14 @@ async function openEnquiry(id) {
       </div>`;
 
     $("#detailPanel").classList.remove("hidden");
+    $("#enquiryToQuote")?.addEventListener("click", async () => {
+      showView("quotations");
+      await openNewQuoteForm(e.id);
+    });
+    $("#enquiryToBooking")?.addEventListener("click", async () => {
+      showView("bookings");
+      await openNewBookingForm(e.customer_id, e.id, e.division_id);
+    });
     $("#saveEnquiry").addEventListener("click", async () => {
       const b = $("#saveEnquiry");
       b.disabled = true;
@@ -615,6 +660,325 @@ async function openEvisaItem(id) {
   }
 }
 
+/* ---------- QUOTATIONS ---------- */
+function updateQuoteTotalPreview() {
+  const cur = $("#qCurrency")?.value || "LYD";
+  const total = toMinor($("#qSubtotal")?.value) + toMinor($("#qFees")?.value);
+  if ($("#qTotalPreview")) $("#qTotalPreview").value = fmtMoney(total, cur);
+}
+
+async function populateQuoteEnquiries(preselectId = "") {
+  const sel = $("#qEnquiryId");
+  if (!sel) return;
+  try {
+    const d = await api("/admin-api/enquiries");
+    state.enquiries = d.items || [];
+    sel.innerHTML =
+      '<option value="">Select an enquiry…</option>' +
+      state.enquiries
+        .map(
+          (e) =>
+            `<option value="${esc(e.id)}">${esc(e.full_name)} — ${esc(e.subject || e.division_name || "General enquiry")} (${esc(
+              statusLabel(e.status)
+            )})</option>`
+        )
+        .join("");
+    if (preselectId) sel.value = preselectId;
+  } catch (err) {
+    notify(err.message, true);
+  }
+}
+
+async function openNewQuoteForm(preselectEnquiryId = "") {
+  $("#newQuotePanel").classList.remove("hidden");
+  await populateQuoteEnquiries(preselectEnquiryId);
+  updateQuoteTotalPreview();
+  $("#newQuotePanel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function loadQuotations() {
+  try {
+    const d = await api("/admin-api/quotations");
+    state.quotations = d.items || [];
+    if ($("#quotationsCount")) $("#quotationsCount").textContent = state.quotations.length;
+    renderQuotations();
+  } catch (e) {
+    notify(e.message, true);
+  }
+}
+
+function renderQuotations() {
+  const q = ($("#searchQuotations")?.value || "").toLowerCase().trim();
+  const st = $("#quoteStatusFilter")?.value || "";
+  const rows = state.quotations.filter((item) => {
+    if (st && item.status !== st) return false;
+    if (!q) return true;
+    return `${item.quote_number} ${item.full_name || ""} ${item.email || ""} ${item.enquiry_subject || ""}`
+      .toLowerCase()
+      .includes(q);
+  });
+  $("#quotationsTable").innerHTML = rows.length
+    ? `<table><thead><tr><th>Quote #</th><th>Customer / Enquiry</th><th>Breakdown</th><th>Valid Until</th><th>Status</th><th>Update</th></tr></thead><tbody>${rows
+        .map(
+          (item) => `<tr>
+            <td class="customer">${esc(item.quote_number)}<span class="subline">${esc(fmtDate(item.created_at))}</span></td>
+            <td><span class="customer">${esc(item.full_name || "—")}</span><span class="subline">${esc(
+            item.enquiry_subject || item.email || ""
+          )}</span></td>
+            <td><strong>${esc(fmtMoney(item.total_minor, item.currency))}</strong><span class="subline">Sub: ${esc(
+            fmtMoney(item.subtotal_minor, item.currency)
+          )} · Fees: ${esc(fmtMoney(item.fees_minor, item.currency))}</span></td>
+            <td>${esc(item.valid_until || "—")}</td>
+            <td><span class="status ${esc(item.status)}">${esc(statusLabel(item.status))}</span></td>
+            <td><div class="inline-status-cell">
+              <select class="inline-select" data-q-status="${esc(item.id)}">${QUOTE_STATUSES.map(
+            (s) => `<option value="${s}" ${item.status === s ? "selected" : ""}>${statusLabel(s)}</option>`
+          ).join("")}</select>
+              <button class="btn secondary sm" data-save-q="${esc(item.id)}" type="button">Save</button>
+              <button class="text-btn" data-pay-q="${esc(item.id)}" type="button">+ Pay</button>
+            </div></td>
+          </tr>`
+        )
+        .join("")}</tbody></table>`
+    : '<div class="empty">No quotations recorded yet. Click "+ New quotation" to issue one.</div>';
+
+  $$("[data-save-q]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.saveQ;
+      const status = $(`[data-q-status="${CSS.escape(id)}"]`)?.value;
+      btn.disabled = true;
+      try {
+        await api(`/admin-api/quotations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
+        notify("Quotation updated.");
+        await loadQuotations();
+      } catch (err) {
+        notify(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    })
+  );
+  $$("[data-pay-q]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const item = state.quotations.find((x) => x.id === btn.dataset.payQ);
+      showView("payments");
+      await openNewPaymentForm({ quotationId: item?.id || "", amountMinor: item?.total_minor || 0, currency: item?.currency || "LYD" });
+    })
+  );
+}
+
+/* ---------- BOOKINGS ---------- */
+async function populateBookingRefs(preCustomerId = "", preEnquiryId = "", preType = "") {
+  const cSel = $("#bkCustomerId");
+  const eSel = $("#bkEnquiryId");
+  try {
+    const [cd, ed] = await Promise.all([api("/admin-api/customers"), api("/admin-api/enquiries")]);
+    state.customers = cd.items || [];
+    state.enquiries = ed.items || [];
+    if (cSel) {
+      cSel.innerHTML =
+        '<option value="">Select customer…</option>' +
+        state.customers.map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} (${esc(c.email || c.phone || "no contact")})</option>`).join("");
+      if (preCustomerId) cSel.value = preCustomerId;
+    }
+    if (eSel) {
+      eSel.innerHTML =
+        '<option value="">None</option>' +
+        state.enquiries
+          .map((e) => `<option value="${esc(e.id)}" data-cust="${esc(e.customer_id || "")}">${esc(e.full_name)} — ${esc(e.subject || "Enquiry")}</option>`)
+          .join("");
+      if (preEnquiryId) eSel.value = preEnquiryId;
+    }
+    if (preType && $("#bkType") && BOOKING_TYPE_LABELS[preType]) $("#bkType").value = preType;
+  } catch (err) {
+    notify(err.message, true);
+  }
+}
+
+async function openNewBookingForm(preCustomerId = "", preEnquiryId = "", preType = "") {
+  $("#newBookingPanel").classList.remove("hidden");
+  await populateBookingRefs(preCustomerId, preEnquiryId, preType);
+  $("#newBookingPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function loadBookings() {
+  try {
+    const d = await api("/admin-api/bookings");
+    state.bookings = d.items || [];
+    const activeCount = state.bookings.filter((b) => !["completed", "cancelled"].includes(b.status)).length;
+    if ($("#bookingsActiveCount")) $("#bookingsActiveCount").textContent = activeCount;
+    renderBookings();
+  } catch (e) {
+    notify(e.message, true);
+  }
+}
+
+function renderBookings() {
+  const q = ($("#searchBookings")?.value || "").toLowerCase().trim();
+  const st = $("#bookingStatusFilter")?.value || "";
+  const rows = state.bookings.filter((item) => {
+    if (st && item.status !== st) return false;
+    if (!q) return true;
+    return `${item.booking_number} ${item.full_name || ""} ${item.email || ""} ${item.booking_type || ""}`
+      .toLowerCase()
+      .includes(q);
+  });
+  $("#bookingsTable").innerHTML = rows.length
+    ? `<table><thead><tr><th>Booking #</th><th>Customer</th><th>Division</th><th>Dates</th><th>Total</th><th>Status</th><th>Update</th></tr></thead><tbody>${rows
+        .map(
+          (item) => `<tr>
+            <td class="customer">${esc(item.booking_number)}<span class="subline">${esc(fmtDate(item.created_at))}</span></td>
+            <td><span class="customer">${esc(item.full_name || "—")}</span><span class="subline">${esc(
+            item.email || item.phone || ""
+          )}</span></td>
+            <td>${esc(BOOKING_TYPE_LABELS[item.booking_type] || item.booking_type)}</td>
+            <td>${esc(item.start_date || "—")}${item.end_date ? " → " + esc(item.end_date) : ""}</td>
+            <td><strong>${esc(fmtMoney(item.total_minor, item.currency))}</strong></td>
+            <td><span class="status ${esc(item.status)}">${esc(statusLabel(item.status))}</span></td>
+            <td><div class="inline-status-cell">
+              <select class="inline-select" data-bk-status="${esc(item.id)}">${BOOKING_STATUSES.map(
+            (s) => `<option value="${s}" ${item.status === s ? "selected" : ""}>${statusLabel(s)}</option>`
+          ).join("")}</select>
+              <button class="btn secondary sm" data-save-bk="${esc(item.id)}" type="button">Save</button>
+              <button class="text-btn" data-pay-bk="${esc(item.id)}" type="button">+ Pay</button>
+            </div></td>
+          </tr>`
+        )
+        .join("")}</tbody></table>`
+    : '<div class="empty">No bookings scheduled yet. Click "+ New booking" to create one.</div>';
+
+  $$("[data-save-bk]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.saveBk;
+      const status = $(`[data-bk-status="${CSS.escape(id)}"]`)?.value;
+      btn.disabled = true;
+      try {
+        await api(`/admin-api/bookings/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
+        notify("Booking updated.");
+        await loadBookings();
+      } catch (err) {
+        notify(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    })
+  );
+  $$("[data-pay-bk]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const item = state.bookings.find((x) => x.id === btn.dataset.payBk);
+      showView("payments");
+      await openNewPaymentForm({ bookingId: item?.id || "", amountMinor: item?.total_minor || 0, currency: item?.currency || "LYD" });
+    })
+  );
+}
+
+/* ---------- PAYMENTS ---------- */
+async function populatePaymentRefs({ bookingId = "", quotationId = "", amountMinor = 0, currency = "LYD" } = {}) {
+  const bSel = $("#payBookingId");
+  const qSel = $("#payQuoteId");
+  try {
+    const [bd, qd] = await Promise.all([api("/admin-api/bookings"), api("/admin-api/quotations")]);
+    state.bookings = bd.items || [];
+    state.quotations = qd.items || [];
+    if (bSel) {
+      bSel.innerHTML =
+        '<option value="">None</option>' +
+        state.bookings
+          .map(
+            (b) =>
+              `<option value="${esc(b.id)}">${esc(b.booking_number)} — ${esc(b.full_name || "")} (${esc(
+                fmtMoney(b.total_minor, b.currency)
+              )})</option>`
+          )
+          .join("");
+      if (bookingId) bSel.value = bookingId;
+    }
+    if (qSel) {
+      qSel.innerHTML =
+        '<option value="">None</option>' +
+        state.quotations
+          .map(
+            (q) =>
+              `<option value="${esc(q.id)}">${esc(q.quote_number)} — ${esc(q.full_name || "")} (${esc(
+                fmtMoney(q.total_minor, q.currency)
+              )})</option>`
+          )
+          .join("");
+      if (quotationId) qSel.value = quotationId;
+    }
+    if (amountMinor > 0 && $("#payAmount")) $("#payAmount").value = (Number(amountMinor) / 100).toFixed(2);
+    if (currency && $("#payCurrency")) $("#payCurrency").value = currency;
+  } catch (err) {
+    notify(err.message, true);
+  }
+}
+
+async function openNewPaymentForm(opts = {}) {
+  $("#newPaymentPanel").classList.remove("hidden");
+  await populatePaymentRefs(opts);
+  $("#newPaymentPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function loadPayments() {
+  try {
+    const d = await api("/admin-api/payments");
+    state.payments = d.items || [];
+    renderPayments();
+  } catch (e) {
+    notify(e.message, true);
+  }
+}
+
+function renderPayments() {
+  const q = ($("#searchPayments")?.value || "").toLowerCase().trim();
+  const st = $("#paymentStatusFilter")?.value || "";
+  const rows = state.payments.filter((item) => {
+    if (st && item.status !== st) return false;
+    if (!q) return true;
+    return `${item.reference || ""} ${item.customer_name || ""} ${item.booking_number || ""} ${item.quote_number || ""}`
+      .toLowerCase()
+      .includes(q);
+  });
+  $("#paymentsTable").innerHTML = rows.length
+    ? `<table><thead><tr><th>Amount</th><th>Customer / Linked Record</th><th>Method &amp; Ref</th><th>Received</th><th>Status</th><th>Update</th></tr></thead><tbody>${rows
+        .map(
+          (item) => `<tr>
+            <td class="customer">${esc(fmtMoney(item.amount_minor, item.currency))}</td>
+            <td><span class="customer">${esc(item.customer_name || "—")}</span><span class="subline">${esc(
+            [item.booking_number, item.quote_number].filter(Boolean).join(" · ") || "Unlinked"
+          )}</span></td>
+            <td>${esc(statusLabel(item.method))}<span class="subline">${esc(item.reference || "No reference")}</span></td>
+            <td>${esc(fmtDate(item.received_at || item.created_at))}</td>
+            <td><span class="status ${esc(item.status)}">${esc(statusLabel(item.status))}</span></td>
+            <td><div class="inline-status-cell">
+              <select class="inline-select" data-pay-status="${esc(item.id)}">${PAYMENT_STATUSES.map(
+            (s) => `<option value="${s}" ${item.status === s ? "selected" : ""}>${statusLabel(s)}</option>`
+          ).join("")}</select>
+              <button class="btn secondary sm" data-save-pay="${esc(item.id)}" type="button">Save</button>
+            </div></td>
+          </tr>`
+        )
+        .join("")}</tbody></table>`
+    : '<div class="empty">No payments recorded yet. Click "+ Record payment" to log one.</div>';
+
+  $$("[data-save-pay]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.savePay;
+      const status = $(`[data-pay-status="${CSS.escape(id)}"]`)?.value;
+      btn.disabled = true;
+      try {
+        await api(`/admin-api/payments/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
+        notify("Payment status updated.");
+        await loadPayments();
+      } catch (err) {
+        notify(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    })
+  );
+}
+
 /* ---------- CUSTOMERS ---------- */
 async function loadCustomers() {
   try {
@@ -649,10 +1013,119 @@ $("#refreshOverview").addEventListener("click", loadOverview);
 $("#refreshEnquiries").addEventListener("click", loadEnquiries);
 $("#refreshMail").addEventListener("click", loadMailDesk);
 $("#refreshEvisa").addEventListener("click", loadEvisaDesk);
+$("#refreshQuotations")?.addEventListener("click", loadQuotations);
+$("#refreshBookings")?.addEventListener("click", loadBookings);
+$("#refreshPayments")?.addEventListener("click", loadPayments);
 $("#refreshCustomers").addEventListener("click", loadCustomers);
 $("#closeDetail").addEventListener("click", () => $("#detailPanel").classList.add("hidden"));
 $("#connectGmailBtn").addEventListener("click", () => {
   location.href = API + "/auth/gmail/start";
+});
+
+$("#toggleNewQuote")?.addEventListener("click", () => {
+  if ($("#newQuotePanel").classList.contains("hidden")) openNewQuoteForm();
+  else $("#newQuotePanel").classList.add("hidden");
+});
+$("#closeNewQuote")?.addEventListener("click", () => $("#newQuotePanel").classList.add("hidden"));
+["#qSubtotal", "#qFees", "#qCurrency"].forEach((s) => $(s)?.addEventListener("input", updateQuoteTotalPreview));
+$("#newQuoteForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#submitNewQuote");
+  btn.disabled = true;
+  try {
+    const out = await api("/admin-api/quotations", {
+      method: "POST",
+      body: JSON.stringify({
+        enquiry_id: $("#qEnquiryId").value,
+        currency: $("#qCurrency").value,
+        subtotal_minor: toMinor($("#qSubtotal").value),
+        fees_minor: toMinor($("#qFees").value),
+        valid_until: $("#qValidUntil").value || null,
+        status: $("#qStatus").value,
+        terms: $("#qTerms").value,
+      }),
+    });
+    notify(`Quotation ${out.quote_number} created.`);
+    $("#newQuoteForm").reset();
+    updateQuoteTotalPreview();
+    $("#newQuotePanel").classList.add("hidden");
+    await loadQuotations();
+  } catch (err) {
+    notify(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("#toggleNewBooking")?.addEventListener("click", () => {
+  if ($("#newBookingPanel").classList.contains("hidden")) openNewBookingForm();
+  else $("#newBookingPanel").classList.add("hidden");
+});
+$("#closeNewBooking")?.addEventListener("click", () => $("#newBookingPanel").classList.add("hidden"));
+$("#bkEnquiryId")?.addEventListener("change", () => {
+  const opt = $("#bkEnquiryId").selectedOptions[0];
+  if (opt?.dataset?.cust && !$("#bkCustomerId").value) $("#bkCustomerId").value = opt.dataset.cust;
+});
+$("#newBookingForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#submitNewBooking");
+  btn.disabled = true;
+  try {
+    const out = await api("/admin-api/bookings", {
+      method: "POST",
+      body: JSON.stringify({
+        customer_id: $("#bkCustomerId").value,
+        enquiry_id: $("#bkEnquiryId").value || null,
+        booking_type: $("#bkType").value,
+        status: $("#bkStatus").value,
+        start_date: $("#bkStart").value || null,
+        end_date: $("#bkEnd").value || null,
+        total_minor: toMinor($("#bkTotal").value),
+        currency: $("#bkCurrency").value,
+      }),
+    });
+    notify(`Booking ${out.booking_number} created.`);
+    $("#newBookingForm").reset();
+    $("#newBookingPanel").classList.add("hidden");
+    await loadBookings();
+  } catch (err) {
+    notify(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("#toggleNewPayment")?.addEventListener("click", () => {
+  if ($("#newPaymentPanel").classList.contains("hidden")) openNewPaymentForm();
+  else $("#newPaymentPanel").classList.add("hidden");
+});
+$("#closeNewPayment")?.addEventListener("click", () => $("#newPaymentPanel").classList.add("hidden"));
+$("#newPaymentForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#submitNewPayment");
+  btn.disabled = true;
+  try {
+    await api("/admin-api/payments", {
+      method: "POST",
+      body: JSON.stringify({
+        booking_id: $("#payBookingId").value || null,
+        quotation_id: $("#payQuoteId").value || null,
+        amount_minor: toMinor($("#payAmount").value),
+        currency: $("#payCurrency").value,
+        method: $("#payMethod").value,
+        status: $("#payStatus").value,
+        reference: $("#payRef").value,
+      }),
+    });
+    notify("Payment record saved.");
+    $("#newPaymentForm").reset();
+    $("#newPaymentPanel").classList.add("hidden");
+    await loadPayments();
+  } catch (err) {
+    notify(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 let searchTimer, mailTimer;
@@ -667,6 +1140,12 @@ $("#searchMail").addEventListener("input", () => {
 });
 $("#searchEvisa").addEventListener("input", renderEvisaList);
 $("#evisaStatusFilter").addEventListener("change", renderEvisaList);
+$("#searchQuotations")?.addEventListener("input", renderQuotations);
+$("#quoteStatusFilter")?.addEventListener("change", renderQuotations);
+$("#searchBookings")?.addEventListener("input", renderBookings);
+$("#bookingStatusFilter")?.addEventListener("change", renderBookings);
+$("#searchPayments")?.addEventListener("input", renderPayments);
+$("#paymentStatusFilter")?.addEventListener("change", renderPayments);
 $("#searchCustomers").addEventListener("input", renderCustomers);
 
 async function initializeAdmin(isInitial = false) {

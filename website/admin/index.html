@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#142b35">
 <title>SABIL | Administration</title>
 <link rel="icon" href="../assets/sabil-icon.png">
-<link rel="stylesheet" href="admin.css?v=20261219c">
+<link rel="stylesheet" href="admin.css?v=20261219d">
 </head>
 <body>
 <header class="topbar">
@@ -23,7 +23,7 @@
   <form id="loginForm" class="login-card">
     <p class="eyebrow">SABIL ADMINISTRATION</p>
     <h1>Sign in</h1>
-    <p class="muted">Unified operations workspace for enquiries, mail replies, eVisa review and customer records.</p>
+    <p class="muted">Unified operations workspace for enquiries, mail replies, eVisa review, quotations, bookings and payments.</p>
     <label for="adminPassword">Administrator password</label>
     <input id="adminPassword" type="password" autocomplete="current-password" required>
     <button class="btn primary" type="submit" id="loginButton">Sign in securely</button>
@@ -38,6 +38,10 @@
     <button class="nav" data-view="enquiries" type="button">Enquiries <span id="newCount" class="count">—</span></button>
     <button class="nav" data-view="mail" type="button">Mail Desk</button>
     <button class="nav" data-view="evisa" type="button">eVisa Desk <span id="evisaPendingCount" class="count">—</span></button>
+    <div class="side-label side-label-sub">OPERATIONS</div>
+    <button class="nav" data-view="quotations" type="button">Quotations <span id="quotationsCount" class="count">—</span></button>
+    <button class="nav" data-view="bookings" type="button">Bookings <span id="bookingsActiveCount" class="count">—</span></button>
+    <button class="nav" data-view="payments" type="button">Payments</button>
     <button class="nav" data-view="customers" type="button">Customers</button>
     <div class="side-label side-label-sub">PORTALS</div>
     <a class="nav nav-link" href="https://sabil-website.pages.dev/evisa.html" target="_blank" rel="noopener">Public eVisa Portal ↗</a>
@@ -48,7 +52,7 @@
     <!-- OVERVIEW -->
     <section id="overviewView" class="view">
       <div class="page-heading">
-        <div><p class="eyebrow">OPERATIONS</p><h1>Overview</h1><p class="muted">Live snapshot of enquiries, mail delivery, eVisa applications and customers.</p></div>
+        <div><p class="eyebrow">OPERATIONS</p><h1>Overview</h1><p class="muted">Live snapshot of enquiries, mail delivery, eVisa applications, quotations, bookings and payments.</p></div>
         <button id="refreshOverview" class="btn secondary" type="button">Refresh</button>
       </div>
       <div class="stats stats-six">
@@ -58,6 +62,11 @@
         <article class="stat stat-click" data-goto="evisa"><span>eVisa active</span><strong id="statEvisaPending">—</strong><small id="statEvisaTotal">Of — total applications</small></article>
         <article class="stat stat-click" data-goto="customers"><span>Customers</span><strong id="statCustomers">—</strong><small>Unique customer records</small></article>
         <article class="stat stat-click" data-goto="mail"><span>Mail sender</span><strong id="statGmailState" class="stat-sm">—</strong><small id="statGmailEmail">Gmail OAuth status</small></article>
+      </div>
+      <div class="stats stats-three">
+        <article class="stat stat-click" data-goto="quotations"><span>Quotations issued</span><strong id="statQuotations">—</strong><small>Visible live in My SABIL</small></article>
+        <article class="stat stat-click" data-goto="bookings"><span>Active bookings</span><strong id="statBookings">—</strong><small>Requested, confirmed &amp; in progress</small></article>
+        <article class="stat stat-click" data-goto="payments"><span>Verified payments</span><strong id="statPayments">—</strong><small>Confirmed receipts recorded</small></article>
       </div>
       <article class="panel">
         <div class="panel-head">
@@ -78,7 +87,7 @@
     <!-- ENQUIRIES -->
     <section id="enquiriesView" class="view hidden">
       <div class="page-heading">
-        <div><p class="eyebrow">CUSTOMER RELATIONS</p><h1>Enquiries</h1><p class="muted">Review requests, update statuses, record notes and send customer email replies.</p></div>
+        <div><p class="eyebrow">CUSTOMER RELATIONS</p><h1>Enquiries</h1><p class="muted">Review requests, update statuses, issue quotations or bookings, and send email replies.</p></div>
         <button id="refreshEnquiries" class="btn secondary" type="button">Refresh</button>
       </div>
       <div class="toolbar">
@@ -160,6 +169,226 @@
       </div>
     </section>
 
+    <!-- QUOTATIONS -->
+    <section id="quotationsView" class="view hidden">
+      <div class="page-heading">
+        <div><p class="eyebrow">COMMERCIAL</p><h1>Quotations</h1><p class="muted">Create and manage customer price quotations linked to enquiries. Published quotes appear automatically in My SABIL.</p></div>
+        <div class="heading-actions">
+          <button id="toggleNewQuote" class="btn gold" type="button">+ New quotation</button>
+          <button id="refreshQuotations" class="btn secondary" type="button">Refresh</button>
+        </div>
+      </div>
+      <article id="newQuotePanel" class="panel hidden">
+        <div class="panel-head">
+          <div><p class="eyebrow">ISSUE QUOTATION</p><h2>Create quotation</h2></div>
+          <button id="closeNewQuote" class="text-btn" type="button">Cancel ✕</button>
+        </div>
+        <form id="newQuoteForm" class="ops-form-grid">
+          <div class="field wide">
+            <label>Linked enquiry *</label>
+            <select id="qEnquiryId" required><option value="">Loading enquiries…</option></select>
+          </div>
+          <div class="field">
+            <label>Currency</label>
+            <select id="qCurrency"><option value="LYD">LYD</option><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option></select>
+          </div>
+          <div class="field">
+            <label>Subtotal (e.g. 1200.00) *</label>
+            <input id="qSubtotal" type="number" step="0.01" min="0" value="0" required>
+          </div>
+          <div class="field">
+            <label>Service / authority fees</label>
+            <input id="qFees" type="number" step="0.01" min="0" value="0">
+          </div>
+          <div class="field">
+            <label>Total (auto-calculated)</label>
+            <input id="qTotalPreview" type="text" readonly value="0.00 LYD">
+          </div>
+          <div class="field">
+            <label>Valid until</label>
+            <input id="qValidUntil" type="date">
+          </div>
+          <div class="field">
+            <label>Initial status</label>
+            <select id="qStatus"><option value="sent">Sent (visible &amp; marks enquiry Quoted)</option><option value="draft">Draft</option><option value="accepted">Accepted</option></select>
+          </div>
+          <div class="field wide">
+            <label>Terms &amp; inclusions</label>
+            <textarea id="qTerms" placeholder="Scope of services, validity, payment terms, cancellation policy…"></textarea>
+          </div>
+          <div class="field wide">
+            <button id="submitNewQuote" class="btn primary" type="submit">Create quotation</button>
+          </div>
+        </form>
+      </article>
+      <div class="toolbar">
+        <input id="searchQuotations" type="search" placeholder="Search quote number, customer or subject">
+        <select id="quoteStatusFilter">
+          <option value="">All statuses</option>
+          <option value="draft">Draft</option>
+          <option value="sent">Sent</option>
+          <option value="accepted">Accepted</option>
+          <option value="rejected">Rejected</option>
+          <option value="expired">Expired</option>
+        </select>
+      </div>
+      <article class="panel"><div id="quotationsTable" class="table-wrap"><div class="loading">Loading quotations…</div></div></article>
+    </section>
+
+    <!-- BOOKINGS -->
+    <section id="bookingsView" class="view hidden">
+      <div class="page-heading">
+        <div><p class="eyebrow">DELIVERY</p><h1>Bookings</h1><p class="muted">Schedule and track confirmed customer bookings across SABIL divisions.</p></div>
+        <div class="heading-actions">
+          <button id="toggleNewBooking" class="btn gold" type="button">+ New booking</button>
+          <button id="refreshBookings" class="btn secondary" type="button">Refresh</button>
+        </div>
+      </div>
+      <article id="newBookingPanel" class="panel hidden">
+        <div class="panel-head">
+          <div><p class="eyebrow">SCHEDULE SERVICE</p><h2>Create booking</h2></div>
+          <button id="closeNewBooking" class="text-btn" type="button">Cancel ✕</button>
+        </div>
+        <form id="newBookingForm" class="ops-form-grid">
+          <div class="field">
+            <label>Customer *</label>
+            <select id="bkCustomerId" required><option value="">Loading customers…</option></select>
+          </div>
+          <div class="field">
+            <label>Linked enquiry (optional)</label>
+            <select id="bkEnquiryId"><option value="">None</option></select>
+          </div>
+          <div class="field">
+            <label>Division / booking type *</label>
+            <select id="bkType" required>
+              <option value="travel">Travel</option>
+              <option value="mobility">Mobility</option>
+              <option value="hospitality">Hospitality</option>
+              <option value="equipment">Media &amp; Equipment</option>
+              <option value="academy">Discovery</option>
+              <option value="events">Events</option>
+              <option value="outdoor">Outdoor</option>
+              <option value="business_solutions">Business Solutions</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Status</label>
+            <select id="bkStatus">
+              <option value="confirmed">Confirmed</option>
+              <option value="requested">Requested</option>
+              <option value="in_progress">In progress</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Start date</label>
+            <input id="bkStart" type="date">
+          </div>
+          <div class="field">
+            <label>End date</label>
+            <input id="bkEnd" type="date">
+          </div>
+          <div class="field">
+            <label>Total amount</label>
+            <input id="bkTotal" type="number" step="0.01" min="0" value="0">
+          </div>
+          <div class="field">
+            <label>Currency</label>
+            <select id="bkCurrency"><option value="LYD">LYD</option><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option></select>
+          </div>
+          <div class="field wide">
+            <button id="submitNewBooking" class="btn primary" type="submit">Create booking</button>
+          </div>
+        </form>
+      </article>
+      <div class="toolbar">
+        <input id="searchBookings" type="search" placeholder="Search booking number, customer or division">
+        <select id="bookingStatusFilter">
+          <option value="">All statuses</option>
+          <option value="requested">Requested</option>
+          <option value="confirmed">Confirmed</option>
+          <option value="in_progress">In progress</option>
+          <option value="completed">Completed</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </div>
+      <article class="panel"><div id="bookingsTable" class="table-wrap"><div class="loading">Loading bookings…</div></div></article>
+    </section>
+
+    <!-- PAYMENTS -->
+    <section id="paymentsView" class="view hidden">
+      <div class="page-heading">
+        <div><p class="eyebrow">FINANCE</p><h1>Payments</h1><p class="muted">Record and verify customer payments against bookings or quotations.</p></div>
+        <div class="heading-actions">
+          <button id="toggleNewPayment" class="btn gold" type="button">+ Record payment</button>
+          <button id="refreshPayments" class="btn secondary" type="button">Refresh</button>
+        </div>
+      </div>
+      <article id="newPaymentPanel" class="panel hidden">
+        <div class="panel-head">
+          <div><p class="eyebrow">PAYMENT RECEIPT</p><h2>Record payment</h2></div>
+          <button id="closeNewPayment" class="text-btn" type="button">Cancel ✕</button>
+        </div>
+        <form id="newPaymentForm" class="ops-form-grid">
+          <div class="field">
+            <label>Linked booking</label>
+            <select id="payBookingId"><option value="">None</option></select>
+          </div>
+          <div class="field">
+            <label>Linked quotation</label>
+            <select id="payQuoteId"><option value="">None</option></select>
+          </div>
+          <div class="field">
+            <label>Amount *</label>
+            <input id="payAmount" type="number" step="0.01" min="0.01" required placeholder="e.g. 500.00">
+          </div>
+          <div class="field">
+            <label>Currency</label>
+            <select id="payCurrency"><option value="LYD">LYD</option><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option></select>
+          </div>
+          <div class="field">
+            <label>Payment method *</label>
+            <select id="payMethod" required>
+              <option value="bank_transfer">Bank transfer</option>
+              <option value="cash">Cash</option>
+              <option value="online">Online</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Status</label>
+            <select id="payStatus">
+              <option value="verified">Verified</option>
+              <option value="submitted">Submitted</option>
+              <option value="pending">Pending</option>
+              <option value="rejected">Rejected</option>
+              <option value="refunded">Refunded</option>
+            </select>
+          </div>
+          <div class="field wide">
+            <label>Reference / receipt number</label>
+            <input id="payRef" type="text" maxlength="120" placeholder="Bank transfer reference, receipt ID or note">
+          </div>
+          <div class="field wide">
+            <button id="submitNewPayment" class="btn primary" type="submit">Save payment record</button>
+          </div>
+        </form>
+      </article>
+      <div class="toolbar">
+        <input id="searchPayments" type="search" placeholder="Search reference, customer, booking or quote">
+        <select id="paymentStatusFilter">
+          <option value="">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="submitted">Submitted</option>
+          <option value="verified">Verified</option>
+          <option value="rejected">Rejected</option>
+          <option value="refunded">Refunded</option>
+        </select>
+      </div>
+      <article class="panel"><div id="paymentsTable" class="table-wrap"><div class="loading">Loading payments…</div></div></article>
+    </section>
+
     <!-- CUSTOMERS -->
     <section id="customersView" class="view hidden">
       <div class="page-heading">
@@ -177,6 +406,6 @@
   </main>
 </div>
 
-<script src="admin.js?v=20261219c"></script>
+<script src="admin.js?v=20261219d"></script>
 </body>
 </html>
