@@ -137,7 +137,11 @@
                   <option data-ar="اختر الجنسية" data-en="Select nationality" value="">Select nationality</option>
                 </select>
               </label>
-              <label><span data-ar="بلد الإقامة الحالي *" data-en="Country of residence *">Country of residence *</span><input autocomplete="country-name" maxlength="100" name="country_of_residence" placeholder="e.g. United Kingdom" required=""/></label>
+              <label><span data-ar="بلد الإقامة الحالي *" data-en="Country of residence *">Country of residence *</span>
+                <select autocomplete="country-name" id="evResidence" name="country_of_residence" required="">
+                  <option data-ar="اختر بلد الإقامة" data-en="Select country of residence" value="">Select country of residence</option>
+                </select>
+              </label>
             </div>
             <div class="form-row">
               <label><span data-ar="نوع / غرض الزيارة *" data-en="Visa category / purpose *">Visa category / purpose *</span>
@@ -253,5 +257,5 @@
 <div class="toast" id="toast" role="status"></div>
 <script async="" defer="" src="https://accounts.google.com/gsi/client"></script>
 <script src="assets/app.js?v=20261219h"></script>
-<script src="assets/evisa.js?v=20261219i"></script>
+<script src="assets/evisa.js?v=20261219j"></script>
 </body></html>

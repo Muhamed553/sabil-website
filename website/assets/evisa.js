@@ -47,8 +47,8 @@
   ];
   const NAME_OVERRIDES = { PS: ["Palestine", "فلسطين"] };
 
-  function populateNationalities() {
-    const sel = byId("evNationality");
+  function populateCountrySelect(id, placeholderEn, placeholderAr) {
+    const sel = byId(id);
     if (!sel) return;
     const current = sel.value;
     const arMode = isAr();
@@ -65,7 +65,7 @@
     sel.replaceChildren();
     const placeholder = document.createElement("option");
     placeholder.value = "";
-    placeholder.textContent = tr("Select nationality", "اختر الجنسية");
+    placeholder.textContent = tr(placeholderEn, placeholderAr);
     sel.append(placeholder);
 
     entries.forEach(({ value, label }) => {
@@ -81,6 +81,11 @@
     sel.append(other);
 
     if (current) sel.value = current;
+  }
+
+  function populateCountrySelects() {
+    populateCountrySelect("evNationality", "Select nationality", "اختر الجنسية");
+    populateCountrySelect("evResidence", "Select country of residence", "اختر بلد الإقامة");
   }
 
   function initDates() {
@@ -197,6 +202,12 @@
       const profile = await req("/customer-api/me");
       if (byId("evApplicantName")) byId("evApplicantName").value = profile.fullName || "";
       if (byId("evApplicantEmail")) byId("evApplicantEmail").value = profile.email || "";
+      const resSel = byId("evResidence");
+      if (resSel && !resSel.value && profile.country) {
+        const needle = String(profile.country).trim().toLowerCase();
+        const match = [...resSel.options].find((o) => o.value && (o.value.toLowerCase() === needle || o.textContent.toLowerCase() === needle));
+        if (match) resSel.value = match.value;
+      }
       signInCard?.classList.add("hidden");
       formCard?.classList.remove("hidden");
       const list = await req("/customer-api/evisa");
@@ -251,11 +262,11 @@
 
   window.addEventListener("sabil:auth-changed", () => syncEvisaSession());
   window.addEventListener("sabil:lang-changed", () => {
-    populateNationalities();
+    populateCountrySelects();
     renderHistory(cachedItems);
   });
 
-  populateNationalities();
+  populateCountrySelects();
   initDates();
   syncEvisaSession();
 })();
