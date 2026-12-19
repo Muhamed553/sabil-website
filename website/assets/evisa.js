@@ -33,6 +33,56 @@
     return data;
   }
 
+  const COUNTRY_CODES = [
+    "AF","AL","DZ","AD","AO","AG","AR","AM","AU","AT","AZ","BS","BH","BD","BB","BY","BE","BZ","BJ","BT",
+    "BO","BA","BW","BR","BN","BG","BF","BI","CV","KH","CM","CA","CF","TD","CL","CN","CO","KM","CG","CD",
+    "CR","CI","HR","CU","CY","CZ","DK","DJ","DM","DO","EC","EG","SV","GQ","ER","EE","SZ","ET","FJ","FI",
+    "FR","GA","GM","GE","DE","GH","GR","GD","GT","GN","GW","GY","HT","HN","HU","IS","IN","ID","IR","IQ",
+    "IE","IT","JM","JP","JO","KZ","KE","KI","KP","KR","KW","KG","LA","LV","LB","LS","LR","LY","LI","LT",
+    "LU","MG","MW","MY","MV","ML","MT","MH","MR","MU","MX","FM","MD","MC","MN","ME","MA","MZ","MM","NA",
+    "NR","NP","NL","NZ","NI","NE","NG","MK","NO","OM","PK","PW","PS","PA","PG","PY","PE","PH","PL","PT",
+    "QA","RO","RU","RW","KN","LC","VC","WS","SM","ST","SA","SN","RS","SC","SL","SG","SK","SI","SB","SO",
+    "ZA","SS","ES","LK","SD","SR","SE","CH","SY","TW","TJ","TZ","TH","TL","TG","TO","TT","TN","TR","TM",
+    "TV","UG","UA","AE","GB","US","UY","UZ","VU","VA","VE","VN","YE","ZM","ZW","XK","HK","MO","PR"
+  ];
+  const NAME_OVERRIDES = { PS: ["Palestine", "فلسطين"] };
+
+  function populateNationalities() {
+    const sel = byId("evNationality");
+    if (!sel) return;
+    const current = sel.value;
+    const arMode = isAr();
+    const dnEn = typeof Intl !== "undefined" && Intl.DisplayNames ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
+    const dnAr = typeof Intl !== "undefined" && Intl.DisplayNames ? new Intl.DisplayNames(["ar"], { type: "region" }) : null;
+
+    const entries = COUNTRY_CODES.map((code) => {
+      const ov = NAME_OVERRIDES[code];
+      const en = ov ? ov[0] : (dnEn ? dnEn.of(code) : code);
+      const ar = ov ? ov[1] : (dnAr ? dnAr.of(code) : en);
+      return { value: en, label: arMode ? ar : en };
+    }).sort((a, b) => a.label.localeCompare(b.label, arMode ? "ar" : "en"));
+
+    sel.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = tr("Select nationality", "اختر الجنسية");
+    sel.append(placeholder);
+
+    entries.forEach(({ value, label }) => {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = label;
+      sel.append(opt);
+    });
+
+    const other = document.createElement("option");
+    other.value = "Other";
+    other.textContent = tr("Other", "أخرى");
+    sel.append(other);
+
+    if (current) sel.value = current;
+  }
+
   function initDates() {
     const today = new Date().toISOString().slice(0, 10);
     const arr = byId("evArrival");
@@ -200,8 +250,12 @@
   });
 
   window.addEventListener("sabil:auth-changed", () => syncEvisaSession());
-  window.addEventListener("sabil:lang-changed", () => renderHistory(cachedItems));
+  window.addEventListener("sabil:lang-changed", () => {
+    populateNationalities();
+    renderHistory(cachedItems);
+  });
 
+  populateNationalities();
   initDates();
   syncEvisaSession();
 })();
