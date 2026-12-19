@@ -247,8 +247,8 @@
       const payload = Object.fromEntries(new FormData(form).entries());
       const res = await req("/customer-api/evisa", { method: "POST", body: JSON.stringify(payload) });
       msg.textContent = tr(
-        `Received by SABIL. Reference: ${res.application_number}. This is not yet an official government submission.`,
-        `تم الاستلام لدى سبيل. الرقم المرجعي: ${res.application_number}. هذا ليس تقديماً حكومياً رسمياً بعد.`
+        `Application received by SABIL. Reference: ${res.application_number}. Our authorized team will review your details and follow up with next steps.`,
+        `تم استلام طلبك لدى سبيل. الرقم المرجعي: ${res.application_number}. سيراجع فريقنا المعتمد بياناتك ويتواصل معك لاستكمال الإجراءات.`
       );
       form.reset();
       await syncEvisaSession();

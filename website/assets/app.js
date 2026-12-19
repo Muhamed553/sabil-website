@@ -112,6 +112,7 @@ const I18N_TITLES={
   "SABIL | Our Divisions":"سبيل | قطاعاتنا",
   "SABIL | Discover Libya Destinations":"سبيل | اكتشف وجهات ليبيا",
   "SABIL | Build Your Libya Tour":"سبيل | صمّم رحلتك إلى ليبيا",
+  "SABIL | Libya eVisa Application":"سبيل | طلب التأشيرة الإلكترونية إلى ليبيا",
   "SABIL | Libya eVisa Assistance":"سبيل | مساعدة التأشيرة الإلكترونية إلى ليبيا",
   "SABIL | Travel":"سبيل | السفر",
   "SABIL | Mobility":"سبيل | التنقل",
