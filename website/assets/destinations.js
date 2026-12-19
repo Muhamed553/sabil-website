@@ -83,7 +83,7 @@
         <div class="dest-region-top"><span>0${i + 1}</span><b>${count} ${tr("sites", "معالم")}</b></div>
         <h3>${esc(tr(r.name_en, r.name_ar))}</h3>
         <p>${esc(tr(r.summary_en, r.summary_ar))}</p>
-        <small>${esc(r.gateway)}</small>
+        <small>${esc(tr(r.gateway_en, r.gateway_ar))}</small>
       </button>`;
     }).join("");
     el.querySelectorAll("[data-pick-region]").forEach((btn) =>

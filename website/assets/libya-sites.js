@@ -6,7 +6,8 @@ window.SABIL_LIBYA_REGIONS = [
     name_ar: "طرابلس والساحل الغربي",
     summary_en: "Tripoli's Ottoman medina and two monumental UNESCO Roman coastal cities within easy reach of Mitiga Airport.",
     summary_ar: "مدينة طرابلس القديمة ومدينتان رومانيتان مدرجتان على قائمة اليونسكو على ساحل المتوسط قرب مطار معيتيقة.",
-    gateway: "Tripoli (MJI) / Misrata (MRA)",
+    gateway_en: "Tripoli (MJI) / Misrata (MRA)",
+    gateway_ar: "طرابلس (MJI) / مصراتة (MRA)",
   },
   {
     id: "nafusa",
@@ -14,7 +15,8 @@ window.SABIL_LIBYA_REGIONS = [
     name_ar: "جبل نفوسة والصحراء الغربية",
     summary_en: "Amazigh hilltop granaries, dramatic canyon villages, and the UNESCO whitewashed oasis of Ghadames.",
     summary_ar: "قصور تخزين أمازيغية حصينة وقرى جبلية عريقة وواحة غدامس القديمة المدرجة في اليونسكو.",
-    gateway: "Tripoli (MJI) overland",
+    gateway_en: "Tripoli (MJI) overland",
+    gateway_ar: "براً من طرابلس (MJI)",
   },
   {
     id: "fezzan",
@@ -22,7 +24,8 @@ window.SABIL_LIBYA_REGIONS = [
     name_ar: "فزان والصحراء الليبية",
     summary_en: "Golden Ubari sand-sea lakes, UNESCO Acacus prehistoric rock art, Tuareg heritage in Ghat, and the volcanic caldera of Waw an Namus.",
     summary_ar: "بحيرات بحر رمال أوباري، فنون صخرية في جبال أكاكوس، تراث الطوارق في غات، وفوهة واو الناموس البركانية.",
-    gateway: "Sebha / Ghat (domestic flight or 4x4)",
+    gateway_en: "Sebha / Ghat (flight or 4x4)",
+    gateway_ar: "سبها / غات (طيران داخلي أو دفع رباعي)",
   },
   {
     id: "cyrenaica",
@@ -30,7 +33,8 @@ window.SABIL_LIBYA_REGIONS = [
     name_ar: "برقة وشرق ليبيا",
     summary_en: "Hellenic temples in the cool Green Mountain hills, sunken coastal harbors, Byzantine mosaics, and eastern Mediterranean history.",
     summary_ar: "معابد إغريقية في مرتفعات الجبل الأخضر، موانئ أثرية غارقة، فسيفساء بيزنطية، وتاريخ شرق المتوسط.",
-    gateway: "Benghazi (BEN)",
+    gateway_en: "Benghazi (BEN)",
+    gateway_ar: "بنغازي (BEN)",
   },
 ];
 
@@ -54,8 +58,8 @@ window.SABIL_LIBYA_SITES = [
     access_ar: "المسار الغربي الأساسي · متاح طوال العام",
     tags: ["coastal", "culture", "roman"],
     theme: "coast",
-    image: "assets/media/hero-heritage.webp",
-    gallery: ["assets/media/hero-heritage.webp"],
+    image: "",
+    gallery: [],
     summary_en: "Libya's Mediterranean capital blends Ottoman and Karamanli heritage inside the walled Old Medina with lively coastal promenades, artisan souks, and fresh seafood markets.",
     summary_ar: "عاصمة ليبيا المتوسطية حيث يمتزج التراث العثماني والقرمانلي داخل أسوار المدينة القديمة مع الكورنيش الحيوي والأسواق الحرفية ومطاعم المأكولات البحرية.",
     highlights_en: [
@@ -92,8 +96,8 @@ window.SABIL_LIBYA_SITES = [
     access_ar: "المسار الغربي الأساسي · رحلة يومية ميسّرة من طرابلس",
     tags: ["unesco", "roman", "coastal"],
     theme: "classical",
-    image: "",
-    gallery: [],
+    image: "assets/media/hero-heritage.webp",
+    gallery: ["assets/media/hero-heritage.webp"],
     summary_en: "Widely regarded as the best-preserved Roman city in the Mediterranean, expanded under native-born Emperor Septimius Severus into a breathtaking marble metropolis overlooking the sea.",
     summary_ar: "تُعدّ من أكمل المدن الرومانية المحفوظة على حوض المتوسط، ازدهرت في عهد الإمبراطور الليبي سبتيموس سيفيروس بميادينها وأقواسها ومسارحها المطلة على البحر.",
     highlights_en: [
