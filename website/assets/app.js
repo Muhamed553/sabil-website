@@ -189,7 +189,6 @@ function applyLanguage(lang){
     if(spans[0]) spans[0].innerHTML=isAr
       ? `&copy; <span id="year">${yr}</span> مجموعة سبيل للخدمات المتكاملة. جميع الحقوق محفوظة.`
       : `&copy; <span id="year">${yr}</span> SABIL Integrated Services Group. All rights reserved.`;
-    if(spans[1]) spans[1].textContent=isAr?"طرابلس، ليبيا":"Tripoli, Libya";
   }
   const heroStampSpan=$(".hero-stamp span");
   if(heroStampSpan) heroStampSpan.innerHTML=isAr?"خدمات<br/>مترابطة":"CONNECTED<br/>SERVICES";
