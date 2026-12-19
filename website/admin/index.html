@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>SABIL | Administration</title>
+<link rel="icon" href="../assets/sabil-icon.png">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="SABIL home"><img src="../assets/sabil-icon.png" alt=""><span>SABIL <small>ADMINISTRATION</small></span></a>
+  <div class="top-actions"><span id="adminIdentity">Secure workspace</span><a href="/" class="site-link">View website ↗</a></div>
+</header>
+<section id="loginScreen" class="login-screen hidden"><form id="loginForm" class="login-card"><p class="eyebrow">SABIL ADMINISTRATION</p><h1>Sign in</h1><p class="muted">Restricted workspace for authorized administrators.</p><label for="adminPassword">Administrator password</label><input id="adminPassword" type="password" autocomplete="current-password" required><button class="btn primary" type="submit" id="loginButton">Sign in securely</button><p id="loginError" class="login-error" aria-live="polite"></p></form></section>
+<div class="layout hidden" id="adminWorkspace">
+  <aside class="sidebar">
+    <div class="side-label">WORKSPACE</div>
+    <button class="nav active" data-view="overview">Overview</button>
+    <button class="nav" data-view="enquiries">Enquiries <span id="newCount" class="count">—</span></button>
+    <button class="nav" data-view="customers">Customers</button>
+    <div class="side-note">SABIL Integrated Services Group<br><span>Internal use only</span></div>
+  </aside>
+  <main>
+    <section id="overviewView" class="view">
+      <div class="page-heading"><div><p class="eyebrow">OPERATIONS</p><h1>Overview</h1><p class="muted">A clear view of incoming business and customer activity.</p></div><button id="refreshOverview" class="btn secondary">Refresh</button></div>
+      <div class="stats">
+        <article class="stat"><span>Total enquiries</span><strong id="statTotal">—</strong><small>All recorded requests</small></article>
+        <article class="stat"><span>New enquiries</span><strong id="statNew">—</strong><small>Awaiting review</small></article>
+        <article class="stat"><span>In review</span><strong id="statReview">—</strong><small>Being handled</small></article>
+        <article class="stat"><span>Customers</span><strong id="statCustomers">—</strong><small>Unique customer records</small></article>
+      </div>
+      <article class="panel"><div class="panel-head"><div><h2>Recent enquiries</h2><p class="muted">The latest requests received through the website.</p></div><button class="text-btn" data-goto="enquiries">View all →</button></div><div id="recentTable" class="table-wrap"><div class="loading">Loading records…</div></div></article>
+    </section>
+    <section id="enquiriesView" class="view hidden">
+      <div class="page-heading"><div><p class="eyebrow">CUSTOMER RELATIONS</p><h1>Enquiries</h1><p class="muted">Review incoming requests and record their progress.</p></div><button id="refreshEnquiries" class="btn secondary">Refresh</button></div>
+      <div class="toolbar"><input id="searchEnquiries" type="search" placeholder="Search name, email, phone or service"><select id="statusFilter"><option value="">All statuses</option><option>new</option><option>in_review</option><option>quoted</option><option>accepted</option><option>declined</option><option>closed</option></select></div>
+      <article class="panel"><div id="enquiriesTable" class="table-wrap"><div class="loading">Loading records…</div></div></article>
+      <article id="detailPanel" class="panel hidden"><div class="panel-head"><div><p class="eyebrow">ENQUIRY RECORD</p><h2 id="detailTitle">Enquiry details</h2></div><button id="closeDetail" class="text-btn">Close ✕</button></div><div id="detailBody"></div></article>
+    </section>
+    <section id="customersView" class="view hidden">
+      <div class="page-heading"><div><p class="eyebrow">RELATIONSHIPS</p><h1>Customers</h1><p class="muted">Customer records created from submitted enquiries.</p></div><button id="refreshCustomers" class="btn secondary">Refresh</button></div>
+      <article class="panel"><div id="customersTable" class="table-wrap"><div class="loading">Loading records…</div></div></article>
+    </section>
+    <div id="notice" class="notice hidden" role="status"></div>
+    <footer>© <span id="year"></span> SABIL · Administration workspace</footer>
+  </main>
+</div>
+<script src="admin.js"></script>
+</body></html>
