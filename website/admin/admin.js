@@ -616,6 +616,16 @@ async function openEvisaItem(id) {
           <input id="evVisible" type="checkbox" checked>
           <span>Show this update in the customer dashboard</span>
         </label>
+        <label class="check-inline">
+          <input id="evSendEmail" type="checkbox" ${a.email && state.gmail.connected ? "checked" : "disabled"}>
+          <span>${
+            a.email && state.gmail.connected
+              ? `Email this update to ${esc(a.email)} via Gmail`
+              : !a.email
+              ? "Email unavailable (applicant has no email address)"
+              : "Email unavailable (connect Gmail in Mail Desk first)"
+          }</span>
+        </label>
         <div class="field wide">
           <button id="evSaveBtn" class="btn gold" type="submit">Save application update</button>
         </div>
@@ -627,6 +637,10 @@ async function openEvisaItem(id) {
     statusSel.addEventListener("change", () => {
       $("#evAuthorityHint").classList.toggle("hidden", statusSel.value !== "submitted_to_authority");
     });
+    $("#evVisible")?.addEventListener("change", () => {
+      const emailBox = $("#evSendEmail");
+      if (emailBox && !$("#evVisible").checked) emailBox.checked = false;
+    });
 
     $("#evisaUpdateForm").addEventListener("submit", async (ev) => {
       ev.preventDefault();
@@ -634,7 +648,7 @@ async function openEvisaItem(id) {
       btn.disabled = true;
       btn.textContent = "Saving…";
       try {
-        await api(`/admin-api/evisa/${encodeURIComponent(id)}`, {
+        const out = await api(`/admin-api/evisa/${encodeURIComponent(id)}`, {
           method: "PATCH",
           body: JSON.stringify({
             status: statusSel.value,
@@ -643,9 +657,12 @@ async function openEvisaItem(id) {
             internal_notes: $("#evInternalNotes").value,
             message: $("#evMessage").value,
             visible_to_customer: $("#evVisible").checked,
+            send_email: !!$("#evSendEmail")?.checked && $("#evVisible").checked,
           }),
         });
-        notify("eVisa application updated.");
+        if (out.email_sent) notify("eVisa application updated and email sent to applicant.");
+        else if (out.email_error) notify(`eVisa updated, but email was not sent: ${out.email_error}`, true);
+        else notify("eVisa application updated.");
         await loadEvisaDesk();
         await openEvisaItem(id);
       } catch (err) {
@@ -1043,9 +1060,12 @@ $("#newQuoteForm")?.addEventListener("submit", async (e) => {
         valid_until: $("#qValidUntil").value || null,
         status: $("#qStatus").value,
         terms: $("#qTerms").value,
+        send_email: !!$("#qSendEmail")?.checked,
       }),
     });
-    notify(`Quotation ${out.quote_number} created.`);
+    if (out.email_sent) notify(`Quotation ${out.quote_number} created and emailed to customer.`);
+    else if (out.email_error) notify(`Quotation ${out.quote_number} created (email skipped: ${out.email_error})`);
+    else notify(`Quotation ${out.quote_number} created.`);
     $("#newQuoteForm").reset();
     updateQuoteTotalPreview();
     $("#newQuotePanel").classList.add("hidden");
