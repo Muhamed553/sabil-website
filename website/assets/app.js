@@ -153,6 +153,7 @@ function ensureAccountVisaLink(){
   link.textContent=t("Libya eVisa Portal ↗","بوابة التأشيرة الإلكترونية ↖");
   head.append(link);
 }
+let customerProfile=null;
 let language=(()=>{try{return localStorage.getItem("sabil_lang")==="ar"?"ar":"en";}catch{return "en";}})();
 function applyLanguage(lang){
   language=lang==="ar"?"ar":"en";
@@ -199,7 +200,6 @@ function applyLanguage(lang){
 }
 if($("#languageSwitch")) $("#languageSwitch").addEventListener("click",()=>applyLanguage(language==="en"?"ar":"en"));
 ensureAccountVisaLink();
-if(language==="ar") applyLanguage("ar");
 
 $$("[data-service]").forEach(btn=>btn.addEventListener("click",()=>{
   const service=btn.dataset.service;
@@ -255,7 +255,6 @@ const accountMessage=$("#accountMessage");
 const signedOut=$("#accountSignedOut");
 const signedIn=$("#accountSignedIn");
 const profileForm=$("#accountProfileForm");
-let customerProfile=null;
 const customerRequest=async(path,options={})=>{
   const response=await fetch(CUSTOMER_API+path,{...options,credentials:"include",headers:{"content-type":"application/json",...(options.headers||{})}});
   const data=await response.json().catch(()=>({error:t("Unexpected server response.","استجابة غير متوقعة من الخادم.")}));
@@ -426,3 +425,6 @@ if(mediaEnquiry) mediaEnquiry.addEventListener("click",()=>{
     document.getElementById("contact").scrollIntoView({behavior:"smooth"});
   });
 });
+
+if(language==="ar") applyLanguage("ar");
+
