@@ -10,15 +10,18 @@
 <body>
 <header class="topbar">
   <a class="brand" href="/" aria-label="SABIL home"><img src="../assets/sabil-icon.png" alt=""><span>SABIL <small>ADMINISTRATION</small></span></a>
-  <div class="top-actions"><span id="adminIdentity">Secure workspace</span><a href="/" class="site-link">View website ↗</a></div>
+  <div class="top-actions"><span id="adminIdentity">Secure workspace</span><a href="/" class="site-link">View website ↗</a><button id="logoutButton" class="site-link logout-btn hidden" type="button">Sign out</button></div>
 </header>
 <section id="loginScreen" class="login-screen hidden"><form id="loginForm" class="login-card"><p class="eyebrow">SABIL ADMINISTRATION</p><h1>Sign in</h1><p class="muted">Restricted workspace for authorized administrators.</p><label for="adminPassword">Administrator password</label><input id="adminPassword" type="password" autocomplete="current-password" required><button class="btn primary" type="submit" id="loginButton">Sign in securely</button><p id="loginError" class="login-error" aria-live="polite"></p></form></section>
 <div class="layout hidden" id="adminWorkspace">
   <aside class="sidebar">
     <div class="side-label">WORKSPACE</div>
-    <button class="nav active" data-view="overview">Overview</button>
-    <button class="nav" data-view="enquiries">Enquiries <span id="newCount" class="count">—</span></button>
-    <button class="nav" data-view="customers">Customers</button>
+    <button class="nav active" data-view="overview" type="button">Overview</button>
+    <button class="nav" data-view="enquiries" type="button">Enquiries <span id="newCount" class="count">—</span></button>
+    <button class="nav" data-view="customers" type="button">Customers</button>
+    <div class="side-label side-label-sub">CONNECTED DESKS</div>
+    <a class="nav nav-link" href="https://sabil-api.muhamedabufaris.workers.dev/admin-mail">Mail Desk ↗</a>
+    <a class="nav nav-link" href="https://sabil-api.muhamedabufaris.workers.dev/admin-visa">eVisa Desk ↗</a>
     <div class="side-note">SABIL Integrated Services Group<br><span>Internal use only</span></div>
   </aside>
   <main>

@@ -159,3 +159,14 @@ body[dir=rtl] .media-note{border-left:0;border-right:3px solid var(--bronze)}
 
 /* Accessible page heading for standalone pages */
 .sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* RTL hero & layout fixes + Travel CTA button group */
+body[dir=rtl] .hero-image{inset:0 38% 0 0;transform:scaleX(-1)}
+body[dir=rtl] .hero-image:after{content:none}
+body[dir=rtl] .hero-stamp{right:auto;left:7%}
+body[dir=rtl] .hero-note{flex-direction:row}
+body[dir=rtl] .card-link span{padding-left:0;padding-right:7px}
+body[dir=rtl] .account-close{right:auto;left:20px}
+.travel-cta-actions{display:flex;gap:12px;flex-wrap:wrap;flex:0 0 auto}
+@media(max-width:650px){body[dir=rtl] .hero-image{inset:0;transform:none}body[dir=rtl] .hero-stamp{right:auto;left:6%}body[dir=rtl] .menu-toggle{margin-left:15px;margin-right:auto}.travel-cta-actions{flex-direction:column}.travel-cta-actions .button{width:100%}}
+

@@ -6,14 +6,79 @@ const GOOGLE_CLIENT_ID="123589125585-8cppedm3ho0ir599ofk4936q0mahu7b4.apps.googl
 if($("#year")) $("#year").textContent = new Date().getFullYear();
 if($("#menuToggle") && $("#mainNav")) $("#menuToggle").addEventListener("click",()=>$("#mainNav").classList.toggle("open"));
 if($("#mainNav")) $$('#mainNav a').forEach(a=>a.addEventListener("click",()=>$("#mainNav").classList.remove("open")));
-let language="en";
-if($("#languageSwitch")) $("#languageSwitch").addEventListener("click",()=>{
-  language=language==="en"?"ar":"en";
+const I18N_TEXT={
+  "Home":"الرئيسية",
+  "Divisions":"القطاعات",
+  "Business Solutions":"حلول الأعمال",
+  "About SABIL":"عن سبيل",
+  "Contact":"تواصل معنا",
+  "All divisions":"جميع القطاعات",
+  "Travel":"السفر",
+  "Mobility":"التنقل",
+  "Hospitality":"الضيافة",
+  "Discovery":"الاستكشاف",
+  "Events":"الفعاليات",
+  "Outdoor":"الأنشطة الخارجية",
+  "Media & Equipment":"الإعلام والمعدات",
+  "Tripoli, Libya":"طرابلس، ليبيا",
+  "Headquarters · Nationwide service network":"المقر الرئيسي · شبكة خدمات على مستوى البلاد",
+  "Your name":"الاسم الكامل",
+  "Email or phone":"البريد الإلكتروني أو رقم الهاتف",
+  "I'm interested in":"الخدمة المطلوبة",
+  "Tell us a little about your request":"أخبرنا بالمزيد عن طلبك",
+  "Choose a service":"اختر خدمة",
+  "Mobility / Vehicle rental":"التنقل / تأجير المركبات",
+  "Drone-related enquiry":"استفسار متعلق بالطائرات المسيّرة",
+  "Discovery / Workshops & Experiences":"الاستكشاف / الورش والتجارب",
+  "Business / Institutional project":"مشروع شركات أو مؤسسات",
+  "Other":"أخرى",
+  "Your enquiry is sent securely to the SABIL team. We will review your request and contact you.":"يتم إرسال طلبك بأمان إلى فريق سبيل. سنقوم بمراجعة طلبك والتواصل معك."
+};
+const I18N_PLACEHOLDERS={
+  "Full name":"الاسم الكامل",
+  "How can we reach you?":"كيف يمكننا التواصل معك؟",
+  "Describe what you need...":"صف ما تحتاج إليه..."
+};
+const normalizeText=s=>String(s||"").replace(/\s+/g," ").trim();
+function translateTextNode(el,lang){
+  if(!el)return;
+  if(!el.dataset.i18nEn) el.dataset.i18nEn=normalizeText(el.textContent);
+  const en=el.dataset.i18nEn;
+  const ar=I18N_TEXT[en];
+  if(ar) el.textContent=lang==="ar"?ar:en;
+}
+function translateLabel(label,lang){
+  if(!label)return;
+  const textNodes=[...label.childNodes].filter(n=>n.nodeType===3&&n.nodeValue.trim());
+  if(!textNodes.length)return;
+  const tn=textNodes[0];
+  if(!label.dataset.i18nEn) label.dataset.i18nEn=normalizeText(tn.nodeValue);
+  const en=label.dataset.i18nEn;
+  const ar=I18N_TEXT[en];
+  if(ar) tn.nodeValue=lang==="ar"?ar:en;
+}
+let language=(()=>{try{return localStorage.getItem("sabil_lang")==="ar"?"ar":"en";}catch{return "en";}})();
+function applyLanguage(lang){
+  language=lang==="ar"?"ar":"en";
+  try{localStorage.setItem("sabil_lang",language);}catch{}
+  const isAr=language==="ar";
   document.documentElement.lang=language;
-  document.body.dir=language==="ar"?"rtl":"ltr";
+  document.documentElement.dir=isAr?"rtl":"ltr";
+  document.body.dir=isAr?"rtl":"ltr";
   $$("[data-en][data-ar]").forEach(el=>{el.innerHTML=el.dataset[language];});
-  $("#languageSwitch").textContent=language==="ar"?"English":"العربية";
-});
+  $$("#mainNav a, .footer-links a, .contact-location strong, .contact-location small, #enquiryForm select option, #formNote").forEach(el=>translateTextNode(el,language));
+  $$("#enquiryForm label").forEach(l=>translateLabel(l,language));
+  $$("#enquiryForm input[placeholder], #enquiryForm textarea[placeholder]").forEach(el=>{
+    if(!el.dataset.phEn) el.dataset.phEn=el.placeholder;
+    const ar=I18N_PLACEHOLDERS[el.dataset.phEn];
+    if(ar) el.placeholder=isAr?ar:el.dataset.phEn;
+  });
+  const submitBtn=$('#enquiryForm button[type="submit"]');
+  if(submitBtn&&!submitBtn.disabled) submitBtn.innerHTML=isAr?'إرسال الطلب <span>&nwarrow;</span>':'Submit enquiry <span>&nearrow;</span>';
+  if($("#languageSwitch")) $("#languageSwitch").textContent=isAr?"English":"العربية";
+}
+if($("#languageSwitch")) $("#languageSwitch").addEventListener("click",()=>applyLanguage(language==="en"?"ar":"en"));
+if(language==="ar") applyLanguage("ar");
 $$("[data-service]").forEach(btn=>btn.addEventListener("click",()=>{
   const service=btn.dataset.service;
   const select=$('select[name="service"]');
@@ -35,22 +100,25 @@ if($("#enquiryForm")) $("#enquiryForm").addEventListener("submit", async e=>{
   const button=form.querySelector('button[type="submit"]');
   const original=button.innerHTML;
   button.disabled=true;
-  button.textContent="Sending…";
+  button.textContent=language==="ar"?"جاري الإرسال…":"Sending…";
   try {
     const payload=Object.fromEntries(new FormData(form).entries());
     const contact=String(payload.contact||"").trim();
     delete payload.contact;
     if(contact.includes("@")) payload.email=contact;
     else payload.phone=contact;
+    payload.language=language;
     const response=await fetch(CUSTOMER_API+"/api/enquiries",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
     const result=await response.json();
     if(!response.ok) throw new Error(result.error || "Please try again.");
     form.reset();
-    $("#formNote").textContent=`Received. Reference: ${result.reference || result.enquiryId || "submitted"}. Our team will review your request.`;
-    toast("Your enquiry has been received.");
+    $("#formNote").textContent=language==="ar"
+      ? `تم الاستلام. الرقم المرجعي: ${result.reference || result.enquiryId || "تم الإرسال"}. سيراجع فريقنا طلبك ويتواصل معك.`
+      : `Received. Reference: ${result.reference || result.enquiryId || "submitted"}. Our team will review your request.`;
+    toast(language==="ar"?"تم استلام طلبك بنجاح.":"Your enquiry has been received.");
   } catch(error) {
-    $("#formNote").textContent=error.message || "We could not send your enquiry. Please try again.";
-    toast("Enquiry could not be sent.");
+    $("#formNote").textContent=error.message || (language==="ar"?"تعذر إرسال طلبك. يرجى المحاولة مرة أخرى.":"We could not send your enquiry. Please try again.");
+    toast(language==="ar"?"تعذر إرسال الطلب.":"Enquiry could not be sent.");
   } finally {
     button.disabled=false;
     button.innerHTML=original;
