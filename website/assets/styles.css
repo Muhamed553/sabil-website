@@ -231,4 +231,95 @@ body[dir=rtl] .service-media .service-badge{left:auto;right:16px}
 .back-secondary:hover{color:var(--navy)}
 @media(max-width:650px){.page-back-bar{padding:12px 6%}}
 
+/* Utility & nav responsiveness */
+.hidden{display:none!important}
+nav a[aria-current="page"]{color:var(--navy);border-bottom:2px solid var(--bronze);padding-bottom:3px}
+@media(max-width:1120px){nav{gap:18px;font-size:11px}}
+
+/* Libya eVisa dedicated page & travel highlight */
+.evisa-hero{position:relative;background:linear-gradient(100deg,rgba(20,43,53,.96) 0%,rgba(20,43,53,.89) 55%,rgba(20,43,53,.74) 100%),url("media/oasis-ubari-golden.webp") center/cover;color:#fff;padding:74px 0 80px;overflow:hidden}
+body[dir=rtl] .evisa-hero{background:linear-gradient(260deg,rgba(20,43,53,.96) 0%,rgba(20,43,53,.89) 55%,rgba(20,43,53,.74) 100%),url("media/oasis-ubari-golden.webp") center/cover}
+.evisa-hero-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:48px;align-items:center}
+.evisa-hero h2{color:#fff;font-size:clamp(34px,4.4vw,54px);line-height:1.12;margin:20px 0 18px}
+.evisa-hero h2 em{color:#e6d5ab;font-style:normal}
+.evisa-hero p{font-size:14px;line-height:1.85;color:#d2dcde;max-width:560px;margin:0}
+.evisa-steps-box{background:rgba(16,36,45,.86);backdrop-filter:blur(8px);border:1px solid rgba(184,155,95,.34);padding:26px 26px 22px;display:grid;gap:16px}
+.evisa-step{display:grid;grid-template-columns:30px 1fr;gap:14px;padding-bottom:14px;border-bottom:1px solid rgba(255,255,255,.1)}
+.evisa-step:last-child{border-bottom:0;padding-bottom:0}
+.evisa-step b{font:700 11px Manrope,sans-serif;color:var(--bronze);letter-spacing:.1em;padding-top:2px}
+.evisa-step strong{display:block;font:700 13px Manrope,sans-serif;color:#fff;margin-bottom:4px}
+.evisa-step small{display:block;font-size:11px;line-height:1.65;color:#c2cfd0}
+
+.evisa-official-bar{margin-top:28px;padding:24px 28px;background:var(--navy);color:#fff;border-left:3px solid var(--bronze);display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+body[dir=rtl] .evisa-official-bar{border-left:0;border-right:3px solid var(--bronze)}
+.evisa-official-bar strong{display:block;font:700 15px Manrope,sans-serif;color:#e6d5ab;margin-bottom:6px}
+.evisa-official-bar p{margin:0;font-size:11.5px;line-height:1.75;color:#cfd9da;max-width:740px}
+.evisa-portal-link{flex:0 0 auto;white-space:nowrap}
+
+.evisa-workspace-section{background:#e9ece7;padding:84px 0 96px}
+.evisa-columns{display:grid;grid-template-columns:1.35fr .65fr;gap:24px;margin-top:20px;align-items:start}
+.evisa-card{background:#fff;border:1px solid #d4dbd6;padding:30px 28px;margin-bottom:20px}
+.evisa-card:last-child{margin-bottom:0}
+.evisa-card h2{font-size:clamp(22px,2.4vw,29px);line-height:1.22;margin:0 0 10px;color:var(--navy)}
+.evisa-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px}
+.evisa-muted{font-size:12.5px;line-height:1.8;color:var(--muted);margin:0 0 16px}
+.evisa-signin-actions{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-top:20px}
+
+.evisa-callout{background:#f5f5f0;border-left:3px solid var(--bronze);padding:14px 16px;font-size:11.5px;line-height:1.75;color:#3d4d53;margin:0 0 22px}
+body[dir=rtl] .evisa-callout{border-left:0;border-right:3px solid var(--bronze)}
+.evisa-privacy-note{background:#eef3f2;border-left:3px solid var(--teal);padding:12px 15px;font-size:11px;line-height:1.7;color:#28424a}
+body[dir=rtl] .evisa-privacy-note{border-left:0;border-right:3px solid var(--teal)}
+
+.evisa-form{display:flex;flex-direction:column;gap:16px}
+.evisa-form label{display:flex;flex-direction:column;gap:7px;font-size:11px;font-weight:700;color:#46545a}
+.evisa-form input,.evisa-form select,.evisa-form textarea{width:100%;border:1px solid #d4dbd6;background:#fbfcf9;padding:12px;color:var(--ink);font-size:12px;outline:none;border-radius:0}
+.evisa-form input:focus,.evisa-form select:focus,.evisa-form textarea:focus{border-color:var(--teal);background:#fff}
+.evisa-form input[readonly]{background:#f1f3ef;color:#55646a}
+.evisa-form label.evisa-confirm{flex-direction:row;align-items:flex-start;gap:10px;font-weight:500;font-size:11.5px;line-height:1.65;color:#39484e;cursor:pointer}
+.evisa-form label.evisa-confirm input{width:auto;margin-top:3px;flex:0 0 auto}
+.evisa-form button[type="submit"]{align-self:flex-start}
+
+.evisa-aside{display:grid;gap:20px}
+.evisa-stage-list{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:12px}
+.evisa-stage-list li{padding-bottom:12px;border-bottom:1px solid var(--line)}
+.evisa-stage-list li:last-child{border-bottom:0;padding-bottom:0}
+.evisa-stage-list strong{display:block;font:700 12.5px Manrope,sans-serif;color:var(--navy);margin-bottom:3px}
+.evisa-stage-list small{display:block;font-size:11px;line-height:1.6;color:var(--muted)}
+
+.evisa-app-item{border-top:1px solid var(--line);padding:16px 0}
+.evisa-app-item:first-child{border-top:0;padding-top:4px}
+.evisa-app-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.evisa-app-head strong{display:block;font:700 14px Manrope,sans-serif;color:var(--navy)}
+.evisa-app-head small{display:block;font-size:11px;color:var(--muted);margin-top:4px}
+.evisa-app-right{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.evisa-status-pill{display:inline-flex;align-items:center;padding:5px 10px;font-size:10px;font-weight:700;letter-spacing:.04em;background:#eef3f2;color:var(--navy);border:1px solid #d4dbd6}
+.evisa-status-pill.approved{background:#e7f5ee;color:#145c38;border-color:#b8dec9}
+.evisa-status-pill.rejected,.evisa-status-pill.withdrawn{background:#fdecea;color:#912d25;border-color:#f2c6c1}
+.evisa-status-pill.documents_required{background:#fef5e6;color:#8a5600;border-color:#edd3a1}
+.evisa-status-pill.submitted_to_authority,.evisa-status-pill.ready_for_sponsorship{background:#e8f0f6;color:#1a476b;border-color:#bdd3e6}
+
+.evisa-timeline{margin-top:14px;padding:14px 16px;background:#f8f8f4;border-left:2px solid var(--bronze);display:grid;gap:10px}
+body[dir=rtl] .evisa-timeline{border-left:0;border-right:2px solid var(--bronze)}
+.evisa-event{font-size:11.5px;line-height:1.6;color:var(--ink)}
+.evisa-event strong{color:var(--navy)}
+.evisa-event small{display:block;font-size:10px;color:var(--muted);margin-top:2px}
+
+.evisa-travel-callout{margin:0 0 36px;padding:24px 28px;background:var(--navy);color:#fff;border-left:3px solid var(--bronze);display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+body[dir=rtl] .evisa-travel-callout{border-left:0;border-right:3px solid var(--bronze)}
+.evisa-travel-callout .section-kicker{margin-bottom:8px}
+.evisa-travel-callout h3{font:700 20px Manrope,sans-serif;color:#fff;margin:0 0 6px}
+.evisa-travel-callout p{font-size:12px;line-height:1.75;color:#cfd9da;margin:0;max-width:650px}
+
+@media(max-width:960px){
+  .evisa-hero-grid,.evisa-columns{grid-template-columns:1fr;gap:26px}
+}
+@media(max-width:650px){
+  .evisa-hero{padding:52px 0 58px}
+  .evisa-workspace-section{padding:58px 0 70px}
+  .evisa-card{padding:22px 18px}
+  .evisa-official-bar,.evisa-travel-callout{padding:22px 18px}
+  .evisa-portal-link,.evisa-travel-callout .button,.evisa-form button[type="submit"]{width:100%}
+}
+
+
 

@@ -10,6 +10,7 @@ if($("#mainNav")) $$('#mainNav a').forEach(a=>a.addEventListener("click",()=>$("
 const I18N_TEXT={
   "Home":"الرئيسية",
   "Divisions":"القطاعات",
+  "Libya eVisa":"التأشيرة الإلكترونية",
   "Business Solutions":"حلول الأعمال",
   "About SABIL":"عن سبيل",
   "Contact":"تواصل معنا",
@@ -99,11 +100,15 @@ const I18N_PLACEHOLDERS={
   "How can we reach you?":"كيف يمكننا التواصل معك؟",
   "Describe what you need...":"صف ما تحتاج إليه...",
   "e.g. Libya":"مثال: ليبيا",
-  "Your number":"رقم هاتفك"
+  "Your number":"رقم هاتفك",
+  "e.g. United Kingdom":"مثال: المملكة المتحدة",
+  "Hotel, host company, planned cities, or indicate if you need SABIL to arrange hospitality and transport":"الفندق أو الجهة المستضيفة أو المدن المخطط زيارتها، أو أذكر إن كنت ترغب أن تنسق سبيل الإقامة والنقل",
+  "Number of travelers, planned itinerary, or special coordination requests":"عدد المسافرين أو برنامج الرحلة المقترح أو أي طلبات تنسيق خاصة"
 };
 const I18N_TITLES={
   "SABIL | Integrated Services Group":"سبيل | مجموعة الخدمات المتكاملة",
   "SABIL | Our Divisions":"سبيل | قطاعاتنا",
+  "SABIL | Libya eVisa Assistance":"سبيل | مساعدة التأشيرة الإلكترونية إلى ليبيا",
   "SABIL | Travel":"سبيل | السفر",
   "SABIL | Mobility":"سبيل | التنقل",
   "SABIL | Hospitality":"سبيل | الضيافة",
@@ -147,10 +152,10 @@ function ensureAccountVisaLink(){
   const link=document.createElement("a");
   link.id="accountVisaLink";
   link.className="account-visa-link";
-  link.href=CUSTOMER_API+"/visa";
-  link.dataset.en="Libya eVisa Portal ↗";
-  link.dataset.ar="بوابة التأشيرة الإلكترونية ↖";
-  link.textContent=t("Libya eVisa Portal ↗","بوابة التأشيرة الإلكترونية ↖");
+  link.href="evisa.html";
+  link.dataset.en="Libya eVisa Assistance ↗";
+  link.dataset.ar="مساعدة التأشيرة الإلكترونية ↖";
+  link.textContent=t("Libya eVisa Assistance ↗","مساعدة التأشيرة الإلكترونية ↖");
   head.append(link);
 }
 let customerProfile=null;
@@ -164,7 +169,10 @@ function applyLanguage(lang){
   document.body.dir=isAr?"rtl":"ltr";
   if(I18N_TITLES[initialTitle]) document.title=isAr?I18N_TITLES[initialTitle]:initialTitle;
   ensureAccountVisaLink();
-  $$("[data-en][data-ar]").forEach(el=>{el.innerHTML=el.dataset[language];});
+  $$("[data-en][data-ar]").forEach(el=>{
+    if(el.tagName==="OPTION") el.textContent=el.dataset[language];
+    else el.innerHTML=el.dataset[language];
+  });
   $$(
     "#mainNav a, .footer-links a, .contact-location strong, .contact-location small, #enquiryForm select option, #formNote, " +
     ".section-kicker, .visual-label, .service-number, .mobility-card > span, .hospitality-card > span, .media-card > span, " +
@@ -175,7 +183,7 @@ function applyLanguage(lang){
     translateTextNode(el,language);
   });
   $$("#enquiryForm label, #accountProfileForm label").forEach(l=>translateLabel(l,language));
-  $$("#enquiryForm input[placeholder], #enquiryForm textarea[placeholder], #accountProfileForm input[placeholder]").forEach(el=>{
+  $$("#enquiryForm input[placeholder], #enquiryForm textarea[placeholder], #accountProfileForm input[placeholder], #evisaForm input[placeholder], #evisaForm textarea[placeholder]").forEach(el=>{
     if(!el.dataset.phEn) el.dataset.phEn=el.placeholder;
     const ar=I18N_PLACEHOLDERS[el.dataset.phEn];
     if(ar) el.placeholder=isAr?ar:el.dataset.phEn;
@@ -196,6 +204,7 @@ function applyLanguage(lang){
     $("#accountMessage").textContent=t("Sign in to view your requests and bookings.","سجّل الدخول لعرض طلباتك وحجوزاتك.");
   }
   if($("#languageSwitch")) $("#languageSwitch").textContent=isAr?"English":"العربية";
+  window.dispatchEvent(new Event("sabil:lang-changed"));
 }
 if($("#languageSwitch")) $("#languageSwitch").addEventListener("click",()=>applyLanguage(language==="en"?"ar":"en"));
 ensureAccountVisaLink();
@@ -289,6 +298,7 @@ function showSignedOut(){
   profileForm.hidden=true;
   accountNotice(t("Sign in to view your requests and bookings.","سجّل الدخول لعرض طلباتك وحجوزاتك."));
   drawGoogleButton();
+  window.dispatchEvent(new Event("sabil:auth-changed"));
 }
 function showSignedIn(profile){
   customerProfile=profile;
@@ -305,6 +315,7 @@ function showSignedIn(profile){
   accountNotice(profile.profileComplete
     ? t("Your SABIL account is ready.","حسابك في سبيل جاهز.")
     : t("Complete your profile to access your SABIL activity.","أكمل ملفك الشخصي للوصول إلى نشاطك في سبيل."));
+  window.dispatchEvent(new Event("sabil:auth-changed"));
 }
 async function refreshAccount(){
   try{
