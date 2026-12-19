@@ -161,12 +161,16 @@ body[dir=rtl] .media-note{border-left:0;border-right:3px solid var(--bronze)}
 .sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 /* RTL hero & layout fixes + Travel CTA button group */
-body[dir=rtl] .hero-image{inset:0 38% 0 0;transform:scaleX(-1)}
+body[dir=rtl] .hero-image{inset:0 37.5% 0 0;transform:scaleX(-1);background:linear-gradient(90deg,var(--navy) 0%,var(--navy) 5%,rgba(20,43,53,.72) 26%,rgba(20,43,53,.12) 100%),linear-gradient(0deg,rgba(20,43,53,.42),transparent 45%),url("libya-heritage.png") center/cover}
 body[dir=rtl] .hero-image:after{content:none}
 body[dir=rtl] .hero-stamp{right:auto;left:7%}
 body[dir=rtl] .hero-note{flex-direction:row}
 body[dir=rtl] .card-link span{padding-left:0;padding-right:7px}
 body[dir=rtl] .account-close{right:auto;left:20px}
+body[dir=rtl] .visual-label{left:auto;right:9%}
 .travel-cta-actions{display:flex;gap:12px;flex-wrap:wrap;flex:0 0 auto}
-@media(max-width:650px){body[dir=rtl] .hero-image{inset:0;transform:none}body[dir=rtl] .hero-stamp{right:auto;left:6%}body[dir=rtl] .menu-toggle{margin-left:15px;margin-right:auto}.travel-cta-actions{flex-direction:column}.travel-cta-actions .button{width:100%}}
+.account-dashboard-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.account-visa-link{font-size:11px;font-weight:700;color:var(--navy);border-bottom:1px solid var(--bronze);padding-bottom:4px}
+.account-visa-link:hover{color:var(--bronze)}
+@media(max-width:650px){body[dir=rtl] .hero-image{inset:0;transform:none;background:linear-gradient(0deg,var(--navy) 0%,rgba(20,43,53,.85) 35%,rgba(20,43,53,.15) 100%),url("libya-heritage.png") center/cover}body[dir=rtl] .hero-stamp{right:auto;left:6%}body[dir=rtl] .menu-toggle{margin-left:15px;margin-right:auto}.travel-cta-actions{flex-direction:column}.travel-cta-actions .button{width:100%}}
 
