@@ -223,3 +223,12 @@ body[dir=rtl] .service-media .service-badge{left:auto;right:16px}
 .footer-partner{display:inline-flex;align-items:center;background:transparent;padding:0}
 .footer-lmp-logo{display:block;height:36px;width:auto}
 
+.page-back-bar{background:var(--ivory);border-bottom:1px solid rgba(20,43,53,.08);padding:14px 9.5%;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.back-btn{display:inline-flex;align-items:center;gap:8px;padding:8px 15px;border:1px solid #cfd7d2;background:#fff;color:var(--navy);font-size:11px;font-weight:700;letter-spacing:.02em;transition:.18s}
+.back-btn:hover{background:var(--navy);color:#fff;border-color:var(--navy)}
+.back-sep{color:var(--bronze);font-size:11px;font-weight:700}
+.back-secondary{font-size:11px;font-weight:600;color:var(--muted);transition:.18s}
+.back-secondary:hover{color:var(--navy)}
+@media(max-width:650px){.page-back-bar{padding:12px 6%}}
+
+
