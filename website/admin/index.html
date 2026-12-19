@@ -3,51 +3,180 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#142b35">
 <title>SABIL | Administration</title>
 <link rel="icon" href="../assets/sabil-icon.png">
-<link rel="stylesheet" href="admin.css?v=20261219">
+<link rel="stylesheet" href="admin.css?v=20261219c">
 </head>
 <body>
 <header class="topbar">
   <a class="brand" href="/" aria-label="SABIL home"><img src="../assets/sabil-icon.png" alt=""><span>SABIL <small>ADMINISTRATION</small></span></a>
-  <div class="top-actions"><span id="adminIdentity">Secure workspace</span><a href="/" class="site-link">View website ↗</a><button id="logoutButton" class="site-link logout-btn hidden" type="button">Sign out</button></div>
+  <div class="top-actions">
+    <span id="topGmailBadge" class="gmail-pill hidden">Gmail: checking…</span>
+    <span id="adminIdentity">Secure workspace</span>
+    <a href="/" class="site-link">View website ↗</a>
+    <button id="logoutButton" class="site-link logout-btn hidden" type="button">Sign out</button>
+  </div>
 </header>
-<section id="loginScreen" class="login-screen hidden"><form id="loginForm" class="login-card"><p class="eyebrow">SABIL ADMINISTRATION</p><h1>Sign in</h1><p class="muted">Restricted workspace for authorized administrators.</p><label for="adminPassword">Administrator password</label><input id="adminPassword" type="password" autocomplete="current-password" required><button class="btn primary" type="submit" id="loginButton">Sign in securely</button><p id="loginError" class="login-error" aria-live="polite"></p></form></section>
+
+<section id="loginScreen" class="login-screen hidden">
+  <form id="loginForm" class="login-card">
+    <p class="eyebrow">SABIL ADMINISTRATION</p>
+    <h1>Sign in</h1>
+    <p class="muted">Unified operations workspace for enquiries, mail replies, eVisa review and customer records.</p>
+    <label for="adminPassword">Administrator password</label>
+    <input id="adminPassword" type="password" autocomplete="current-password" required>
+    <button class="btn primary" type="submit" id="loginButton">Sign in securely</button>
+    <p id="loginError" class="login-error" aria-live="polite"></p>
+  </form>
+</section>
+
 <div class="layout hidden" id="adminWorkspace">
   <aside class="sidebar">
     <div class="side-label">WORKSPACE</div>
     <button class="nav active" data-view="overview" type="button">Overview</button>
     <button class="nav" data-view="enquiries" type="button">Enquiries <span id="newCount" class="count">—</span></button>
+    <button class="nav" data-view="mail" type="button">Mail Desk</button>
+    <button class="nav" data-view="evisa" type="button">eVisa Desk <span id="evisaPendingCount" class="count">—</span></button>
     <button class="nav" data-view="customers" type="button">Customers</button>
-    <div class="side-label side-label-sub">CONNECTED DESKS</div>
-    <a class="nav nav-link" href="https://sabil-api.muhamedabufaris.workers.dev/admin-mail">Mail Desk ↗</a>
-    <a class="nav nav-link" href="https://sabil-api.muhamedabufaris.workers.dev/admin-visa">eVisa Desk ↗</a>
-    <div class="side-note">SABIL Integrated Services Group<br><span>Internal use only</span></div>
+    <div class="side-label side-label-sub">PORTALS</div>
+    <a class="nav nav-link" href="https://sabil-api.muhamedabufaris.workers.dev/visa" target="_blank" rel="noopener">Public eVisa Portal ↗</a>
+    <div class="side-note">SABIL Integrated Services Group<br><span>Internal operations workspace</span></div>
   </aside>
+
   <main>
+    <!-- OVERVIEW -->
     <section id="overviewView" class="view">
-      <div class="page-heading"><div><p class="eyebrow">OPERATIONS</p><h1>Overview</h1><p class="muted">A clear view of incoming business and customer activity.</p></div><button id="refreshOverview" class="btn secondary">Refresh</button></div>
-      <div class="stats">
+      <div class="page-heading">
+        <div><p class="eyebrow">OPERATIONS</p><h1>Overview</h1><p class="muted">Live snapshot of enquiries, mail delivery, eVisa applications and customers.</p></div>
+        <button id="refreshOverview" class="btn secondary" type="button">Refresh</button>
+      </div>
+      <div class="stats stats-six">
         <article class="stat"><span>Total enquiries</span><strong id="statTotal">—</strong><small>All recorded requests</small></article>
         <article class="stat"><span>New enquiries</span><strong id="statNew">—</strong><small>Awaiting review</small></article>
         <article class="stat"><span>In review</span><strong id="statReview">—</strong><small>Being handled</small></article>
-        <article class="stat"><span>Customers</span><strong id="statCustomers">—</strong><small>Unique customer records</small></article>
+        <article class="stat stat-click" data-goto="evisa"><span>eVisa active</span><strong id="statEvisaPending">—</strong><small id="statEvisaTotal">Of — total applications</small></article>
+        <article class="stat stat-click" data-goto="customers"><span>Customers</span><strong id="statCustomers">—</strong><small>Unique customer records</small></article>
+        <article class="stat stat-click" data-goto="mail"><span>Mail sender</span><strong id="statGmailState" class="stat-sm">—</strong><small id="statGmailEmail">Gmail OAuth status</small></article>
       </div>
-      <article class="panel"><div class="panel-head"><div><h2>Recent enquiries</h2><p class="muted">The latest requests received through the website.</p></div><button class="text-btn" data-goto="enquiries">View all →</button></div><div id="recentTable" class="table-wrap"><div class="loading">Loading records…</div></div></article>
+      <article class="panel">
+        <div class="panel-head">
+          <div><h2>Recent enquiries</h2><p class="muted">Latest requests received through the SABIL website.</p></div>
+          <button class="text-btn" data-goto="enquiries" type="button">View all →</button>
+        </div>
+        <div id="recentTable" class="table-wrap"><div class="loading">Loading records…</div></div>
+      </article>
+      <article class="panel">
+        <div class="panel-head">
+          <div><h2>Recent eVisa applications</h2><p class="muted">Latest Libya eVisa assistance submissions.</p></div>
+          <button class="text-btn" data-goto="evisa" type="button">Open eVisa Desk →</button>
+        </div>
+        <div id="recentEvisaTable" class="table-wrap"><div class="loading">Loading records…</div></div>
+      </article>
     </section>
+
+    <!-- ENQUIRIES -->
     <section id="enquiriesView" class="view hidden">
-      <div class="page-heading"><div><p class="eyebrow">CUSTOMER RELATIONS</p><h1>Enquiries</h1><p class="muted">Review incoming requests and record their progress.</p></div><button id="refreshEnquiries" class="btn secondary">Refresh</button></div>
-      <div class="toolbar"><input id="searchEnquiries" type="search" placeholder="Search name, email, phone or service"><select id="statusFilter"><option value="">All statuses</option><option>new</option><option>in_review</option><option>quoted</option><option>accepted</option><option>declined</option><option>closed</option></select></div>
+      <div class="page-heading">
+        <div><p class="eyebrow">CUSTOMER RELATIONS</p><h1>Enquiries</h1><p class="muted">Review requests, update statuses, record notes and send customer email replies.</p></div>
+        <button id="refreshEnquiries" class="btn secondary" type="button">Refresh</button>
+      </div>
+      <div class="toolbar">
+        <input id="searchEnquiries" type="search" placeholder="Search name, email, phone, division or service">
+        <select id="statusFilter">
+          <option value="">All statuses</option>
+          <option value="new">New</option>
+          <option value="in_review">In review</option>
+          <option value="quoted">Quoted</option>
+          <option value="accepted">Accepted</option>
+          <option value="declined">Declined</option>
+          <option value="closed">Closed</option>
+        </select>
+      </div>
       <article class="panel"><div id="enquiriesTable" class="table-wrap"><div class="loading">Loading records…</div></div></article>
-      <article id="detailPanel" class="panel hidden"><div class="panel-head"><div><p class="eyebrow">ENQUIRY RECORD</p><h2 id="detailTitle">Enquiry details</h2></div><button id="closeDetail" class="text-btn">Close ✕</button></div><div id="detailBody"></div></article>
+      <article id="detailPanel" class="panel hidden">
+        <div class="panel-head">
+          <div><p class="eyebrow">ENQUIRY RECORD</p><h2 id="detailTitle">Enquiry details</h2></div>
+          <button id="closeDetail" class="text-btn" type="button">Close ✕</button>
+        </div>
+        <div id="detailBody"></div>
+      </article>
     </section>
+
+    <!-- MAIL DESK -->
+    <section id="mailView" class="view hidden">
+      <div class="page-heading">
+        <div><p class="eyebrow">CUSTOMER COMMUNICATIONS</p><h1>Mail Desk</h1><p class="muted">Manage Gmail delivery and send replies to customer enquiries.</p></div>
+        <div class="heading-actions">
+          <button id="connectGmailBtn" class="btn gold" type="button">Connect Gmail</button>
+          <button id="refreshMail" class="btn secondary" type="button">Refresh</button>
+        </div>
+      </div>
+      <article class="panel gmail-bar">
+        <div>
+          <span class="eyebrow">GMAIL OAUTH SENDER</span>
+          <div id="gmailStatusText" class="gmail-status-line">Checking Gmail connection…</div>
+        </div>
+        <span id="gmailConnectedAt" class="muted"></span>
+      </article>
+      <div class="split-layout">
+        <section class="panel list-panel">
+          <input id="searchMail" class="field" type="search" placeholder="Search enquiries…">
+          <div id="mailList" class="split-list"><div class="loading">Loading enquiries…</div></div>
+        </section>
+        <section class="panel detail-pane" id="mailDetail">
+          <div class="empty">Select an enquiry to view its thread and send a reply.</div>
+        </section>
+      </div>
+    </section>
+
+    <!-- EVISA DESK -->
+    <section id="evisaView" class="view hidden">
+      <div class="page-heading">
+        <div><p class="eyebrow">LIBYA EVISA ASSISTANCE</p><h1>eVisa Desk</h1><p class="muted">Review submissions, record official authority processing and publish applicant updates.</p></div>
+        <button id="refreshEvisa" class="btn secondary" type="button">Refresh</button>
+      </div>
+      <div class="toolbar">
+        <input id="searchEvisa" type="search" placeholder="Search application number, applicant, email or nationality">
+        <select id="evisaStatusFilter">
+          <option value="">All statuses</option>
+          <option value="submitted_to_sabil">Received by SABIL</option>
+          <option value="under_review">Under review</option>
+          <option value="documents_required">Documents required</option>
+          <option value="ready_for_sponsorship">Ready for sponsorship</option>
+          <option value="submitted_to_authority">Submitted to authority</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="withdrawn">Withdrawn</option>
+        </select>
+      </div>
+      <div class="split-layout">
+        <section class="panel list-panel">
+          <div id="evisaList" class="split-list"><div class="loading">Loading applications…</div></div>
+        </section>
+        <section class="panel detail-pane" id="evisaDetail">
+          <div class="empty">Select an eVisa application to review.</div>
+        </section>
+      </div>
+    </section>
+
+    <!-- CUSTOMERS -->
     <section id="customersView" class="view hidden">
-      <div class="page-heading"><div><p class="eyebrow">RELATIONSHIPS</p><h1>Customers</h1><p class="muted">Customer records created from submitted enquiries.</p></div><button id="refreshCustomers" class="btn secondary">Refresh</button></div>
+      <div class="page-heading">
+        <div><p class="eyebrow">RELATIONSHIPS</p><h1>Customers</h1><p class="muted">Customer records created from enquiries, accounts and eVisa submissions.</p></div>
+        <button id="refreshCustomers" class="btn secondary" type="button">Refresh</button>
+      </div>
+      <div class="toolbar">
+        <input id="searchCustomers" type="search" placeholder="Filter customers by name, email or phone">
+      </div>
       <article class="panel"><div id="customersTable" class="table-wrap"><div class="loading">Loading records…</div></div></article>
     </section>
+
     <div id="notice" class="notice hidden" role="status"></div>
-    <footer>© <span id="year"></span> SABIL · Administration workspace</footer>
+    <footer>© <span id="year"></span> SABIL · Unified Administration Workspace</footer>
   </main>
 </div>
-<script src="admin.js?v=20261219"></script>
-</body></html>
+
+<script src="admin.js?v=20261219c"></script>
+</body>
+</html>
