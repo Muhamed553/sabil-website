@@ -393,9 +393,141 @@ function drawGoogleButton(){
 function waitForGoogle(tries=0){
   if(window.google?.accounts?.id){drawGoogleButton();return;}
   if(tries<30)setTimeout(()=>waitForGoogle(tries+1),300);
-  else accountNotice(t("Google sign-in could not load. Check your connection and reopen My SABIL.","تعذر تحميل تسجيل الدخول عبر Google. تحقق من اتصالك وأعد فتح حسابي في سبيل."),true);
 }
 waitForGoogle();
+
+function initEmailAuthUI(){
+  const box=$("#accountSignedOut");
+  if(!box||$("#accountEmailAuth"))return;
+  const firstMuted=box.querySelector(".account-muted");
+  if(firstMuted){
+    firstMuted.dataset.en="Use Google or your email and password to securely access your SABIL activity.";
+    firstMuted.dataset.ar="استخدم حساب Google أو بريدك الإلكتروني وكلمة المرور للوصول بأمان إلى نشاطك في سبيل.";
+    firstMuted.textContent=t(firstMuted.dataset.en,firstMuted.dataset.ar);
+  }
+  const smallNote=box.querySelector(".account-small");
+  if(smallNote) smallNote.remove();
+
+  const wrap=document.createElement("div");
+  wrap.id="accountEmailAuth";
+  wrap.innerHTML=`
+    <div class="account-divider"><span data-en="or with email" data-ar="أو بالبريد الإلكتروني">or with email</span></div>
+    <div class="account-auth-tabs" role="tablist">
+      <button class="account-auth-tab active" data-auth-tab="login" data-en="Sign in" data-ar="تسجيل الدخول" type="button">Sign in</button>
+      <button class="account-auth-tab" data-auth-tab="register" data-en="Create account" data-ar="إنشاء حساب" type="button">Create account</button>
+    </div>
+    <form class="account-auth-form" id="accountLoginForm">
+      <label><span data-en="Email address" data-ar="البريد الإلكتروني">Email address</span><input type="email" name="email" autocomplete="email" required placeholder="you@example.com"></label>
+      <label><span data-en="Password" data-ar="كلمة المرور">Password</span><input type="password" name="password" autocomplete="current-password" required minlength="8"></label>
+      <div class="account-auth-actions">
+        <button class="button button-dark" type="submit" data-en="Sign in" data-ar="تسجيل الدخول">Sign in</button>
+        <button class="account-text-button" id="accountShowReset" type="button" data-en="Forgot password?" data-ar="نسيت كلمة المرور؟">Forgot password?</button>
+      </div>
+    </form>
+    <form class="account-auth-form hidden" id="accountRegisterForm">
+      <label><span data-en="Full name" data-ar="الاسم الكامل">Full name</span><input type="text" name="fullName" autocomplete="name" required maxlength="120"></label>
+      <label><span data-en="Email address" data-ar="البريد الإلكتروني">Email address</span><input type="email" name="email" autocomplete="email" required placeholder="you@example.com"></label>
+      <label><span data-en="Password (8+ characters)" data-ar="كلمة المرور (8 أحرف على الأقل)">Password (8+ characters)</span><input type="password" name="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+      <div class="account-auth-actions">
+        <button class="button button-bronze" type="submit" data-en="Create account" data-ar="إنشاء حساب">Create account</button>
+      </div>
+    </form>
+    <form class="account-auth-form hidden" id="accountResetForm">
+      <label><span data-en="Account email" data-ar="البريد الإلكتروني للحساب">Account email</span><input type="email" name="email" id="resetEmail" autocomplete="email" required placeholder="you@example.com"></label>
+      <div id="resetCodeStep" class="hidden" style="display:grid;gap:12px">
+        <label><span data-en="6-digit reset code" data-ar="رمز إعادة التعيين (6 أرقام)">6-digit reset code</span><input type="text" name="code" id="resetCode" inputmode="numeric" maxlength="10" placeholder="123456"></label>
+        <label><span data-en="New password (8+ characters)" data-ar="كلمة المرور الجديدة (8 أحرف على الأقل)">New password (8+ characters)</span><input type="password" name="password" id="resetNewPw" autocomplete="new-password" minlength="8" maxlength="128"></label>
+      </div>
+      <div class="account-auth-actions">
+        <button class="button button-dark" id="resetSubmitBtn" type="submit" data-en="Send reset code" data-ar="إرسال رمز التعيين">Send reset code</button>
+        <button class="account-text-button" id="accountBackToLogin" type="button" data-en="Back to sign in" data-ar="العودة لتسجيل الدخول">Back to sign in</button>
+      </div>
+    </form>`;
+  box.append(wrap);
+
+  let resetStage="request";
+  const showMode=(mode)=>{
+    $("#accountLoginForm").classList.toggle("hidden",mode!=="login");
+    $("#accountRegisterForm").classList.toggle("hidden",mode!=="register");
+    $("#accountResetForm").classList.toggle("hidden",mode!=="reset");
+    $$("[data-auth-tab]",wrap).forEach(b=>b.classList.toggle("active",b.dataset.authTab===mode));
+    if(mode==="reset"){
+      resetStage="request";
+      $("#resetCodeStep").classList.add("hidden");
+      $("#resetCode").required=false;
+      $("#resetNewPw").required=false;
+      const btn=$("#resetSubmitBtn");
+      btn.dataset.en="Send reset code";btn.dataset.ar="إرسال رمز التعيين";
+      btn.textContent=t(btn.dataset.en,btn.dataset.ar);
+    }
+  };
+  $$("[data-auth-tab]",wrap).forEach(b=>b.addEventListener("click",()=>showMode(b.dataset.authTab)));
+  $("#accountShowReset").addEventListener("click",()=>showMode("reset"));
+  $("#accountBackToLogin").addEventListener("click",()=>showMode("login"));
+
+  $("#accountLoginForm").addEventListener("submit",async e=>{
+    e.preventDefault();
+    const f=e.currentTarget;
+    if(!f.reportValidity())return;
+    const btn=f.querySelector('button[type="submit"]');
+    btn.disabled=true;
+    accountNotice(t("Signing in…","جاري تسجيل الدخول…"));
+    try{
+      const body=Object.fromEntries(new FormData(f).entries());
+      const result=await customerRequest("/customer-api/login",{method:"POST",body:JSON.stringify(body)});
+      f.reset();
+      await refreshAccount();
+      toast(result.message||t("Signed in.","تم تسجيل الدخول."));
+    }catch(err){accountNotice(err.message,true);}
+    finally{btn.disabled=false;}
+  });
+
+  $("#accountRegisterForm").addEventListener("submit",async e=>{
+    e.preventDefault();
+    const f=e.currentTarget;
+    if(!f.reportValidity())return;
+    const btn=f.querySelector('button[type="submit"]');
+    btn.disabled=true;
+    accountNotice(t("Creating your account…","جاري إنشاء حسابك…"));
+    try{
+      const body=Object.fromEntries(new FormData(f).entries());
+      body.language=language;
+      const result=await customerRequest("/customer-api/register",{method:"POST",body:JSON.stringify(body)});
+      f.reset();
+      await refreshAccount();
+      toast(result.message||t("Account created.","تم إنشاء الحساب."));
+    }catch(err){accountNotice(err.message,true);}
+    finally{btn.disabled=false;}
+  });
+
+  $("#accountResetForm").addEventListener("submit",async e=>{
+    e.preventDefault();
+    const f=e.currentTarget;
+    if(!f.reportValidity())return;
+    const btn=$("#resetSubmitBtn");
+    btn.disabled=true;
+    try{
+      if(resetStage==="request"){
+        const out=await customerRequest("/customer-api/password-reset/request",{method:"POST",body:JSON.stringify({email:$("#resetEmail").value})});
+        accountNotice(out.message||t("Check your email for the 6-digit reset code.","تحقق من بريدك الإلكتروني للحصول على رمز التعيين المكون من 6 أرقام."));
+        resetStage="confirm";
+        $("#resetCodeStep").classList.remove("hidden");
+        $("#resetCode").required=true;
+        $("#resetNewPw").required=true;
+        btn.dataset.en="Update password";btn.dataset.ar="تحديث كلمة المرور";
+        btn.textContent=t(btn.dataset.en,btn.dataset.ar);
+      }else{
+        const out=await customerRequest("/customer-api/password-reset/confirm",{method:"POST",body:JSON.stringify({email:$("#resetEmail").value,code:$("#resetCode").value,password:$("#resetNewPw").value})});
+        f.reset();
+        showMode("login");
+        await refreshAccount();
+        toast(out.message||t("Password updated.","تم تحديث كلمة المرور."));
+      }
+    }catch(err){accountNotice(err.message,true);}
+    finally{btn.disabled=false;}
+  });
+}
+initEmailAuthUI();
 
 const travelEnquiry=$("#travelEnquiry");
 if(travelEnquiry) travelEnquiry.addEventListener("click",()=>{

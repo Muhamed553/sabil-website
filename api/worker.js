@@ -15,7 +15,106 @@ async function customerSession(req,env){const c=req.headers.get('Cookie')||'',m=
 async function issueCustomerSession(cid,env){const t=randomToken(),h=await sha256hex(t),id=crypto.randomUUID(),expires=new Date(Date.now()+604800000).toISOString();await env.DB.prepare('INSERT INTO customer_auth_sessions(id,customer_id,token_hash,expires_at) VALUES(?,?,?,?)').bind(id,cid,h,expires).run();return t}
 async function authRate(req,env,action,limit=20){const ip=req.headers.get('CF-Connecting-IP')||'unknown',k=await sha256hex(action+':'+ip),now=new Date(),cutoff=new Date(now.getTime()-900000).toISOString(),row=await env.DB.prepare('SELECT attempts,window_started_at FROM customer_auth_rate_limits WHERE bucket_key=?').bind(k).first();if(row&&row.window_started_at>cutoff&&row.attempts>=limit)return false;await env.DB.prepare("INSERT INTO customer_auth_rate_limits(bucket_key,window_started_at,attempts) VALUES(?,?,1) ON CONFLICT(bucket_key) DO UPDATE SET attempts=CASE WHEN customer_auth_rate_limits.window_started_at<=? THEN 1 ELSE customer_auth_rate_limits.attempts+1 END,window_started_at=CASE WHEN customer_auth_rate_limits.window_started_at<=? THEN excluded.window_started_at ELSE customer_auth_rate_limits.window_started_at END").bind(k,now.toISOString(),cutoff,cutoff).run();return true}
 async function googleCustomer(req,env){if(!env.GOOGLE_CLIENT_ID)return res({error:'Google sign-in is not configured.'},503);if(!await authRate(req,env,'google',20))return res({error:'Too many attempts. Try again later.'},429);let body;try{body=await req.json()}catch{return res({error:'Invalid JSON.'},400)}const credential=clean(body.credential,5000);if(!credential)return res({error:'Google credential is required.'},400);let info;try{const vr=await fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(credential));if(!vr.ok)return res({error:'Google sign-in could not be verified.'},401);info=await vr.json()}catch{return res({error:'Google verification is temporarily unavailable.'},503)}if(info.aud!==env.GOOGLE_CLIENT_ID||!['accounts.google.com','https://accounts.google.com'].includes(info.iss)||Number(info.exp)*1000<Date.now()||info.email_verified!=='true'||!info.sub||!info.email)return res({error:'Google identity is invalid or unverified.'},401);const email=clean(info.email,254).toLowerCase(),name=clean(info.name||info.given_name||'SABIL Customer',120),subject=clean(info.sub,255);try{let identity=await env.DB.prepare("SELECT customer_id FROM customer_auth_identities WHERE provider='google' AND provider_subject=?").bind(subject).first(),cid=identity?.customer_id;if(!cid){const auth=await env.DB.prepare('SELECT customer_id FROM customer_auth WHERE login_email=?').bind(email).first();if(auth){cid=auth.customer_id;await env.DB.prepare("UPDATE customer_auth SET email_verified_at=COALESCE(email_verified_at,?),account_status='active',updated_at=CURRENT_TIMESTAMP WHERE customer_id=?").bind(new Date().toISOString(),cid).run();await env.DB.prepare("INSERT INTO customer_auth_identities(id,customer_id,provider,provider_subject,provider_email) VALUES(?,?,'google',?,?)").bind(crypto.randomUUID(),cid,subject,email).run()}else{const old=await env.DB.prepare('SELECT id FROM customers WHERE lower(email)=? LIMIT 1').bind(email).first();cid=old?.id||crypto.randomUUID();if(!old)await env.DB.prepare("INSERT INTO customers(id,full_name,email,preferred_language) VALUES(?,?,?,'en')").bind(cid,name,email).run();else await env.DB.prepare('UPDATE customers SET email=? WHERE id=?').bind(email,cid).run();await env.DB.prepare("INSERT INTO customer_auth(customer_id,login_email,email_verified_at,account_status) VALUES(?,?,?,'active')").bind(cid,email,new Date().toISOString()).run();await env.DB.prepare("INSERT INTO customer_auth_identities(id,customer_id,provider,provider_subject,provider_email) VALUES(?,?,'google',?,?)").bind(crypto.randomUUID(),cid,subject,email).run()}}const t=await issueCustomerSession(cid,env),p=await env.DB.prepare('SELECT country,phone,phone_country_code FROM customers WHERE id=?').bind(cid).first();return res({ok:true,profileComplete:!!(p.country&&p.phone&&p.phone_country_code),message:'Signed in with Google.'},200,{'Set-Cookie':'sabil_customer='+encodeURIComponent(t)+'; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=604800'})}catch(e){console.error(e);return res({error:'Could not create customer account.'},500)}}
-if(u.pathname==='/customer-api/register'&&req.method==='POST')return res({error:'Email/password registration will be enabled after email delivery is configured.'},503);
+
+async function pbkdf2Hash(password,saltB64,iterations=100000){
+  const salt=saltB64?unb64(saltB64):crypto.getRandomValues(new Uint8Array(16));
+  const keyMat=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations},keyMat,256);
+  return {salt:b64(salt.buffer),hash:b64(bits),iterations};
+}
+function safeEq(a,b){
+  const x=enc.encode(String(a||'')),y=enc.encode(String(b||''));
+  if(x.length!==y.length)return false;
+  let diff=0;for(let i=0;i<x.length;i++)diff|=x[i]^y[i];
+  return diff===0;
+}
+if(u.pathname==='/customer-api/register'&&req.method==='POST'){
+  if(!await authRate(req,env,'register',10))return res({error:'Too many attempts. Please try again later.'},429);
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+  const fullName=clean(b.fullName||b.full_name||b.name,120);
+  const email=clean(b.email,254).toLowerCase();
+  const password=typeof b.password==='string'?b.password:'';
+  const lang=clean(b.language,8)==='ar'?'ar':'en';
+  if(fullName.length<2)return res({error:'Please enter your full name.'},400);
+  if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res({error:'Please enter a valid email address.'},400);
+  if(password.length<8||password.length>128)return res({error:'Password must be between 8 and 128 characters.'},400);
+  const existingAuth=await env.DB.prepare('SELECT customer_id,password_hash FROM customer_auth WHERE lower(login_email)=? LIMIT 1').bind(email).first();
+  if(existingAuth){
+    return res({error:existingAuth.password_hash?'An account with this email already exists. Please sign in.':'This email is registered with Google sign-in. Please use Continue with Google.'},409);
+  }
+  const existingCust=await env.DB.prepare('SELECT id FROM customers WHERE lower(email)=? LIMIT 1').bind(email).first();
+  const cid=existingCust?.id||crypto.randomUUID();
+  const now=new Date().toISOString();
+  if(!existingCust){
+    await env.DB.prepare('INSERT INTO customers(id,full_name,email,preferred_language) VALUES(?,?,?,?)').bind(cid,fullName,email,lang).run();
+  }else{
+    await env.DB.prepare('UPDATE customers SET full_name=COALESCE(NULLIF(?,\'\'),full_name),preferred_language=? WHERE id=?').bind(fullName,lang,cid).run();
+  }
+  const pw=await pbkdf2Hash(password,null,100000);
+  await env.DB.prepare("INSERT INTO customer_auth(customer_id,login_email,password_hash,password_salt,password_algorithm,password_iterations,email_verified_at,account_status) VALUES(?,?,?,?,'PBKDF2-SHA256',?,?,'active')").bind(cid,email,pw.hash,pw.salt,pw.iterations,now).run();
+  const tok=await issueCustomerSession(cid,env);
+  if(ctx?.waitUntil){
+    const subj=lang==='ar'?'مرحباً بك في حسابك في سبيل':'Welcome to My SABIL';
+    const body=lang==='ar'
+      ? ('مرحباً '+fullName+'،\n\nتم إنشاء حسابك في سبيل بنجاح. يمكنك الآن متابعة استفساراتك وعروض الأسعار والحجوزات وطلبات التأشيرة الإلكترونية إلى ليبيا من خلال حسابك.\n\n'+SITE+'\n\nمع تحيات فريق سبيل')
+      : ('Hello '+fullName+',\n\nYour My SABIL account has been created. You can now track enquiries, quotations, bookings, payments, and Libya eVisa requests from one place.\n\n'+SITE+'\n\nBest regards,\nSABIL Team');
+    ctx.waitUntil(sendGmail(env,email,subj,body));
+  }
+  return res({ok:true,message:'Account created and signed in.'},201,{'Set-Cookie':'sabil_customer='+encodeURIComponent(tok)+'; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=604800'});
+}
+if(u.pathname==='/customer-api/login'&&req.method==='POST'){
+  if(!await authRate(req,env,'login',15))return res({error:'Too many sign-in attempts. Please try again later.'},429);
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+  const email=clean(b.email,254).toLowerCase();
+  const password=typeof b.password==='string'?b.password:'';
+  if(!email||!password)return res({error:'Email and password are required.'},400);
+  const row=await env.DB.prepare('SELECT customer_id,password_hash,password_salt,password_iterations,account_status FROM customer_auth WHERE lower(login_email)=? LIMIT 1').bind(email).first();
+  if(!row)return res({error:'Invalid email or password.'},401);
+  if(row.account_status!=='active')return res({error:'This account is not active. Please contact SABIL.'},403);
+  if(!row.password_hash||!row.password_salt)return res({error:'This account uses Google sign-in. Click Continue with Google above.'},401);
+  const check=await pbkdf2Hash(password,row.password_salt,Math.min(Number(row.password_iterations)||100000,100000));
+  if(!safeEq(check.hash,row.password_hash))return res({error:'Invalid email or password.'},401);
+  const tok=await issueCustomerSession(row.customer_id,env);
+  return res({ok:true,message:'Signed in.'},200,{'Set-Cookie':'sabil_customer='+encodeURIComponent(tok)+'; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=604800'});
+}
+if(u.pathname==='/customer-api/password-reset/request'&&req.method==='POST'){
+  if(!await authRate(req,env,'pw_reset_req',6))return res({error:'Too many reset requests. Please try again later.'},429);
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+  const email=clean(b.email,254).toLowerCase();
+  if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res({error:'Please enter a valid email address.'},400);
+  const row=await env.DB.prepare("SELECT a.customer_id,c.full_name,c.preferred_language FROM customer_auth a JOIN customers c ON c.id=a.customer_id WHERE lower(a.login_email)=? AND a.account_status='active' LIMIT 1").bind(email).first();
+  if(row){
+    const code=String(100000+(crypto.getRandomValues(new Uint32Array(1))[0]%900000));
+    const h=await sha256hex('reset:'+email+':'+code);
+    const exp=new Date(Date.now()+1800000).toISOString();
+    await env.DB.prepare("INSERT INTO customer_auth_tokens(id,customer_id,token_hash,purpose,expires_at) VALUES(?,?,?,'password_reset',?)").bind(crypto.randomUUID(),row.customer_id,h,exp).run();
+    const isAr=row.preferred_language==='ar';
+    const subj=isAr?'رمز إعادة تعيين كلمة المرور — سبيل':'SABIL Password Reset Code';
+    const body=isAr
+      ? ('مرحباً '+(row.full_name||'')+'،\n\nرمز إعادة تعيين كلمة المرور الخاص بك هو: '+code+'\nصالح لمدة 30 دقيقة.\n\nإذا لم تطلب هذا الرمز، يمكنك تجاهل هذه الرسالة.')
+      : ('Hello '+(row.full_name||'')+',\n\nYour SABIL password reset code is: '+code+'\nThis code expires in 30 minutes.\n\nIf you did not request this, you can safely ignore this email.');
+    const mail=await sendGmail(env,email,subj,body);
+    if(!mail.sent&&mail.skipped)return res({error:'Password reset email delivery is currently unavailable. Please contact SABIL.'},503);
+  }
+  return res({ok:true,message:'If an account matches this email, a 6-digit reset code has been sent.'});
+}
+if(u.pathname==='/customer-api/password-reset/confirm'&&req.method==='POST'){
+  if(!await authRate(req,env,'pw_reset_confirm',10))return res({error:'Too many attempts. Please try again later.'},429);
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+  const email=clean(b.email,254).toLowerCase(),code=clean(b.code,16),newPw=typeof b.password==='string'?b.password:'';
+  if(!email||!code||newPw.length<8||newPw.length>128)return res({error:'Enter your email, 6-digit code, and a new password (8+ characters).'},400);
+  const h=await sha256hex('reset:'+email+':'+code);
+  const now=new Date().toISOString();
+  const tokRow=await env.DB.prepare("SELECT id,customer_id FROM customer_auth_tokens WHERE token_hash=? AND purpose='password_reset' AND consumed_at IS NULL AND expires_at>? LIMIT 1").bind(h,now).first();
+  if(!tokRow)return res({error:'Invalid or expired reset code.'},400);
+  const pw=await pbkdf2Hash(newPw,null,100000);
+  await env.DB.prepare("UPDATE customer_auth SET password_hash=?,password_salt=?,password_algorithm='PBKDF2-SHA256',password_iterations=?,email_verified_at=COALESCE(email_verified_at,?),updated_at=CURRENT_TIMESTAMP WHERE customer_id=?").bind(pw.hash,pw.salt,pw.iterations,now,tokRow.customer_id).run();
+  await env.DB.prepare('UPDATE customer_auth_tokens SET consumed_at=? WHERE id=?').bind(now,tokRow.id).run();
+  await env.DB.prepare('UPDATE customer_auth_sessions SET revoked_at=? WHERE customer_id=? AND revoked_at IS NULL').bind(now,tokRow.customer_id).run();
+  const sess=await issueCustomerSession(tokRow.customer_id,env);
+  return res({ok:true,message:'Password updated and signed in.'},200,{'Set-Cookie':'sabil_customer='+encodeURIComponent(sess)+'; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=604800'});
+}
+
 if(u.pathname==='/customer-api/google'&&req.method==='POST')return googleCustomer(req,env);
 if(u.pathname==='/customer-api/logout'&&req.method==='POST'){const c=req.headers.get('Cookie')||'',m=c.match(/(?:^|; )sabil_customer=([^;]+)/);if(m){const h=await sha256hex(decodeURIComponent(m[1]));await env.DB.prepare('UPDATE customer_auth_sessions SET revoked_at=? WHERE token_hash=?').bind(new Date().toISOString(),h).run()}return res({ok:true},200,{'Set-Cookie':'sabil_customer=; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=0'})}
 if(u.pathname==='/customer-api/me'&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in.'},401);return res({id:s.customer_id,fullName:s.full_name,email:s.email,country:s.country,phone:s.phone,phoneCountryCode:s.phone_country_code,profileComplete:!!(s.country&&s.phone&&s.phone_country_code)})}

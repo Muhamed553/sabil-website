@@ -321,5 +321,17 @@ body[dir=rtl] .evisa-travel-callout{border-left:0;border-right:3px solid var(--b
   .evisa-portal-link,.evisa-travel-callout .button,.evisa-form button[type="submit"]{width:100%}
 }
 
+/* My SABIL email/password authentication */
+.account-divider{display:flex;align-items:center;gap:12px;margin:20px 0 18px;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.account-divider::before,.account-divider::after{content:"";flex:1;height:1px;background:var(--line)}
+.account-auth-tabs{display:inline-flex;border:1px solid var(--line);background:#fff;margin-bottom:16px}
+.account-auth-tab{border:0;background:transparent;padding:9px 18px;font-size:12px;font-weight:700;color:var(--muted);cursor:pointer;transition:.15s}
+.account-auth-tab.active{background:var(--navy);color:#fff}
+.account-auth-form{display:grid;gap:12px;max-width:460px}
+.account-auth-form label{display:grid;gap:6px;font-size:11px;font-weight:700;color:var(--muted)}
+.account-auth-form input{width:100%;border:1px solid var(--line);background:#fff;padding:11px 12px;color:var(--ink);font-size:13px;outline-color:var(--teal)}
+.account-auth-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:4px}
+
+
 
 
