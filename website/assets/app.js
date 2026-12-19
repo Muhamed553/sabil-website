@@ -10,6 +10,7 @@ if($("#mainNav")) $$('#mainNav a').forEach(a=>a.addEventListener("click",()=>$("
 const I18N_TEXT={
   "Home":"الرئيسية",
   "Divisions":"القطاعات",
+  "Destinations":"الوجهات",
   "Libya eVisa":"التأشيرة الإلكترونية",
   "Business Solutions":"حلول الأعمال",
   "About SABIL":"عن سبيل",
@@ -108,6 +109,7 @@ const I18N_PLACEHOLDERS={
 const I18N_TITLES={
   "SABIL | Integrated Services Group":"سبيل | مجموعة الخدمات المتكاملة",
   "SABIL | Our Divisions":"سبيل | قطاعاتنا",
+  "SABIL | Discover Libya Destinations":"سبيل | اكتشف وجهات ليبيا",
   "SABIL | Libya eVisa Assistance":"سبيل | مساعدة التأشيرة الإلكترونية إلى ليبيا",
   "SABIL | Travel":"سبيل | السفر",
   "SABIL | Mobility":"سبيل | التنقل",
@@ -567,6 +569,16 @@ if(mediaEnquiry) mediaEnquiry.addEventListener("click",()=>{
     document.getElementById("contact").scrollIntoView({behavior:"smooth"});
   });
 });
+
+(() => {
+  const f = $("#enquiryForm");
+  if (!f) return;
+  const p = new URLSearchParams(location.search);
+  const svc = p.get("service");
+  const notes = p.get("notes");
+  if (svc && f.elements.service) f.elements.service.value = svc;
+  if (notes && f.elements.message && !f.elements.message.value) f.elements.message.value = notes;
+})();
 
 if(language==="ar") applyLanguage("ar");
 
