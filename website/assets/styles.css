@@ -1061,6 +1061,27 @@ body[dir=rtl] .tbr-veh-img .tbr-avail{right:auto;left:8px}
   .tbr-mode-tabs,.tbr-toggle-row,.tbr-zones-grid,.tbr-grid{grid-template-columns:1fr}
 }
 
+/* Direct Contact Cards, Footer Contact Strip & Floating WhatsApp */
+.contact-direct-grid{display:grid;gap:10px;margin-top:22px}
+.contact-direct-card{display:grid;gap:3px;padding:13px 15px;border:1px solid #d4dcd7;background:#fff;text-decoration:none;transition:.16s;border-inline-start:3px solid var(--navy)}
+.contact-direct-card:hover{border-color:var(--bronze);transform:translateY(-1px);box-shadow:0 8px 20px rgba(20,43,53,.07)}
+.contact-direct-card.is-wa{border-inline-start-color:#1e8c4d;background:#f4fbf6}
+.contact-direct-card .cd-kicker{font-size:9.5px;font-weight:800;letter-spacing:.12em;color:var(--bronze)}
+.contact-direct-card.is-wa .cd-kicker{color:#166d3b}
+.contact-direct-card strong{font-size:14.5px;color:var(--navy);font-weight:800;unicode-bidi:plaintext}
+.contact-direct-card small{font-size:11px;color:var(--muted)}
+
+.footer-contact{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0 4px}
+.footer-contact a{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#f0dfb3;text-decoration:none;padding:4px 10px;border:1px solid rgba(240,223,179,.28);background:rgba(255,255,255,.05);transition:.15s}
+.footer-contact a:hover{background:var(--bronze);border-color:var(--bronze);color:#142b35}
+.footer-contact a.fc-wa{border-color:rgba(76,204,132,.45);color:#bdf5d4}
+.footer-contact a.fc-wa:hover{background:#1f9d55;border-color:#1f9d55;color:#fff}
+
+.sabil-wa-float{position:fixed;right:20px;bottom:20px;z-index:75;display:inline-flex;align-items:center;gap:8px;padding:11px 16px;border-radius:999px;background:#1c8a4c;color:#fff;font:700 12.5px Manrope,'IBM Plex Sans Arabic',sans-serif;text-decoration:none;box-shadow:0 10px 26px rgba(13,43,29,.32);border:1px solid rgba(255,255,255,.22);transition:transform .16s ease,background .16s ease}
+.sabil-wa-float:hover{background:#16713d;transform:translateY(-2px);color:#fff}
+body[dir=rtl] .sabil-wa-float{right:auto;left:20px}
+@media(max-width:600px){.sabil-wa-float{right:14px;bottom:14px;padding:10px 14px;font-size:12px}body[dir=rtl] .sabil-wa-float{right:auto;left:14px}}
+
 
 
 
