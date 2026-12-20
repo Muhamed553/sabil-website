@@ -6,8 +6,8 @@ window.SABIL_LIBYA_REGIONS = [
     name_ar: "طرابلس والساحل الغربي",
     summary_en: "Tripoli's Ottoman medina and two monumental UNESCO Roman coastal cities within easy reach of Mitiga Airport.",
     summary_ar: "مدينة طرابلس القديمة ومدينتان رومانيتان مدرجتان على قائمة اليونسكو على ساحل المتوسط قرب مطار معيتيقة.",
-    gateway_en: "Tripoli (MJI) / Misrata (MRA)",
-    gateway_ar: "طرابلس (MJI) / مصراتة (MRA)",
+    gateway_en: "Tripoli (MJI)",
+    gateway_ar: "طرابلس (MJI)",
   },
   {
     id: "nafusa",
@@ -149,42 +149,6 @@ window.SABIL_LIBYA_SITES = [
     ],
     activities: [
       { id: "sabratha-ruins", duration: "Half to full day", title_en: "Guided Sabratha Theatre, Temples & Mosaics Visit", title_ar: "جولة إرشادية في مسرح ومعابد وفسيفساء صبراتة" }
-    ]
-  },
-  {
-    id: "misrata",
-    region: "tripolitania",
-    unesco: false,
-    name_en: "Misrata",
-    name_ar: "مصراتة",
-    subtitle_en: "Mediterranean Commercial & Coastal Hub",
-    subtitle_ar: "بوابة ساحلية ومركز تجاري حيوي",
-    coords: "32.375° N, 15.092° E",
-    recommended_days: 1,
-    best_season_en: "Year-round",
-    best_season_ar: "طوال العام",
-    gateway_en: "Misrata International Airport (MRA)",
-    gateway_ar: "مطار مصراتة الدولي (MRA)",
-    access_en: "Western–central corridor · Direct international flights",
-    access_ar: "الممر الساحلي · مطار دولي مباشر",
-    tags: ["coastal", "culture"],
-    theme: "coast",
-    image: "",
-    gallery: [],
-    summary_en: "A vibrant Mediterranean port city sitting between Tripoli and central Libya, offering modern hospitality, coastal beaches, local markets, and a convenient stopover near Leptis Magna.",
-    summary_ar: "مدينة ساحلية نشطة تقع بين طرابلس والوسط الليبي، تجمع بين الضيافة العصرية والشواطئ والأسواق المحلية وتُعد محطة مريحة بالقرب من لبدة الكبرى.",
-    highlights_en: [
-      "Convenient international arrival option via Misrata Airport (MRA)",
-      "Modern Libyan urban culture, coastal cafes, and traditional markets",
-      "Natural overland staging point between Tripolitania and central/eastern routes"
-    ],
-    highlights_ar: [
-      "منفذ وصول دولي ميسّر عبر مطار مصراتة الدولي (MRA)",
-      "الحياة الحضرية الليبية المعاصرة والمقاهي الساحلية والأسواق",
-      "نقطة توقف طبيعية بين الغرب والوسط والشرق الليبي"
-    ],
-    activities: [
-      { id: "misrata-city", duration: "Half day", title_en: "Misrata Coastal Walk, Local Markets & Heritage Stopover", title_ar: "جولة ساحلية وزيارة الأسواق المحلية في مصراتة" }
     ]
   },
 
@@ -587,8 +551,8 @@ window.SABIL_LIBYA_SITES = [
     recommended_days: 1,
     best_season_en: "Oct–Apr",
     best_season_ar: "أكتوبر–أبريل",
-    gateway_en: "Central Libya overland between Misrata & Sebha",
-    gateway_ar: "وسط ليبيا براً بين مصراتة وسبها",
+    gateway_en: "Central Libya overland between Tripoli & Sebha",
+    gateway_ar: "وسط ليبيا براً بين طرابلس وسبها",
     access_en: "Central–southern overland corridor",
     access_ar: "الممر البري بين الساحل وفزان",
     tags: ["oasis", "culture", "sahara"],
