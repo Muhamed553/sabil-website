@@ -44,7 +44,7 @@
           location_en: "Al-Khums Coast · Tripolitania",
           location_ar: "ساحل الخمس · طرابلس الكبرى",
           coords: "32.639° N, 14.290° E",
-          image: "assets/media/hero-heritage.webp",
+          image: "assets/media/leptis-severus-aerial.webp",
           theme: "classical",
           siteId: "leptis-magna",
           unesco: true,
@@ -438,7 +438,7 @@
           location_en: "120 km East of Tripoli",
           location_ar: "120 كم شرق طرابلس",
           coords: "32.639° N, 14.290° E",
-          image: "assets/media/hero-heritage.webp",
+          image: "assets/media/leptis-theatre.webp",
           theme: "classical",
           siteId: "leptis-magna",
           unesco: true,
@@ -467,7 +467,7 @@
     {
       id: "leptis-sabratha",
       group: "region",
-      heroImage: "assets/media/hero-heritage.webp",
+      heroImage: "assets/media/leptis-macellum-sunset.webp",
       kicker_en: "SABIL TRAVEL · CLASSICAL HERITAGE",
       kicker_ar: "سبيل للسفر · التراث الكلاسيكي",
       title_en: "Leptis Magna & Sabratha",
@@ -485,44 +485,74 @@
           location_en: "Leptis Magna · UNESCO",
           location_ar: "لبدة الكبرى · اليونسكو",
           coords: "32.637° N, 14.289° E",
-          image: "assets/media/hero-heritage.webp",
+          image: "assets/media/leptis-severus-aerial.webp",
           theme: "classical",
           siteId: "leptis-magna",
           unesco: true,
-          summary_en: "The imperial centerpiece built by Libya-born Emperor Septimius Severus — monumental carved pilasters, marble colonnades, and the vast Medusa-medallion Severan Forum.",
-          summary_ar: "القلب الإمبراطوري الذي شيده الإمبراطور الليبي سبتيموس سيفيروس، بأعمدته الجرانيتية ومنتداه المزيّن بأقواس الميدوسا.",
-          highlights_en: ["Triumphal Arch of Septimius Severus", "Severan Forum Medusa reliefs", "Grand Severan Basilica apses", "Colonnaded street to the port"],
+          summary_en: "The imperial centerpiece built by Libya-born Emperor Septimius Severus — monumental carved pilasters, marble colonnades, and the vast Medusa-medallion Severan Forum facing the Mediterranean.",
+          summary_ar: "القلب الإمبراطوري الذي شيده الإمبراطور الليبي سبتيموس سيفيروس، بأقواسه المنحوتة وأعمدته الرخامية ومنتداه السيفيري المطل على البحر المتوسط.",
+          highlights_en: ["Triumphal Arch of Septimius Severus", "Severan Forum Medusa reliefs", "Grand Severan Basilica apses", "Colonnaded street toward the port"],
           highlights_ar: ["قوس النصر لسبتيموس سيفيروس", "نقوش الميدوسا في المنتدى السيفيري", "حنايا البازيليكا السيفيرية الكبرى", "الشارع ذو الأعمدة نحو الميناء"],
         },
         {
-          name_en: "Hadrianic Baths, Market & Roman Theatre",
-          name_ar: "حمامات هادريان والسوق والمسرح الروماني",
-          location_en: "Leptis Magna · Western Quarter",
-          location_ar: "لبدة الكبرى · القطاع الغربي",
+          name_en: "The Roman Theatre of Leptis Magna",
+          name_ar: "المسرح الروماني في لبدة الكبرى",
+          location_en: "Leptis Magna · Sea-Facing Quarter",
+          location_ar: "لبدة الكبرى · القطاع المطل على البحر",
           coords: "32.638° N, 14.291° E",
-          image: "",
+          image: "assets/media/leptis-theatre.webp",
           theme: "classical",
           siteId: "leptis-magna",
           unesco: true,
-          summary_en: "Explore one of the largest Roman bath complexes outside Rome, the octagonal pavilions of the Roman Macellum market, and the sea-facing semicircular theatre.",
-          summary_ar: "استكشف أحد أضخم مجمعات الحمامات الرومانية خارج روما، وأجنحة السوق الروماني المثمّنة، والمسرح نصف الدائري المطل على البحر.",
-          highlights_en: ["Monumental Hadrianic swimming pool", "Macellum market marble counters", "Sea-view Roman Theatre cavea", "Well-preserved Hunting Baths"],
-          highlights_ar: ["مسبح حمامات هادريان الضخم", "طاولات السوق الروماني الرخامية", "مدرجات المسرح المطل على المتوسط", "حمامات الصيد المحفوظة بدقة"],
+          summary_en: "Built in 1–2 AD with marble colonnades rising behind a sweeping limestone semicircular auditorium, framing blue Mediterranean horizons from its upper tiers.",
+          summary_ar: "شُيّد مطلع القرن الأول الميلادي بصفوف أعمدته الرخامية ومدرجاته الحجرية نصف الدائرية التي تطل من صفوفها العليا على أفق المتوسط الأزرق.",
+          highlights_en: ["Restored marble colonnaded stage", "Steep semicircular limestone cavea", "Temple of Ceres crowning the upper rim", "Sea-breeze acoustics & golden-hour views"],
+          highlights_ar: ["واجهة المسرح ذات الأعمدة الرخامية", "المدرجات الحجرية نصف الدائرية", "معبد سيريس في أعلى المدرج", "صوتيات رائعة وإطلالة بحرية آسرة"],
         },
         {
-          name_en: "Leptis Coastal Amphitheatre & Circus",
-          name_ar: "المدرج الدائري ومضمار السباق بلبدة",
-          location_en: "Leptis Magna · Eastern Coast",
-          location_ar: "لبدة الكبرى · الساحل الشرقي",
+          name_en: "Roman Market (Macellum) & Hadrianic Baths",
+          name_ar: "السوق الروماني (الماسيلوم) وحمامات هادريان",
+          location_en: "Leptis Magna · Civic Heart",
+          location_ar: "لبدة الكبرى · القلب المدني",
+          coords: "32.638° N, 14.293° E",
+          image: "assets/media/leptis-macellum-sunset.webp",
+          theme: "classical",
+          siteId: "leptis-magna",
+          unesco: true,
+          summary_en: "Home to the famous twin octagonal market pavilions with carved stone measurement standards, set steps away from the monumental Hadrianic Baths and Hunting Baths.",
+          summary_ar: "يضم الجناحين المثمنين الشهيرين للسوق الروماني ومقاييس الأطوال الحجرية المنحوتة، على خطوات من حمامات هادريان الضخمة وحمامات الصيد.",
+          highlights_en: ["Octagonal Roman Macellum pavilions", "Ancient stone weights & measures slab", "Monumental Hadrianic swimming pool", "Well-preserved Hunting Baths"],
+          highlights_ar: ["أجنحة السوق الروماني المثمّنة", "لوحة المقاييس والأوزان الحجرية القديمة", "مسبح حمامات هادريان الضخم", "حمامات الصيد المحفوظة بدقة"],
+        },
+        {
+          name_en: "Arch of Trajan & Paved Cardo Maximus",
+          name_ar: "قوس تراجان والشارع الروماني المرصوف",
+          location_en: "Leptis Magna · Historic Thoroughfare",
+          location_ar: "لبدة الكبرى · المحور التاريخي",
+          coords: "32.637° N, 14.292° E",
+          image: "assets/media/leptis-arch-trajan.webp",
+          theme: "classical",
+          siteId: "leptis-magna",
+          unesco: true,
+          summary_en: "Walk beneath the limestone Arch of Trajan (109–110 AD) along original Roman flagstone paving lined with fluted columns, honorific inscriptions, and ancient gateways.",
+          summary_ar: "سِر تحت قوس تراجان الحجري (109–110م) فوق البلاط الروماني الأصلي المحاط بالأعمدة المخدّدة والنقوش التذكارية والبوابات العريقة.",
+          highlights_en: ["109 AD limestone Arch of Trajan", "Original paved Cardo Maximus flagstones", "Fluted Corinthian colonnade remains", "Direct axis to the Old Forum & port"],
+          highlights_ar: ["قوس تراجان الحجري (109م)", "بلاط الشارع الروماني الأصلي", "بقايا الأعمدة الكورنثية المخدّدة", "المحور المباشر نحو المنتدى القديم والميناء"],
+        },
+        {
+          name_en: "Severan Arch at Dusk, Amphitheatre & Circus",
+          name_ar: "القوس السيفيري عند الغسق والمدرج والمضمار",
+          location_en: "Leptis Magna · Eastern Monumental Zone",
+          location_ar: "لبدة الكبرى · القطاع الشرقي",
           coords: "32.633° N, 14.307° E",
-          image: "",
+          image: "assets/media/leptis-severus-twilight.webp",
           theme: "coast",
           siteId: "leptis-magna",
           unesco: true,
-          summary_en: "Set apart on the breezy eastern headland, a 16,000-seat sunken limestone amphitheatre linked directly to a 450-meter chariot-racing circus beside the surf.",
-          summary_ar: "يقع على الرأس الشرقي المطل على البحر، ويضم مدرجاً دائرياً يتسع لـ16 ألف متفرج يتصل بمضمار سباق عربات بطول 450 متراً على الشاطئ.",
-          highlights_en: ["16,000-seat gladiator arena", "Subterranean vaulted tunnels", "450 m beachfront Roman circus", "Panoramic Mediterranean views"],
-          highlights_ar: ["ساحة مدرج تتسع لـ 16 ألف متفرج", "الأنفاق الأرضية المقبية", "مضمار سباق ساحلي بطول 450 متراً", "إطلالة بحرية بانورامية"],
+          summary_en: "Experience Leptis Magna's carved marble arches glowing in late-afternoon light alongside the 16,000-seat sunken coastal amphitheatre and 450-meter seaside circus.",
+          summary_ar: "عِش سحر الأقواس المنحوتة في لبدة تحت ألوان الغروب والغسق، إلى جانب المدرج الدائري الساحلي الذي يتسع لـ16 ألف متفرج ومضمار السباق المطل على البحر.",
+          highlights_en: ["Twilight views of Severan carved reliefs", "16,000-seat gladiator amphitheatre", "450 m beachfront Roman circus", "Panoramic Mediterranean sunset light"],
+          highlights_ar: ["مشاهد الغسق للنقوش السيفيرية المنحوتة", "مدرج دائري يتسع لـ 16 ألف متفرج", "مضمار سباق ساحلي بطول 450 متراً", "إطلالات غروب بحرية بانورامية"],
         },
         {
           name_en: "Sabratha Grand Theatre & Seafront Quarter",
@@ -822,7 +852,7 @@
       return `<div class="site-media">
         <img alt="${esc(tr(item.name_en, item.name_ar))}" loading="lazy" src="${esc(item.image)}"/>
         <div class="site-badges">${locBadge}${unescoBadge}</div>
-        <span class="site-coords">${esc(item.coords)}</span>
+        <span class="site-coords" dir="ltr">${esc(item.coords)}</span>
       </div>`;
     }
     return `<div class="site-media site-media-plate theme-${esc(item.theme || "coast")}">
@@ -831,7 +861,7 @@
         <span class="site-plate-mark">SABIL · LIBYA</span>
         <strong>${esc(tr(item.name_en, item.name_ar))}</strong>
       </div>
-      <span class="site-coords">${esc(item.coords)}</span>
+      <span class="site-coords" dir="ltr">${esc(item.coords)}</span>
     </div>`;
   }
 

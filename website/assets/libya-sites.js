@@ -96,8 +96,15 @@ window.SABIL_LIBYA_SITES = [
     access_ar: "المسار الغربي الأساسي · رحلة يومية ميسّرة من طرابلس",
     tags: ["unesco", "roman", "coastal"],
     theme: "classical",
-    image: "assets/media/hero-heritage.webp",
-    gallery: ["assets/media/hero-heritage.webp"],
+    image: "assets/media/leptis-macellum-sunset.webp",
+    gallery: [
+      "assets/media/leptis-macellum-sunset.webp",
+      "assets/media/leptis-theatre.webp",
+      "assets/media/leptis-severus-aerial.webp",
+      "assets/media/leptis-arch-trajan.webp",
+      "assets/media/leptis-severus-twilight.webp",
+      "assets/media/hero-heritage.webp"
+    ],
     summary_en: "Widely regarded as the best-preserved Roman city in the Mediterranean, expanded under native-born Emperor Septimius Severus into a breathtaking marble metropolis overlooking the sea.",
     summary_ar: "تُعدّ من أكمل المدن الرومانية المحفوظة على حوض المتوسط، ازدهرت في عهد الإمبراطور الليبي سبتيموس سيفيروس بميادينها وأقواسها ومسارحها المطلة على البحر.",
     highlights_en: [
