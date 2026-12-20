@@ -265,7 +265,52 @@ if(cqRespM&&req.method==='POST'){
     }
   }catch(e){console.error('quote-respond',e);return res({error:'Could not process quotation response.'},500)}
 }
-if(u.pathname==='/customer-api/dashboard'&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in.'},401);try{const [enquiries,quotations,bookings]=await Promise.all([env.DB.prepare('SELECT id,subject,message,status,created_at,updated_at FROM enquiries WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all(),env.DB.prepare('SELECT q.id,q.enquiry_id,q.quote_number,q.currency,q.subtotal_minor,q.fees_minor,q.total_minor,q.valid_until,q.status,q.terms,q.created_at,e.subject enquiry_subject FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE e.customer_id=? ORDER BY q.created_at DESC LIMIT 100').bind(s.customer_id).all(),env.DB.prepare('SELECT id,enquiry_id,booking_number,booking_type,start_date,end_date,status,total_minor,currency,created_at,updated_at FROM bookings WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all()]);const payments=await env.DB.prepare("SELECT p.id,p.amount_minor,p.currency,p.method,p.status,p.reference,p.receipt_file_id,p.received_at,p.created_at FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id LEFT JOIN uploaded_files uf ON uf.id=p.receipt_file_id WHERE b.customer_id=? OR e.customer_id=? OR uf.uploaded_by=? ORDER BY p.created_at DESC LIMIT 100").bind(s.customer_id,s.customer_id,'customer:'+s.customer_id).all();return res({profile:{id:s.customer_id,fullName:s.full_name,email:s.email,country:s.country,phone:s.phone,phoneCountryCode:s.phone_country_code},enquiries:enquiries.results||[],quotations:quotations.results||[],bookings:bookings.results||[],payments:payments.results||[]})}catch(e){console.error(e);return res({error:'Could not load customer dashboard.'},500)}}
+if(u.pathname==='/customer-api/dashboard'&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in.'},401);try{const [enquiries,quotations,bookings,payments,evisasRes,missionsRes]=await Promise.all([
+  env.DB.prepare('SELECT id,subject,message,status,created_at,updated_at FROM enquiries WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all(),
+  env.DB.prepare('SELECT q.id,q.enquiry_id,q.quote_number,q.currency,q.subtotal_minor,q.fees_minor,q.total_minor,q.valid_until,q.status,q.terms,q.created_at,e.subject enquiry_subject FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE e.customer_id=? ORDER BY q.created_at DESC LIMIT 100').bind(s.customer_id).all(),
+  env.DB.prepare('SELECT id,enquiry_id,booking_number,booking_type,start_date,end_date,status,total_minor,currency,created_at,updated_at FROM bookings WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all(),
+  env.DB.prepare("SELECT p.id,p.amount_minor,p.currency,p.method,p.status,p.reference,p.receipt_file_id,p.received_at,p.created_at FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id LEFT JOIN uploaded_files uf ON uf.id=p.receipt_file_id WHERE b.customer_id=? OR e.customer_id=? OR uf.uploaded_by=? ORDER BY p.created_at DESC LIMIT 100").bind(s.customer_id,s.customer_id,'customer:'+s.customer_id).all(),
+  env.DB.prepare("SELECT a.id,a.application_number,a.nationality,a.country_of_residence,a.travel_purpose,a.intended_arrival_date,a.intended_departure_date,a.entry_point,a.status,a.payment_status,a.submitted_to_authority_at,a.decision_at,a.created_at,a.updated_at,(SELECT COUNT(*) FROM uploaded_files f WHERE f.entity_type='evisa' AND f.entity_id=a.id) doc_count,(SELECT ev.message FROM evisa_application_events ev WHERE ev.application_id=a.id AND ev.visible_to_customer=1 ORDER BY ev.created_at DESC LIMIT 1) latest_event_message,(SELECT ev.created_at FROM evisa_application_events ev WHERE ev.application_id=a.id AND ev.visible_to_customer=1 ORDER BY ev.created_at DESC LIMIT 1) latest_event_at FROM evisa_applications a WHERE a.customer_id=? ORDER BY a.created_at DESC LIMIT 20").bind(s.customer_id).all(),
+  env.DB.prepare("SELECT a.id,a.assignment_number,a.booking_id,a.enquiry_id,a.division,a.title,a.route_location,a.pickup_point,a.start_date,a.end_date,a.status,a.checklist_json,a.origin_name,a.target_name,a.target_lat,a.target_lng,a.updated_at,b.booking_number,u.full_name staff_name,u.role staff_role,u.phone staff_phone,u.availability staff_availability,u.gps_sharing,u.last_lat,u.last_lng,u.last_gps_at,u.mission_assignment_id,u.mission_origin_name,u.mission_target_name,u.mission_target_lat,u.mission_target_lng,u.mission_updated_at,u.mission_arrived_at FROM staff_assignments a JOIN staff_users u ON u.id=a.staff_id LEFT JOIN bookings b ON b.id=a.booking_id LEFT JOIN enquiries e ON e.id=a.enquiry_id WHERE (b.customer_id=? OR e.customer_id=?) AND a.status!='cancelled' ORDER BY CASE a.status WHEN 'in_progress' THEN 1 WHEN 'accepted' THEN 2 WHEN 'assigned' THEN 3 WHEN 'completed' THEN 4 ELSE 5 END, COALESCE(a.start_date,a.created_at) DESC LIMIT 25").bind(s.customer_id,s.customer_id).all()
+]);
+const rawMissions=missionsRes.results||[];
+let checkinsByAsgn={};
+if(rawMissions.length){
+  const mIds=rawMissions.map(m=>m.id);
+  const ckOut=await env.DB.prepare(`SELECT assignment_id,checkin_type,message,created_at FROM staff_checkins WHERE assignment_id IN (${mIds.map(()=>'?').join(',')}) AND checkin_type IN ('dispatched','status','arrival') ORDER BY created_at DESC LIMIT 100`).bind(...mIds).all();
+  for(const ck of (ckOut.results||[])){
+    if(!checkinsByAsgn[ck.assignment_id]) checkinsByAsgn[ck.assignment_id]=[];
+    if(checkinsByAsgn[ck.assignment_id].length<5) checkinsByAsgn[ck.assignment_id].push({type:ck.checkin_type,message:ck.message,created_at:ck.created_at});
+  }
+}
+const missions=rawMissions.map(m=>{
+  let checklistDone=0,checklistTotal=0;
+  try{const arr=JSON.parse(m.checklist_json||'[]');if(Array.isArray(arr)){checklistTotal=arr.length;checklistDone=arr.filter(x=>x&&x.done).length;}}catch{}
+  const onThisMission=m.mission_assignment_id===m.id;
+  const isLive=onThisMission&&m.status==='in_progress';
+  const targetLat=onThisMission&&m.mission_target_lat!=null?Number(m.mission_target_lat):(m.target_lat!=null?Number(m.target_lat):null);
+  const targetLng=onThisMission&&m.mission_target_lng!=null?Number(m.mission_target_lng):(m.target_lng!=null?Number(m.target_lng):null);
+  let etaDistanceKm=null;
+  if(isLive&&Number(m.gps_sharing)===1&&m.last_lat!=null&&m.last_lng!=null&&targetLat!=null&&targetLng!=null){
+    const dKm=haversineKm(Number(m.last_lat),Number(m.last_lng),targetLat,targetLng);
+    if(Number.isFinite(dKm)) etaDistanceKm=Math.round(dKm*10)/10;
+  }
+  return {
+    id:m.id,assignment_number:m.assignment_number,booking_id:m.booking_id,booking_number:m.booking_number,enquiry_id:m.enquiry_id,
+    division:m.division,title:m.title,route_location:m.route_location,pickup_point:m.pickup_point,
+    start_date:m.start_date,end_date:m.end_date,status:m.status,
+    origin_name:(onThisMission&&m.mission_origin_name)||m.origin_name||null,
+    target_name:(onThisMission&&m.mission_target_name)||m.target_name||null,
+    staff_name:m.staff_name,staff_role:m.staff_role,staff_phone:m.staff_phone,staff_availability:m.staff_availability,
+    is_live_mission:isLive,
+    mission_arrived_at:onThisMission?m.mission_arrived_at:null,
+    mission_updated_at:(isLive&&(m.last_gps_at||m.mission_updated_at))||m.updated_at,
+    eta_distance_km:etaDistanceKm,
+    checklist_done:checklistDone,checklist_total:checklistTotal,
+    checkins:checkinsByAsgn[m.id]||[]
+  };
+});
+return res({profile:{id:s.customer_id,fullName:s.full_name,email:s.email,country:s.country,phone:s.phone,phoneCountryCode:s.phone_country_code},enquiries:enquiries.results||[],quotations:quotations.results||[],bookings:bookings.results||[],payments:payments.results||[],evisas:evisasRes.results||[],missions})}catch(e){console.error(e);return res({error:'Could not load customer dashboard.'},500)}}
 async function logAdminAudit(env,req,action,targetType,targetId,summary){
   try{
     const rawIp=req.headers.get('CF-Connecting-IP')||'unknown';

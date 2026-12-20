@@ -6,7 +6,7 @@
 /* My SABIL customer portal */
 .account-overlay{position:fixed;inset:0;background:rgba(10,25,31,.72);z-index:80;display:none;align-items:center;justify-content:center;padding:18px}
 .account-overlay.open{display:flex}
-.account-panel{position:relative;background:var(--ivory);width:min(760px,100%);max-height:90vh;overflow:auto;padding:38px clamp(20px,5vw,48px);box-shadow:0 25px 80px rgba(0,0,0,.25)}
+.account-panel{position:relative;background:var(--ivory);width:min(880px,100%);max-height:90vh;overflow:auto;padding:38px clamp(20px,5vw,48px);box-shadow:0 25px 80px rgba(0,0,0,.25)}
 .account-panel h2{font-size:clamp(30px,4vw,42px);margin:14px 0}
 .account-close{position:absolute;right:20px;top:14px;border:0;background:none;color:var(--navy);font-size:30px;cursor:pointer}
 .account-message{font-size:13px;color:var(--teal);margin:12px 0 20px;line-height:1.6}
@@ -1084,6 +1084,105 @@ body[dir=rtl] .sabil-wa-float{right:auto;left:20px}
 @media(max-width:600px){.sabil-wa-float{right:14px;bottom:14px;padding:10px 14px;font-size:12px}body[dir=rtl] .sabil-wa-float{right:auto;left:14px}}
 .sabil-turnstile-slot{margin:8px 0 6px;min-height:0;max-width:100%;overflow-x:auto}
 .sabil-turnstile-slot.hidden{display:none}
+
+/* My SABIL — Rich Client Trip Hub */
+.trip-hub{margin:16px 0 22px;padding:18px;background:#fff;border:1px solid #d4dcd7;border-top:3px solid var(--navy);display:grid;gap:16px}
+.th-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.th-head h4{font:700 18px/1.25 Manrope,'IBM Plex Sans Arabic',sans-serif;color:var(--navy);margin:4px 0 0}
+.th-head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.th-refresh-btn{border:1px solid #cbd5d0;background:#f7f9f6;color:var(--navy);padding:6px 11px;font-size:11.5px;font-weight:700;cursor:pointer;transition:.15s}
+.th-refresh-btn:hover{border-color:var(--navy);background:#eef3f0}
+.th-refresh-btn:disabled{opacity:.6;cursor:wait}
+.th-contact-btn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--navy);background:var(--navy);color:#fff;padding:6px 11px;font-size:11.5px;font-weight:700;text-decoration:none;transition:.15s}
+.th-contact-btn:hover{background:#234452;color:#fff}
+.th-contact-btn.is-wa{border-color:#1c8a4c;background:#1c8a4c;color:#fff}
+.th-contact-btn.is-wa:hover{background:#156e3b}
+
+.th-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.th-kpi{background:#f8faf7;border:1px solid #dde4df;padding:11px 12px;display:grid;gap:3px;min-width:0}
+.th-kpi small{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.th-kpi strong{font-size:16px;font-weight:800;color:var(--navy);line-height:1.25;overflow-wrap:anywhere}
+.th-kpi span{font-size:10.5px;color:#4f6268;line-height:1.35}
+.th-kpi.is-accent{border-color:#d8b779;background:#fdf8ec}
+.th-kpi.is-accent strong{color:#8a5d11}
+.th-kpi.is-live-kpi{border-color:#74c0a4;background:#eff9f4}
+.th-kpi.is-live-kpi strong{color:#126142}
+
+.th-subblock{display:grid;gap:10px}
+.th-subhead{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--teal);padding-bottom:6px;border-bottom:1px solid #e7ece8}
+.th-cards-stack{display:grid;gap:11px}
+
+.th-card{background:#fafbf8;border:1px solid #d5ddd8;padding:14px 15px;display:grid;gap:11px}
+.th-card.is-live-card{border-color:#4ea688;box-shadow:0 6px 18px rgba(20,92,60,.08)}
+.th-card.is-approved{border-color:#4ea688;background:#f4fbf7}
+.th-card.is-warn{border-color:#d9a441;background:#fefaf0}
+.th-card.is-neg{border-color:#d49991;background:#fdf6f5}
+.th-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.th-card-kicker{font-size:10px;font-weight:800;letter-spacing:.07em;color:var(--bronze);text-transform:uppercase}
+.th-card-top h5{font:700 14.5px/1.3 Manrope,'IBM Plex Sans Arabic',sans-serif;color:var(--navy);margin:2px 0 0}
+
+.th-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;font-size:11px;font-weight:800;border-radius:999px;white-space:nowrap}
+.th-pill.is-live{background:#e1f5ec;color:#0f5d3e;border:1px solid #96d6b8}
+.th-pill.is-arrived{background:#d9f3e4;color:#0e5735;border:1px solid #6ec796}
+.th-pill.is-accepted{background:#e8eff3;color:var(--navy);border:1px solid #c0d0d8}
+.th-pill.is-assigned{background:#f7efe0;color:#785110;border:1px solid #e4cb98}
+.th-pill.is-done{background:#edf1ee;color:#405450;border:1px solid #cfd8d2}
+.th-pill.is-warn{background:#fdf0d5;color:#7a4b06;border:1px solid #e6bf72}
+.th-pill.is-neg{background:#fbe8e6;color:#8e2a20;border:1px solid #e3b2ac}
+
+@keyframes thPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.45);opacity:.45}}
+.th-dot-mini,.th-live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#189962;animation:thPulse 1.6s infinite}
+.th-live-strip{display:flex;align-items:center;gap:8px;padding:8px 11px;font-size:12px;font-weight:700;border-radius:6px}
+.th-live-strip.is-live{background:#e7f7ef;color:#115a3b;border:1px solid #a8dec4}
+.th-live-strip.is-arrived{background:#dcf4e6;color:#0e5735;border:1px solid #79cc9d}
+.th-live-strip.is-arrived .th-live-dot{animation:none}
+
+.th-staff-box{display:flex;align-items:center;gap:12px;padding:10px 12px;background:#fff;border:1px solid #dfe6e2;flex-wrap:wrap}
+.th-avatar{width:40px;height:40px;border-radius:50%;background:var(--navy);color:#f0dfb3;display:grid;place-items:center;font-weight:800;font-size:14px;flex-shrink:0;border:2px solid var(--bronze)}
+.th-staff-meta{flex:1;min-width:150px;display:grid;gap:2px}
+.th-staff-meta strong{font-size:13.5px;color:var(--navy)}
+.th-staff-meta small{font-size:11px;color:var(--muted)}
+.th-staff-actions{display:flex;gap:6px;flex-wrap:wrap}
+
+.th-meta-row{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11.5px;color:#3d5056}
+.th-meta-row strong{color:var(--navy)}
+
+.th-stepper{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.th-stepper.th-stepper-5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.th-step{display:grid;gap:5px;min-width:0}
+.th-step span{display:block;height:6px;border-radius:99px;background:#dfe5e1;transition:.2s}
+.th-step small{font-size:10px;font-weight:700;color:#738489;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th-step.is-done span{background:var(--navy)}
+.th-step.is-done small{color:var(--navy)}
+.th-step.is-active span{background:var(--bronze)}
+.th-step.is-active small{color:#7c5510}
+.th-step.is-warn span{background:#d48c19}
+.th-step.is-warn small{color:#7a4b06}
+.th-step.is-neg span{background:#b43a2e}
+.th-step.is-neg small{color:#8e2a20}
+
+.th-checkin-list{list-style:none;margin:0;padding:8px 0 0;border-top:1px dashed #d8e0db;display:grid;gap:5px}
+.th-checkin-list li{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:11px;color:#384c52}
+.th-checkin-list time{font-size:10px;color:var(--muted);white-space:nowrap}
+
+.th-alert-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 11px;background:#fdf0d5;border:1px solid #e4bc6e;font-size:11.5px;color:#663e05;font-weight:600}
+.th-alert-bar a{color:#142b35;font-weight:800;text-decoration:underline}
+.th-evisa-note{margin:0;padding:8px 10px;background:#fff;border:1px solid #e1e8e4;font-size:11.5px;color:#34484e;line-height:1.5}
+.th-evisa-note time{color:var(--muted);font-size:10.5px}
+.th-card-foot{display:flex;justify-content:flex-end}
+
+.th-empty-card,.th-evisa-cta{padding:12px 14px;background:#f8faf7;border:1px dashed #c8d3cd;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.th-empty-card{display:grid;gap:4px}
+.th-empty-card strong,.th-evisa-cta strong{display:block;font-size:12.5px;color:var(--navy)}
+.th-empty-card p,.th-evisa-cta small{margin:0;font-size:11.5px;color:var(--muted);line-height:1.55}
+
+.th-bk-team-badge{margin-top:5px;display:inline-block;padding:2px 8px;font-size:10.5px;font-weight:700;color:#115a3b;background:#e7f7ef;border:1px solid #b5e3cc;border-radius:999px}
+
+@media(max-width:720px){
+  .th-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .th-stepper.th-stepper-5{gap:4px}
+  .th-step small{font-size:9px}
+}
 
 
 

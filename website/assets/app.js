@@ -675,16 +675,327 @@ function attachQuoteActions(entry,q){
   bar.append(accBtn,decBtn,panel);
   entry.append(bar);
 }
+const escHtml=(v)=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let lastDashboardData=null;
+
+function fmtRelTime(iso){
+  if(!iso)return "";
+  const ms=Date.parse(String(iso).includes("T")?iso:String(iso).replace(" ","T")+"Z");
+  if(Number.isNaN(ms))return String(iso).slice(0,16);
+  const diffMin=Math.max(0,Math.round((Date.now()-ms)/60000));
+  if(diffMin<1)return t("just now","الآن");
+  if(diffMin<60)return t(`${diffMin}m ago`,`منذ ${diffMin} د`);
+  const diffHr=Math.round(diffMin/60);
+  if(diffHr<24)return t(`${diffHr}h ago`,`منذ ${diffHr} س`);
+  const diffDay=Math.round(diffHr/24);
+  return t(`${diffDay}d ago`,`منذ ${diffDay} ي`);
+}
+
+function fmtRole(role){
+  const r=String(role||"specialist").toLowerCase();
+  const map={
+    driver:["Chauffeur / Driver","سائق مختص"],
+    guide:["Licensed Tour Guide","مرشد سياحي معتمد"],
+    coordinator:["Trip Coordinator","منسّق رحلات"],
+    operator:["Media / Drone Operator","مشغّل معدات وإعلام"],
+    manager:["Operations Manager","مدير عمليات"],
+    field:["Field Specialist","أخصائي ميداني"],
+    staff:["SABIL Specialist","أخصائي سبيل"]
+  };
+  const pair=map[r]||[role?String(role).replace(/_/g," "):"SABIL Specialist","أخصائي سبيل"];
+  return t(pair[0],pair[1]);
+}
+
+function fmtEvisaStatus(st){
+  const map={
+    draft:["Draft","مسودة"],
+    submitted_to_sabil:["Received by SABIL","تم الاستلام لدى سبيل"],
+    under_review:["Under review","قيد المراجعة"],
+    documents_required:["Documents required","مستندات مطلوبة"],
+    ready_for_sponsorship:["Sponsorship ready","جاهز للكفالة"],
+    submitted_to_authority:["Filed with authority","مُقدَّم للسلطات"],
+    approved:["Approved","تمت الموافقة"],
+    rejected:["Rejected","مرفوض"],
+    withdrawn:["Withdrawn","تم السحب"]
+  };
+  const pair=map[st];
+  return pair?t(pair[0],pair[1]):String(st||"").replace(/_/g," ");
+}
+
+function fmtMissionStatus(m){
+  if(m.status==="completed")return {label:t("Completed","مكتملة"),cls:"is-done"};
+  if(m.is_live_mission&&m.mission_arrived_at)return {label:t("Arrived at destination","وصل إلى الوجهة"),cls:"is-arrived"};
+  if(m.is_live_mission)return {label:t("Live · En route","مباشر · في الطريق"),cls:"is-live"};
+  if(m.status==="in_progress")return {label:t("In progress","قيد التنفيذ"),cls:"is-live"};
+  if(m.status==="accepted")return {label:t("Confirmed by specialist","مؤكّدة من الأخصائي"),cls:"is-accepted"};
+  return {label:t("Team dispatched","تم تعيين الفريق"),cls:"is-assigned"};
+}
+
+function fmtCheckinMsg(ck){
+  const msg=String(ck.message||"");
+  if(ck.type==="arrival"){
+    const m=msg.match(/arrival at ([^(]+)/i);
+    const place=m?m[1].trim():"";
+    return place?t(`Specialist arrived at ${place}`,`وصل الأخصائي إلى ${place}`):t("Specialist arrived at destination","وصل الأخصائي إلى الوجهة");
+  }
+  if(ck.type==="dispatched"){
+    return t("SABIL Operations assigned your field specialist","عيّنت عمليات سبيل الأخصائي الميداني لرحلتك");
+  }
+  if(/in progress/i.test(msg))return t("Mission started — specialist en route","بدأت المهمة — الأخصائي في الطريق");
+  if(/accepted/i.test(msg))return t("Specialist confirmed assignment & schedule","أكّد الأخصائي استلام المهمة والجدول");
+  if(/completed/i.test(msg))return t("Mission marked completed","تم إتمام المهمة بنجاح");
+  return msg;
+}
+
+function initialsOf(name){
+  const parts=String(name||"SB").trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0]||"S")+(parts[1]?.[0]||parts[0]?.[1]||"")).toUpperCase();
+}
+
+function renderClientTripHub(d){
+  const dash=$("#accountDashboard");
+  if(!dash)return;
+  let hub=$("#clientTripHub");
+  if(!hub){
+    hub=document.createElement("div");
+    hub.id="clientTripHub";
+    hub.className="trip-hub";
+    const grid=dash.querySelector(".account-data-grid");
+    if(grid) dash.insertBefore(hub,grid);
+    else dash.append(hub);
+  }
+  const bookings=d.bookings||[];
+  const quotes=d.quotations||[];
+  const evisas=d.evisas||[];
+  const missions=d.missions||[];
+  const todayIso=new Date().toISOString().slice(0,10);
+
+  const activeBookings=bookings.filter(b=>!["cancelled","completed"].includes(b.status));
+  const upcomingBk=activeBookings
+    .filter(b=>b.start_date)
+    .sort((a,b)=>String(a.start_date).localeCompare(String(b.start_date)))[0]||activeBookings[0]||null;
+  let countdownTxt="";
+  if(upcomingBk?.start_date){
+    const diffDays=Math.round((Date.parse(upcomingBk.start_date+"T00:00:00Z")-Date.parse(todayIso+"T00:00:00Z"))/86400000);
+    if(diffDays>1) countdownTxt=t(`Starts in ${diffDays} days`,`تبدأ خلال ${diffDays} أيام`);
+    else if(diffDays===1) countdownTxt=t("Starts tomorrow","تبدأ غداً");
+    else if(diffDays===0) countdownTxt=t("Starts today!","تبدأ اليوم!");
+    else if(upcomingBk.end_date&&upcomingBk.end_date>=todayIso) countdownTxt=t("In progress now","جارية الآن");
+  }
+  const pendingQuotes=quotes.filter(q=>q.status==="sent").length;
+  const liveMissions=missions.filter(m=>m.is_live_mission||m.status==="in_progress").length;
+  const activeMissions=missions.filter(m=>m.status!=="completed");
+  const latestEvisa=evisas[0]||null;
+
+  // Build Mission / Assigned Team HTML
+  let missionCardsHtml="";
+  if(missions.length){
+    missionCardsHtml=missions.slice(0,4).map(m=>{
+      const st=fmtMissionStatus(m);
+      const stepIdx=m.status==="completed"?4:m.status==="in_progress"?3:m.status==="accepted"?2:1;
+      const steps=[
+        t("Dispatched","تعيين"),
+        t("Confirmed","تأكيد"),
+        t("En Route","في الطريق"),
+        t("Completed","مكتملة")
+      ];
+      const routeTxt=(m.origin_name&&m.target_name)
+        ? `${escHtml(m.origin_name)} → ${escHtml(m.target_name)}`
+        : escHtml(m.route_location||m.target_name||"");
+      const phoneDigits=String(m.staff_phone||"").replace(/[^\d]/g,"");
+      const telHref=m.staff_phone?`tel:${encodeURIComponent(String(m.staff_phone).trim())}`:"";
+      const waHref=phoneDigits?`https://wa.me/${phoneDigits}?text=${encodeURIComponent(t(`Hello ${m.staff_name}, I am your SABIL guest (${m.booking_number||m.assignment_number}).`,`مرحباً ${m.staff_name}، أنا ضيف سبيل (${m.booking_number||m.assignment_number}).`))}`:"";
+
+      let liveBanner="";
+      if(m.is_live_mission&&m.mission_arrived_at){
+        liveBanner=`<div class="th-live-strip is-arrived"><span class="th-live-dot"></span><span>${escHtml(t(`Arrived at ${m.target_name||"destination"}`,`تم الوصول إلى ${m.target_name||"الوجهة"}`))} · ${escHtml(fmtRelTime(m.mission_arrived_at))}</span></div>`;
+      }else if(m.is_live_mission){
+        const distPart=m.eta_distance_km!=null
+          ? t(`~${m.eta_distance_km} km to ${m.target_name||"destination"}`,`تبعد ~${m.eta_distance_km} كم عن ${m.target_name||"الوجهة"}`)
+          : t(`Live mission active${m.target_name?" → "+m.target_name:""}`,`المهمة نشطة الآن${m.target_name?" ← "+m.target_name:""}`);
+        liveBanner=`<div class="th-live-strip is-live"><span class="th-live-dot"></span><span>${escHtml(distPart)}${m.mission_updated_at?` · ${escHtml(t("Synced","تحديث"))} ${escHtml(fmtRelTime(m.mission_updated_at))}`:""}</span></div>`;
+      }
+
+      const checkinsHtml=(m.checkins||[]).slice(0,3).map(ck=>`
+        <li><span>${escHtml(fmtCheckinMsg(ck))}</span><time>${escHtml(fmtRelTime(ck.created_at))}</time></li>
+      `).join("");
+
+      return `
+        <article class="th-card ${m.is_live_mission?"is-live-card":""}">
+          <div class="th-card-top">
+            <div>
+              <div class="th-card-kicker">${escHtml(m.booking_number||m.assignment_number||"SABIL")}${m.division?` · ${escHtml(m.division)}`:""}</div>
+              <h5>${escHtml(m.title||t("SABIL Ground Assignment","مهمة ميدانية من سبيل"))}</h5>
+            </div>
+            <span class="th-pill ${st.cls}">${m.is_live_mission?'<i class="th-dot-mini"></i>':""}${escHtml(st.label)}</span>
+          </div>
+          ${liveBanner}
+          <div class="th-staff-box">
+            <div class="th-avatar" aria-hidden="true">${escHtml(initialsOf(m.staff_name))}</div>
+            <div class="th-staff-meta">
+              <strong>${escHtml(m.staff_name||t("SABIL Specialist","أخصائي سبيل"))}</strong>
+              <small>${escHtml(fmtRole(m.staff_role))}${m.staff_phone?` · <span dir="ltr">${escHtml(m.staff_phone)}</span>`:""}</small>
+            </div>
+            <div class="th-staff-actions">
+              ${telHref?`<a class="th-contact-btn" href="${telHref}">${t("Call","اتصال")}</a>`:""}
+              ${waHref?`<a class="th-contact-btn is-wa" href="${waHref}" target="_blank" rel="noopener">${t("WhatsApp","واتساب")}</a>`:""}
+            </div>
+          </div>
+          <div class="th-meta-row">
+            ${m.start_date?`<span><strong>${t("Dates","التواريخ")}:</strong> ${escHtml(m.start_date)}${m.end_date&&m.end_date!==m.start_date?` – ${escHtml(m.end_date)}`:""}</span>`:""}
+            ${routeTxt?`<span><strong>${t("Route","المسار")}:</strong> ${routeTxt}</span>`:""}
+            ${m.pickup_point?`<span><strong>${t("Pickup","نقطة الالتقاء")}:</strong> ${escHtml(m.pickup_point)}</span>`:""}
+            ${m.checklist_total>0?`<span><strong>${t("Checkpoints","المراحل")}:</strong> ${m.checklist_done}/${m.checklist_total}</span>`:""}
+          </div>
+          <div class="th-stepper" aria-label="${escHtml(t("Mission progress","تقدم المهمة"))}">
+            ${steps.map((lbl,idx)=>`<div class="th-step ${idx+1<stepIdx?"is-done":idx+1===stepIdx?"is-active":""}"><span></span><small>${escHtml(lbl)}</small></div>`).join("")}
+          </div>
+          ${checkinsHtml?`<ul class="th-checkin-list">${checkinsHtml}</ul>`:""}
+        </article>`;
+    }).join("");
+  }else if(activeBookings.length){
+    missionCardsHtml=`
+      <div class="th-empty-card">
+        <strong>${t("Ground team assignment pending","جارٍ تخصيص الفريق الميداني")}</strong>
+        <p>${t("Once SABIL Operations dispatches your driver, guide, or coordinator for your confirmed booking, their contact card and live mission status will appear right here.","بمجرد تعيين السائق أو المرشد أو المنسّق لحجزك المؤكد من قبل عمليات سبيل، ستظهر بطاقة التواصل وحالة الرحلة المباشرة هنا تلقائياً.")}</p>
+      </div>`;
+  }
+
+  // Build Visual eVisa Progress Tracker HTML
+  let evisaHtml="";
+  if(evisas.length){
+    evisaHtml=evisas.slice(0,3).map(ev=>{
+      const st=String(ev.status||"submitted_to_sabil");
+      const isNegative=st==="rejected"||st==="withdrawn";
+      const isDocsReq=st==="documents_required";
+      const stageMap={draft:0,submitted_to_sabil:1,under_review:2,documents_required:2,ready_for_sponsorship:3,submitted_to_authority:4,approved:5,rejected:5,withdrawn:5};
+      const curStage=stageMap[st]??1;
+      const stages=[
+        t("Received","الاستلام"),
+        t("Review","المراجعة"),
+        t("Sponsorship","الكفالة"),
+        t("Authority","السلطات"),
+        isNegative?fmtEvisaStatus(st):t("Approved","الموافقة")
+      ];
+      return `
+        <article class="th-card th-evisa-card ${st==="approved"?"is-approved":isDocsReq?"is-warn":isNegative?"is-neg":""}">
+          <div class="th-card-top">
+            <div>
+              <div class="th-card-kicker">${escHtml(ev.application_number||"SBL-EV")} · ${escHtml(ev.nationality||"")}</div>
+              <h5>${t("Libya eVisa","التأشيرة الإلكترونية إلى ليبيا")} · ${escHtml(ev.intended_arrival_date||"")} → ${escHtml(ev.intended_departure_date||"")}</h5>
+            </div>
+            <span class="th-pill ${st==="approved"?"is-arrived":isDocsReq?"is-warn":isNegative?"is-neg":"is-accepted"}">${escHtml(fmtEvisaStatus(st))}</span>
+          </div>
+          <div class="th-stepper th-stepper-5" aria-label="${escHtml(t("eVisa progress","تقدم التأشيرة"))}">
+            ${stages.map((lbl,idx)=>{
+              const n=idx+1;
+              let cls="";
+              if(n<curStage) cls="is-done";
+              else if(n===curStage) cls=isNegative?"is-neg":isDocsReq?"is-warn":"is-active";
+              return `<div class="th-step ${cls}"><span></span><small>${escHtml(lbl)}</small></div>`;
+            }).join("")}
+          </div>
+          ${isDocsReq?`<div class="th-alert-bar"><span>${t("Additional passport or supporting documents are requested to proceed.","مطلوب رفع مستندات إضافية لاستكمال طلب التأشيرة.")}</span><a href="evisa.html#evisa-apply">${t("Upload documents →","رفع المستندات ←")}</a></div>`:""}
+          <div class="th-meta-row">
+            <span><strong>${t("Documents","المستندات")}:</strong> ${Number(ev.doc_count||0)}</span>
+            ${ev.entry_point?`<span><strong>${t("Entry port","منفذ الدخول")}:</strong> ${escHtml(ev.entry_point)}</span>`:""}
+            ${ev.submitted_to_authority_at?`<span><strong>${t("Filed","تاريخ التقديم")}:</strong> ${escHtml(String(ev.submitted_to_authority_at).slice(0,10))}</span>`:""}
+          </div>
+          ${ev.latest_event_message?`<p class="th-evisa-note">${escHtml(ev.latest_event_message)}${ev.latest_event_at?` <time>· ${escHtml(fmtRelTime(ev.latest_event_at))}</time>`:""}</p>`:""}
+          <div class="th-card-foot">
+            <a class="account-visa-link" href="evisa.html#evisa-apply">${t("Open eVisa Desk & documents ↗","فتح ملف التأشيرة والمستندات ↗")}</a>
+          </div>
+        </article>`;
+    }).join("");
+  }else{
+    evisaHtml=`
+      <div class="th-evisa-cta">
+        <div>
+          <strong>${t("Planning to enter Libya?","هل تخطط لزيارة ليبيا؟")}</strong>
+          <small>${t("Start your authorized SABIL-assisted Libya eVisa and track every milestone live here.","ابدأ طلب التأشيرة الإلكترونية عبر سبيل وتابع كل خطوة مباشرة من هنا.")}</small>
+        </div>
+        <a class="button button-small button-bronze" href="evisa.html#evisa-apply">${t("Apply for eVisa","قدّم للتأشيرة")}</a>
+      </div>`;
+  }
+
+  hub.innerHTML=`
+    <div class="th-head">
+      <div>
+        <div class="section-kicker">${t("LIVE CONCIERGE & TRIP STATUS","متابعة الرحلة والخدمات المباشرة")}</div>
+        <h4>${t("Client Trip Hub","مركز متابعة رحلتك")}</h4>
+      </div>
+      <div class="th-head-actions">
+        <button type="button" class="th-refresh-btn" id="thRefreshBtn">${t("↻ Refresh live status","↻ تحديث الحالة")}</button>
+        <a class="th-contact-btn is-wa" href="https://wa.me/218910640201?text=${encodeURIComponent(t("Hello SABIL Operations, I need assistance with my trip.","مرحباً عمليات سبيل، أحتاج مساعدة بخصوص رحلتي."))}" target="_blank" rel="noopener">${t("24/7 Ops WhatsApp","واتساب العمليات")}</a>
+      </div>
+    </div>
+
+    <div class="th-kpi-grid">
+      <div class="th-kpi">
+        <small>${t("Active Bookings","الحجوزات النشطة")}</small>
+        <strong>${activeBookings.length}</strong>
+        <span>${countdownTxt?escHtml(countdownTxt):(bookings.length?t(`${bookings.length} total`,`${bookings.length} إجمالي`):t("No bookings yet","لا حجوزات بعد"))}</span>
+      </div>
+      <div class="th-kpi ${pendingQuotes>0?"is-accent":""}">
+        <small>${t("Quotes to Review","عروض بانتظار قرارك")}</small>
+        <strong>${pendingQuotes}</strong>
+        <span>${pendingQuotes>0?t("Ready for 1-click booking","جاهزة للقبول الفوري"):t(`${quotes.length} total quotes`,`${quotes.length} عروض إجمالاً`)}</span>
+      </div>
+      <div class="th-kpi">
+        <small>${t("Libya eVisa","التأشيرة الإلكترونية")}</small>
+        <strong>${latestEvisa?escHtml(fmtEvisaStatus(latestEvisa.status)):t("None","لا يوجد")}</strong>
+        <span>${latestEvisa?escHtml(latestEvisa.application_number||""):t("Available via SABIL","متاحة عبر سبيل")}</span>
+      </div>
+      <div class="th-kpi ${liveMissions>0?"is-live-kpi":""}">
+        <small>${t("Assigned Field Team","الفريق الميداني")}</small>
+        <strong>${activeMissions.length}</strong>
+        <span>${liveMissions>0?t(`${liveMissions} live en route`,`${liveMissions} في الطريق الآن`):(missions.length?t("Synced with /staff","متصل مع الفريق"):t("Dispatched on booking","يُعيَّن عند التأكيد"))}</span>
+      </div>
+    </div>
+
+    ${missionCardsHtml?`<div class="th-subblock"><div class="th-subhead">${t("Assigned Specialist & Live Mission Updates","الأخصائي المعيّن وتحديثات الرحلة المباشرة")}</div><div class="th-cards-stack">${missionCardsHtml}</div></div>`:""}
+    <div class="th-subblock"><div class="th-subhead">${t("Libya eVisa Progress","متابعة التأشيرة الإلكترونية")}</div><div class="th-cards-stack">${evisaHtml}</div></div>
+  `;
+
+  const refBtn=$("#thRefreshBtn",hub);
+  if(refBtn) refBtn.addEventListener("click",async()=>{
+    refBtn.disabled=true;
+    refBtn.textContent=t("Syncing…","جارٍ التحديث…");
+    await loadCustomerDashboard();
+    toast(t("Live trip status refreshed.","تم تحديث حالة رحلتك المباشرة."));
+  });
+}
+
 async function loadCustomerDashboard(){
   try{
     const d=await customerRequest("/customer-api/dashboard",{method:"GET",headers:{}});
+    lastDashboardData=d;
+    renderClientTripHub(d);
+    const missionByBooking=new Map();
+    (d.missions||[]).forEach(m=>{if(m.booking_id&&!missionByBooking.has(m.booking_id))missionByBooking.set(m.booking_id,m);});
     addAccountItems("#accountEnquiries",d.enquiries,(x)=>({title:x.subject||t("General enquiry","استفسار عام"),detail:`${x.status||t("Received","تم الاستلام")} · ${x.created_at||""}`}));
     addAccountItems("#accountQuotations",d.quotations,(x)=>({title:`${x.quote_number||t("Quotation","عرض سعر")}${x.enquiry_subject?" — "+x.enquiry_subject:""}`,detail:`${money(x.total_minor,x.currency)} · ${x.status||t("Pending","قيد الانتظار")}${x.valid_until?t(" · Valid until "," · صالح حتى ")+x.valid_until:""}`,exportKind:"quotation",afterRender:(entry)=>attachQuoteActions(entry,x)}));
-    addAccountItems("#accountBookings",d.bookings,(x)=>({title:x.booking_number||x.booking_type||t("Booking","حجز"),detail:`${x.start_date||""}${x.end_date?" – "+x.end_date:""}${x.start_date?" · ":""}${x.status||t("Pending","قيد الانتظار")}${x.total_minor?" · "+money(x.total_minor,x.currency):""}`,exportKind:"booking"}));
+    addAccountItems("#accountBookings",d.bookings,(x)=>{
+      const m=missionByBooking.get(x.id);
+      return {
+        title:x.booking_number||x.booking_type||t("Booking","حجز"),
+        detail:`${x.start_date||""}${x.end_date?" – "+x.end_date:""}${x.start_date?" · ":""}${x.status||t("Pending","قيد الانتظار")}${x.total_minor?" · "+money(x.total_minor,x.currency):""}`,
+        exportKind:"booking",
+        afterRender:(entry)=>{
+          if(!m)return;
+          const badge=document.createElement("div");
+          badge.className="th-bk-team-badge";
+          const st=fmtMissionStatus(m);
+          badge.textContent=t(`Assigned: ${m.staff_name} (${st.label})`,`المعيّن: ${m.staff_name} (${st.label})`);
+          entry.append(badge);
+        }
+      };
+    });
     addAccountItems("#accountPayments",d.payments,(x)=>({title:money(x.amount_minor,x.currency),detail:`${x.status||t("Payment","دفعة")} · ${x.method||t("Method not specified","الطريقة غير محددة")}${x.reference?" · "+x.reference:""}`,exportKind:"payment",slipUrl:x.receipt_file_id?`${CUSTOMER_API}/customer-api/files/${encodeURIComponent(x.receipt_file_id)}`:null}));
     renderPaymentSlipUploader(d);
   }catch(error){accountNotice(error.message,true);}
 }
+window.addEventListener("sabil:lang-changed",()=>{if(lastDashboardData&&!$("#accountDashboard")?.hidden)renderClientTripHub(lastDashboardData);});
 if(profileForm) profileForm.addEventListener("submit",async e=>{
   e.preventDefault();
   if(!profileForm.reportValidity())return;
