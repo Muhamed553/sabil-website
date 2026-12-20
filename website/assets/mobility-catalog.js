@@ -141,6 +141,34 @@
     maintenance: { en: "Maintenance", ar: "قيد الصيانة", cls: "mc-st-maint" },
   };
 
+  const VEH_IMAGES = {
+    "veh-camry": "assets/media/fleet/veh-camry.webp",
+    "veh-eclass": "assets/media/fleet/veh-eclass.webp",
+    "veh-sonata": "assets/media/fleet/veh-sonata.webp",
+    "veh-prado": "assets/media/fleet/veh-prado.webp",
+    "veh-fortuner": "assets/media/fleet/veh-fortuner.webp",
+    "veh-tahoe": "assets/media/fleet/veh-tahoe.webp",
+    "veh-rav4": "assets/media/fleet/veh-rav4.webp",
+    "veh-lc300": "assets/media/fleet/veh-lc300.webp",
+    "veh-lc76": "assets/media/fleet/veh-lc76.webp",
+    "veh-patrol": "assets/media/fleet/veh-patrol.webp",
+    "veh-hilux": "assets/media/fleet/veh-hilux.webp",
+    "veh-vclass": "assets/media/fleet/veh-vclass.webp",
+    "veh-hiace": "assets/media/fleet/veh-hiace.webp",
+    "veh-coaster": "assets/media/fleet/veh-coaster.webp",
+    "veh-gearvan": "assets/media/fleet/veh-gearvan.webp",
+    "veh-tender": "assets/media/fleet/veh-tender.webp",
+  };
+  const CAT_FALLBACK_IMG = {
+    sedan: "assets/media/fleet/veh-camry.webp",
+    suv: "assets/media/fleet/veh-prado.webp",
+    expedition_4x4: "assets/media/fleet/veh-lc76.webp",
+    van_minibus: "assets/media/fleet/veh-vclass.webp",
+    utility_support: "assets/media/fleet/veh-gearvan.webp",
+  };
+  const getVehicleImage = (item) =>
+    item.image_url || VEH_IMAGES[item.id] || CAT_FALLBACK_IMG[item.category] || "assets/media/fleet/veh-prado.webp";
+
   const state = {
     loading: true,
     error: "",
@@ -365,40 +393,45 @@
                             : tr(st.en, st.ar);
                           const transLabel = item.transmission === "manual" ? tr("Manual", "عادي") : tr("Automatic", "أوتوماتيك");
                           const seatsLabel = ar ? `${item.seats} مقاعد` : `${item.seats} seats`;
+                          const imgSrc = getVehicleImage(item);
+                          const vehTitle = tr(item.name_en, item.name_ar || item.name_en);
                           return `
-                          <article class="mc-card ${inBag ? "is-selected" : ""} ${!inStock ? "is-unavailable" : ""}" data-id="${esc(item.id)}">
-                            <div class="mc-card-top">
-                              <span class="mc-sku" dir="ltr">${esc(item.sku)}</span>
-                              <span class="mc-status ${st.cls}">${esc(stockText)}</span>
+                          <article class="mc-card mc-veh-card ${inBag ? "is-selected" : ""} ${!inStock ? "is-unavailable" : ""}" data-id="${esc(item.id)}">
+                            <div class="mc-veh-photo">
+                              <img src="${esc(imgSrc)}" alt="${esc(vehTitle)}" loading="lazy" width="960" height="640"/>
+                              <span class="mc-sku mc-photo-sku" dir="ltr">${esc(item.sku)}</span>
+                              <span class="mc-status mc-photo-status ${st.cls}">${esc(stockText)}</span>
                             </div>
-                            <div class="mc-card-cat">${esc(getCatLabel(item.category))}${item.brand ? ` · <span dir="ltr">${esc(item.brand)}</span>` : ""}</div>
-                            <h3>${esc(tr(item.name_en, item.name_ar || item.name_en))}</h3>
-                            <div class="mc-veh-meta">
-                              <span>${esc(seatsLabel)}</span>
-                              <span>${esc(transLabel)}</span>
-                              <span dir="ltr">${esc(item.drivetrain || "2WD")}</span>
-                            </div>
-                            <p class="mc-specs">${esc(tr(item.specs_en, item.specs_ar || item.specs_en))}</p>
-                            <div class="mc-flags">
-                              ${
-                                Number(item.self_drive_allowed) === 1
-                                  ? `<span class="mc-flag mc-flag-ok">${tr("Self-drive or With Driver", "قيادة ذاتية أو مع سائق")}</span>`
-                                  : `<span class="mc-flag">${tr("SABIL Driver Required", "مع سائق سبيل فقط")}</span>`
-                              }
-                            </div>
-                            <div class="mc-card-foot">
-                              <span class="mc-rate">${esc(fmtRate(item))}</span>
-                              ${
-                                inBag
-                                  ? `<div class="mc-stepper">
-                                      <button type="button" class="mc-step-btn" data-step="-1" data-id="${esc(item.id)}" aria-label="${tr("Decrease vehicles", "تقليل العدد")}">−</button>
-                                      <span class="mc-step-val">${inBag.qty}</span>
-                                      <button type="button" class="mc-step-btn" data-step="1" data-id="${esc(item.id)}" aria-label="${tr("Increase vehicles", "زيادة العدد")}">+</button>
-                                    </div>`
-                                  : inStock
-                                  ? `<button type="button" class="mc-add-btn" data-add="${esc(item.id)}">+ ${tr("Select vehicle", "اختر المركبة")}</button>`
-                                  : `<button type="button" class="mc-add-btn mc-add-future" data-add-future="${esc(item.id)}">${tr("Request future dates", "اطلب لتواريخ قادمة")}</button>`
-                              }
+                            <div class="mc-veh-body">
+                              <div class="mc-card-cat">${esc(getCatLabel(item.category))}${item.brand ? ` · <span dir="ltr">${esc(item.brand)}</span>` : ""}</div>
+                              <h3>${esc(vehTitle)}</h3>
+                              <div class="mc-veh-meta">
+                                <span>${esc(seatsLabel)}</span>
+                                <span>${esc(transLabel)}</span>
+                                <span dir="ltr">${esc(item.drivetrain || "2WD")}</span>
+                              </div>
+                              <p class="mc-specs">${esc(tr(item.specs_en, item.specs_ar || item.specs_en))}</p>
+                              <div class="mc-flags">
+                                ${
+                                  Number(item.self_drive_allowed) === 1
+                                    ? `<span class="mc-flag mc-flag-ok">${tr("Self-drive or With Driver", "قيادة ذاتية أو مع سائق")}</span>`
+                                    : `<span class="mc-flag">${tr("SABIL Driver Required", "مع سائق سبيل فقط")}</span>`
+                                }
+                              </div>
+                              <div class="mc-card-foot">
+                                <span class="mc-rate">${esc(fmtRate(item))}</span>
+                                ${
+                                  inBag
+                                    ? `<div class="mc-stepper">
+                                        <button type="button" class="mc-step-btn" data-step="-1" data-id="${esc(item.id)}" aria-label="${tr("Decrease vehicles", "تقليل العدد")}">−</button>
+                                        <span class="mc-step-val">${inBag.qty}</span>
+                                        <button type="button" class="mc-step-btn" data-step="1" data-id="${esc(item.id)}" aria-label="${tr("Increase vehicles", "زيادة العدد")}">+</button>
+                                      </div>`
+                                    : inStock
+                                    ? `<button type="button" class="mc-add-btn" data-add="${esc(item.id)}">+ ${tr("Select vehicle", "اختر المركبة")}</button>`
+                                    : `<button type="button" class="mc-add-btn mc-add-future" data-add-future="${esc(item.id)}">${tr("Request future dates", "اطلب لتواريخ قادمة")}</button>`
+                                }
+                              </div>
                             </div>
                           </article>`;
                         })
@@ -428,6 +461,7 @@
                         .map(
                           ({ item, qty, futureRequest }) => `
                         <li class="mc-bag-item">
+                          <img class="mc-bag-thumb" src="${esc(getVehicleImage(item))}" alt="" loading="lazy"/>
                           <div class="mc-bag-item-info">
                             <strong>${esc(tr(item.name_en, item.name_ar || item.name_en))}</strong>
                             <small><span dir="ltr">${esc(item.sku)}</span>${Number(item.self_drive_allowed) === 0 ? ` · ${tr("Driver required", "مع سائق فقط")}` : ""}${futureRequest ? ` · ${tr("Future dates", "تواريخ قادمة")}` : ""}</small>
