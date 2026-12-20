@@ -123,7 +123,7 @@ function updateGmailUI(g) {
 }
 
 function showView(name, updateHash = true) {
-  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "payments", "customers", "team", "equipment", "fleet"];
+  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "payments", "customers", "livemap", "team", "equipment", "fleet"];
   const target = validViews.includes(name) ? name : "overview";
   state.view = target;
   $$(".view").forEach((v) => v.classList.add("hidden"));
@@ -138,6 +138,7 @@ function showView(name, updateHash = true) {
   if (target === "bookings") loadBookings();
   if (target === "payments") loadPayments();
   if (target === "customers") loadCustomers();
+  if (target === "livemap") loadLiveMapView();
   if (target === "team") loadTeamDesk();
   if (target === "equipment") loadEquipmentDesk();
   if (target === "fleet") loadFleetDesk();
@@ -190,7 +191,10 @@ function evisaOverviewRows(rows) {
 
 async function loadOverview() {
   try {
-    const d = await api("/admin-api/overview");
+    const [d, locRes] = await Promise.all([
+      api("/admin-api/overview"),
+      api("/admin-api/team/locations").catch(() => ({ items: [] })),
+    ]);
     $("#statTotal").textContent = d.stats.total;
     $("#statNew").textContent = d.stats.new;
     $("#statReview").textContent = d.stats.in_review;
@@ -212,6 +216,10 @@ async function loadOverview() {
     if (d.gmail) updateGmailUI(d.gmail);
     $("#recentTable").innerHTML = enquiryRows(d.recent || []);
     $("#recentEvisaTable").innerHTML = evisaOverviewRows(d.recentEvisa || []);
+    gpsRadar.items = locRes.items || [];
+    if (locRes.traccar_url) gpsRadar.traccarUrl = locRes.traccar_url;
+    updateLiveMapBadge();
+    renderOverviewTeamRadar();
     wireOverviewLinks();
   } catch (e) {
     notify(e.message, true);
@@ -1260,8 +1268,13 @@ async function loadTeamDesk() {
     populateDispatchSelects();
     renderStaffTable();
     renderAssignmentsTable();
-    await loadTeamLocations(true);
-    ensureGpsAutoTimer();
+    api("/admin-api/team/locations")
+      .then((locRes) => {
+        gpsRadar.items = locRes.items || [];
+        if (locRes.traccar_url) gpsRadar.traccarUrl = locRes.traccar_url;
+        updateLiveMapBadge();
+      })
+      .catch(() => {});
   } catch (err) {
     notify(err.message, true);
   }
@@ -1554,9 +1567,15 @@ const gpsRadar = {
   traccarUrl: "https://sabil-api.muhamedabufaris.workers.dev/gps/traccar",
   selectedStaffId: null,
   trailStaffId: null,
+  showAllTrails: false,
+  filter: "all",
+  search: "",
+  showLabels: true,
   timer: null,
   fittedOnce: false,
 };
+
+const TRAIL_COLORS = ["#1e6b62", "#2459a8", "#8a3ab9", "#b85d19", "#b8422b", "#1d7a46", "#2b6f8a", "#7a4b94"];
 
 function gpsSignalState(u) {
   if (!u || u.last_lat == null || u.last_lng == null || !u.last_gps_at) {
@@ -1584,11 +1603,85 @@ function staffInitials(name) {
   return ((parts[0]?.[0] || "") + (parts[1]?.[0] || parts[0]?.[1] || "")).toUpperCase() || "S";
 }
 
+function updateLiveMapBadge() {
+  const badge = $("#liveMapCount");
+  if (!badge) return;
+  const items = gpsRadar.items || [];
+  const liveCnt = items.filter((u) => gpsSignalState(u).cls === "live").length;
+  const fixCnt = items.filter((u) => u.last_lat != null && u.last_lng != null).length;
+  badge.textContent = liveCnt > 0 ? `${liveCnt} live` : `${fixCnt}/${items.length}`;
+}
+
+function renderOverviewTeamRadar() {
+  const wrap = $("#overviewTeamRadar");
+  if (!wrap) return;
+  const items = gpsRadar.items || [];
+  if (!items.length) {
+    wrap.innerHTML = '<div class="empty">No active staff accounts yet. Add workers in Team &amp; Dispatch to see everyone on the Live Map.</div>';
+    return;
+  }
+  wrap.innerHTML = items
+    .map((u) => {
+      const sig = gpsSignalState(u);
+      const hasPos = u.last_lat != null && u.last_lng != null;
+      const hasTarget = u.mission_target_name && u.mission_target_lat != null && u.mission_target_lng != null;
+      let etaLine = "";
+      if (hasPos && hasTarget && typeof window.sabilHaversineKm === "function") {
+        const straight = window.sabilHaversineKm(u.last_lat, u.last_lng, u.mission_target_lat, u.mission_target_lng);
+        const est = window.sabilRoadEstimate(straight, u.last_speed_kmh);
+        if (est) {
+          const kmStr = est.roadKm < 1 ? `${Math.round(est.roadKm * 1000)} m` : `${Math.round(est.roadKm)} km`;
+          etaLine = ` · ~${kmStr} (${window.sabilFmtEta(est.mins, false)})`;
+        }
+      }
+      return `<button type="button" class="ov-team-card" data-ov-worker="${esc(u.id)}">
+        <div class="ov-team-head">
+          <strong>${esc(u.full_name)}</strong>
+          <span class="gps-sig ${sig.cls}">${esc(sig.label)}</span>
+        </div>
+        <div class="ov-team-sub">${esc(ROLE_LABELS[u.role] || u.role)} · ${esc(AVAIL_LABELS[u.availability] || u.availability)} · ${esc(fmtRelTime(u.last_gps_at))}${
+        u.last_speed_kmh != null ? ` · ${Math.round(u.last_speed_kmh)} km/h` : ""
+      }</div>
+        ${
+          hasTarget
+            ? `<div class="ov-team-mission">🎯 ${esc(
+                u.mission_origin_name ? `${u.mission_origin_name} → ${u.mission_target_name}` : u.mission_target_name
+              )}${esc(etaLine)}</div>`
+            : `<div class="ov-team-sub">${hasPos ? `📍 ${Number(u.last_lat).toFixed(3)}, ${Number(u.last_lng).toFixed(3)}` : "Click to set mission target or pair Traccar"}</div>`
+        }
+      </button>`;
+    })
+    .join("");
+
+  wrap.querySelectorAll("[data-ov-worker]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      gpsRadar.selectedStaffId = btn.dataset.ovWorker;
+      showView("livemap");
+      setTimeout(() => focusWorkerOnMap(btn.dataset.ovWorker), 220);
+    })
+  );
+}
+
+function filteredGpsItems() {
+  const q = (gpsRadar.search || "").trim().toLowerCase();
+  return (gpsRadar.items || []).filter((u) => {
+    const f = gpsRadar.filter;
+    if (f === "live" && gpsSignalState(u).cls !== "live") return false;
+    if (f === "mission" && !(u.mission_target_name && u.mission_target_lat != null)) return false;
+    if (["driver", "guide", "coordinator"].includes(f) && u.role !== f) return false;
+    if (q) {
+      const hay = `${u.full_name} ${u.role} ${u.availability} ${u.mission_origin_name || ""} ${u.mission_target_name || ""} ${u.mission_title || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
 function initTeamGpsMap() {
   const el = $("#teamGpsMap");
   if (!el || typeof window.L === "undefined") return null;
   if (!gpsRadar.map) {
-    gpsRadar.map = L.map(el, { zoomControl: true, scrollWheelZoom: true }).setView([32.75, 13.7], 8);
+    gpsRadar.map = L.map(el, { zoomControl: true, scrollWheelZoom: true }).setView([30.8, 15.2], 6);
     L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
       attribution: "&copy; OpenStreetMap &copy; CARTO",
       maxZoom: 19,
@@ -1607,11 +1700,18 @@ function ensureGpsAutoTimer() {
     gpsRadar.timer = null;
   }
   gpsRadar.timer = setInterval(() => {
-    const autoOn = $("#gpsAutoRefresh")?.checked;
-    if (state.view === "team" && autoOn && !document.hidden) {
+    const autoOn = $("#gpsAutoRefresh")?.checked !== false;
+    if (state.view === "livemap" && autoOn && !document.hidden) {
       loadTeamLocations(false);
     }
   }, 15000);
+}
+
+async function loadLiveMapView() {
+  populateDispatchSelects();
+  await loadTeamLocations(true);
+  ensureGpsAutoTimer();
+  setTimeout(() => gpsRadar.map?.invalidateSize(), 180);
 }
 
 async function loadTeamLocations(allowAutoFit = false) {
@@ -1620,11 +1720,14 @@ async function loadTeamLocations(allowAutoFit = false) {
     const res = await api("/admin-api/team/locations");
     gpsRadar.items = res.items || [];
     if (res.traccar_url) gpsRadar.traccarUrl = res.traccar_url;
+    updateLiveMapBadge();
     initTeamGpsMap();
     renderGpsKpis();
     renderGpsMapLayers(allowAutoFit && !gpsRadar.fittedOnce);
     renderGpsRoster();
-    if (gpsRadar.trailStaffId) {
+    if (gpsRadar.showAllTrails) {
+      await loadAllStaffTrails(false);
+    } else if (gpsRadar.trailStaffId) {
       await loadStaffTrail(gpsRadar.trailStaffId, false);
     }
   } catch (err) {
@@ -1656,7 +1759,8 @@ function renderGpsMapLayers(fitBoundsNow = false) {
   gpsRadar.missionLayer.clearLayers();
 
   const pts = [];
-  gpsRadar.items.forEach((u) => {
+  const visible = filteredGpsItems();
+  visible.forEach((u) => {
     const sig = gpsSignalState(u);
     const hasPos = u.last_lat != null && u.last_lng != null;
     const hasTarget = u.mission_target_name && u.mission_target_lat != null && u.mission_target_lng != null;
@@ -1683,12 +1787,21 @@ function renderGpsMapLayers(fitBoundsNow = false) {
           fillOpacity: 0.08,
         }).addTo(gpsRadar.markersLayer);
       }
-      const icon = L.divIcon({
-        className: "",
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
-        html: `<div class="sabil-staff-pin ${sig.cls}" title="${esc(u.full_name)}">${esc(staffInitials(u.full_name))}</div>`,
-      });
+      const shortName = String(u.full_name || "").split(" ").slice(0, 2).join(" ");
+      const spdTag = u.last_speed_kmh != null && u.last_speed_kmh >= 2 ? `<small>${Math.round(u.last_speed_kmh)} km/h</small>` : "";
+      const icon = gpsRadar.showLabels
+        ? L.divIcon({
+            className: "",
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+            html: `<div class="sabil-pin-wrap"><div class="sabil-pin-label">${esc(shortName)}${spdTag}</div><div class="sabil-staff-pin ${sig.cls}" title="${esc(u.full_name)}">${esc(staffInitials(u.full_name))}</div></div>`,
+          })
+        : L.divIcon({
+            className: "",
+            iconSize: [32, 32],
+            iconAnchor: [16, 16],
+            html: `<div class="sabil-staff-pin ${sig.cls}" title="${esc(u.full_name)}">${esc(staffInitials(u.full_name))}</div>`,
+          });
       const gmUrl = `https://www.google.com/maps?q=${pos[0]},${pos[1]}`;
       const popupHtml = `
         <div style="min-width:205px;font-family:Manrope,Arial,sans-serif">
@@ -1746,11 +1859,12 @@ function renderGpsMapLayers(fitBoundsNow = false) {
 
   if (fitBoundsNow && pts.length) {
     gpsRadar.fittedOnce = true;
-    map.fitBounds(L.latLngBounds(pts), { padding: [46, 46], maxZoom: 12 });
+    map.fitBounds(L.latLngBounds(pts), { padding: [54, 54], maxZoom: 12 });
   }
 }
 
 async function loadStaffTrail(staffId, fitToTrail = true) {
+  gpsRadar.showAllTrails = false;
   gpsRadar.trailStaffId = staffId;
   const hrs = $("#gpsTrailHours")?.value || "24";
   try {
@@ -1773,6 +1887,49 @@ async function loadStaffTrail(staffId, fitToTrail = true) {
   }
 }
 
+async function loadAllStaffTrails(fitAfter = true) {
+  gpsRadar.showAllTrails = true;
+  gpsRadar.trailStaffId = null;
+  const hrs = $("#gpsTrailHours")?.value || "24";
+  const tracked = filteredGpsItems().filter((u) => u.last_lat != null && u.last_lng != null);
+  if (gpsRadar.trailLayer) gpsRadar.trailLayer.clearLayers();
+  if (!tracked.length) {
+    if (fitAfter) notify("No staff with GPS points to display trails for yet.");
+    return;
+  }
+  try {
+    const allPts = [];
+    const results = await Promise.all(
+      tracked.map((u) =>
+        api(`/admin-api/team/locations/${u.id}/trail?hours=${encodeURIComponent(hrs)}`)
+          .then((r) => ({ u, pts: (r.items || []).map((p) => [Number(p.lat), Number(p.lng)]) }))
+          .catch(() => ({ u, pts: [] }))
+      )
+    );
+    let drawn = 0;
+    results.forEach(({ u, pts }, idx) => {
+      if (pts.length >= 2 && gpsRadar.map) {
+        const col = TRAIL_COLORS[idx % TRAIL_COLORS.length];
+        L.polyline(pts, { color: col, weight: 3.5, opacity: 0.85 })
+          .bindTooltip(`${u.full_name} (${hrs}h trail)`)
+          .addTo(gpsRadar.trailLayer);
+        allPts.push(...pts);
+        drawn++;
+      }
+    });
+    if (fitAfter) {
+      if (drawn && allPts.length && gpsRadar.map) {
+        gpsRadar.map.fitBounds(L.latLngBounds(allPts), { padding: [50, 50], maxZoom: 12 });
+        notify(`Showing ${hrs}h route trails for ${drawn} worker${drawn === 1 ? "" : "s"}.`);
+      } else {
+        notify(`No multi-point route trails recorded in the last ${hrs}h yet.`);
+      }
+    }
+  } catch (err) {
+    if (fitAfter) notify(err.message, true);
+  }
+}
+
 function focusWorkerOnMap(staffId) {
   gpsRadar.selectedStaffId = staffId;
   renderGpsRoster();
@@ -1786,7 +1943,7 @@ function focusWorkerOnMap(staffId) {
   } else if (pts.length === 1) {
     gpsRadar.map.setView(pts[0], 13);
   } else {
-    notify(`${u.full_name} has not sent a GPS ping yet. Click "Traccar Setup" to pair their phone.`);
+    notify(`${u.full_name} has not sent a GPS ping yet. Click "Traccar setup" to pair their phone.`);
   }
 }
 
@@ -1859,11 +2016,14 @@ function openAdminTraccarDrawer(staffId) {
 function renderGpsRoster() {
   const wrap = $("#teamGpsRoster");
   if (!wrap) return;
-  if (!gpsRadar.items.length) {
-    wrap.innerHTML = '<div class="empty">No active staff accounts yet. Create a worker above to start live GPS tracking.</div>';
+  const rows = filteredGpsItems();
+  if (!rows.length) {
+    wrap.innerHTML = gpsRadar.items.length
+      ? '<div class="empty">No workers match this filter. Click <strong>All Staff</strong> to view everyone.</div>'
+      : '<div class="empty">No active staff accounts yet. Create a worker in Team &amp; Dispatch to start live GPS tracking.</div>';
     return;
   }
-  wrap.innerHTML = gpsRadar.items
+  wrap.innerHTML = rows
     .map((u) => {
       const sig = gpsSignalState(u);
       const hasPos = u.last_lat != null && u.last_lng != null;
@@ -1923,8 +2083,27 @@ $("#gpsFitAllBtn")?.addEventListener("click", () => {
   gpsRadar.fittedOnce = false;
   renderGpsMapLayers(true);
 });
+$("#gpsShowAllTrailsBtn")?.addEventListener("click", () => loadAllStaffTrails(true));
+$("#gpsShowLabels")?.addEventListener("change", (e) => {
+  gpsRadar.showLabels = e.target.checked;
+  renderGpsMapLayers(false);
+});
+$("#gpsSearch")?.addEventListener("input", (e) => {
+  gpsRadar.search = e.target.value || "";
+  renderGpsMapLayers(false);
+  renderGpsRoster();
+});
+$$("#gpsFilterPills .gps-filter-pill").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    gpsRadar.filter = btn.dataset.gpsFilter || "all";
+    $$("#gpsFilterPills .gps-filter-pill").forEach((b) => b.classList.toggle("active", b === btn));
+    renderGpsMapLayers(true);
+    renderGpsRoster();
+  })
+);
 $("#gpsTrailHours")?.addEventListener("change", () => {
-  if (gpsRadar.trailStaffId) loadStaffTrail(gpsRadar.trailStaffId, true);
+  if (gpsRadar.showAllTrails) loadAllStaffTrails(true);
+  else if (gpsRadar.trailStaffId) loadStaffTrail(gpsRadar.trailStaffId, true);
 });
 $("#closeAdminMission")?.addEventListener("click", () => $("#adminMissionDrawer")?.classList.add("hidden"));
 $("#closeAdminTraccar")?.addEventListener("click", () => $("#adminTraccarDrawer")?.classList.add("hidden"));

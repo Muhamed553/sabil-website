@@ -7,7 +7,7 @@
 <title>SABIL | Administration</title>
 <link rel="icon" href="../assets/sabil-icon.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-<link rel="stylesheet" href="admin.css?v=20261220q">
+<link rel="stylesheet" href="admin.css?v=20261220r">
 </head>
 <body>
 <header class="topbar">
@@ -44,6 +44,7 @@
     <button class="nav" data-view="bookings" type="button">Bookings <span id="bookingsActiveCount" class="count">—</span></button>
     <button class="nav" data-view="payments" type="button">Payments</button>
     <button class="nav" data-view="customers" type="button">Customers</button>
+    <button class="nav" data-view="livemap" type="button">Live Map <span id="liveMapCount" class="count">—</span></button>
     <button class="nav" data-view="team" type="button">Team &amp; Dispatch <span id="teamActiveCount" class="count">—</span></button>
     <button class="nav" data-view="equipment" type="button">Equipment <span id="equipmentCount" class="count">—</span></button>
     <button class="nav" data-view="fleet" type="button">Fleet <span id="fleetCount" class="count">—</span></button>
@@ -73,6 +74,13 @@
         <article class="stat stat-click" data-goto="bookings"><span>Active bookings</span><strong id="statBookings">—</strong><small>Requested, confirmed &amp; in progress</small></article>
         <article class="stat stat-click" data-goto="payments"><span>Verified payments</span><strong id="statPayments">—</strong><small>Confirmed receipts recorded</small></article>
       </div>
+      <article class="panel">
+        <div class="panel-head">
+          <div><h2>Where Everyone Is Right Now</h2><p class="muted">Live GPS status &amp; active mission targets across your team. Click any worker to focus them on the map.</p></div>
+          <button class="btn sm primary" data-goto="livemap" type="button">Open Live Map →</button>
+        </div>
+        <div id="overviewTeamRadar" class="ov-team-grid"><div class="loading">Loading live team locations…</div></div>
+      </article>
       <article class="panel">
         <div class="panel-head">
           <div><h2>Recent enquiries</h2><p class="muted">Latest requests received through the SABIL website.</p></div>
@@ -504,23 +512,74 @@
         </form>
       </article>
 
-      <!-- LIVE TEAM GPS & MISSION RADAR -->
+      <!-- LIVE MAP SHORTCUT -->
+      <article class="panel gps-shortcut-bar">
+        <div>
+          <p class="eyebrow">LIVE FIELD TELEMETRY</p>
+          <strong style="color:var(--navy);font-size:15px">See where everyone is right now on the Live Map</strong>
+          <p class="muted" style="margin:2px 0 0">View all on-duty staff pins, active mission targets (e.g. Tripoli → Leptis Magna), ETAs, and daily route trails in one dedicated command map.</p>
+        </div>
+        <button class="btn primary" data-goto="livemap" type="button">Open Live Map →</button>
+      </article>
+
+      <article class="panel">
+        <div class="panel-head">
+          <div><h2>SABIL Workers Roster</h2><p class="muted">Live availability toggled by workers inside /staff/ updates here immediately.</p></div>
+        </div>
+        <div id="staffTable" class="table-wrap"><div class="loading">Loading team…</div></div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-head">
+          <div><h2>Dispatched Jobs &amp; Live Progress</h2><p class="muted">Status updates, checklists, and field check-ins from /staff/ sync here and to linked customer bookings.</p></div>
+        </div>
+        <div id="assignmentsTable" class="table-wrap"><div class="loading">Loading dispatches…</div></div>
+      </article>
+
+      <article id="asgnCheckinsPanel" class="panel hidden">
+        <div class="panel-head">
+          <div><p class="eyebrow">FIELD LOG</p><h2 id="asgnCheckinsTitle">Field check-ins</h2></div>
+          <button id="closeAsgnCheckins" class="text-btn" type="button">Close ✕</button>
+        </div>
+        <div id="asgnCheckinsBody"></div>
+      </article>
+    </section>
+
+    <!-- DEDICATED LIVE TEAM MAP (WHERE EVERYONE IS) -->
+    <section id="livemapView" class="view hidden">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">LIVE OPERATIONS RADAR · WEB GPS &amp; BACKGROUND TRACCAR</p>
+          <h1>Where Everyone Is</h1>
+          <p class="muted">Real-time positions of all SABIL staff across Libya, active mission destinations &amp; ETAs (e.g. Tripoli → Leptis Magna), and daily route history.</p>
+        </div>
+        <div class="heading-actions">
+          <button class="btn secondary" data-goto="team" type="button">Team &amp; Dispatch →</button>
+          <button id="gpsShowAllTrailsBtn" class="btn secondary" type="button">Show all trails</button>
+          <button id="gpsFitAllBtn" class="btn secondary" type="button">Fit everyone</button>
+          <button id="gpsRefreshNowBtn" class="btn primary" type="button">Refresh GPS</button>
+        </div>
+      </div>
+
       <article id="teamRadarPanel" class="panel">
-        <div class="panel-head" style="flex-wrap:wrap;gap:12px">
-          <div>
-            <p class="eyebrow">LIVE FIELD TELEMETRY · WEB GPS &amp; BACKGROUND TRACCAR</p>
-            <h2>Live Team Map &amp; Mission Targets</h2>
-            <p class="muted">Track where each on-duty worker is right now, see their target destination &amp; ETA (e.g. Tripoli → Leptis Magna), and inspect daily route trails.</p>
+        <div class="gps-filter-bar">
+          <div id="gpsFilterPills" class="gps-filter-pills">
+            <button type="button" class="gps-filter-pill active" data-gps-filter="all">All Staff</button>
+            <button type="button" class="gps-filter-pill" data-gps-filter="live">Live Now</button>
+            <button type="button" class="gps-filter-pill" data-gps-filter="mission">On Mission</button>
+            <button type="button" class="gps-filter-pill" data-gps-filter="driver">Drivers</button>
+            <button type="button" class="gps-filter-pill" data-gps-filter="guide">Guides</button>
+            <button type="button" class="gps-filter-pill" data-gps-filter="coordinator">Coordinators</button>
           </div>
           <div class="gps-toolbar">
+            <input id="gpsSearch" type="search" class="gps-search-input" placeholder="Search staff or destination…">
             <select id="gpsTrailHours" class="inline-select" title="Route trail window">
               <option value="6">Trail: 6h</option>
               <option value="24" selected>Trail: 24h</option>
               <option value="72">Trail: 72h</option>
             </select>
+            <label class="gps-auto-lbl"><input id="gpsShowLabels" type="checkbox" checked><span>Labels</span></label>
             <label class="gps-auto-lbl"><input id="gpsAutoRefresh" type="checkbox" checked><span>Auto 15s</span></label>
-            <button id="gpsFitAllBtn" class="btn sm secondary" type="button">Fit all</button>
-            <button id="gpsRefreshNowBtn" class="btn sm primary" type="button">Refresh GPS</button>
           </div>
         </div>
 
@@ -528,7 +587,7 @@
 
         <div class="gps-radar-layout">
           <div class="gps-map-wrap">
-            <div id="teamGpsMap" class="gps-map-canvas"></div>
+            <div id="teamGpsMap" class="gps-map-canvas gps-map-tall"></div>
             <div id="gpsMapLegend" class="gps-map-legend">
               <span><i class="gps-dot live"></i> Live (&lt;5m)</span>
               <span><i class="gps-dot recent"></i> Recent (&lt;30m)</span>
@@ -538,7 +597,7 @@
               <span><i class="gps-line-solid"></i> Driven Trail</span>
             </div>
           </div>
-          <div id="teamGpsRoster" class="gps-roster">
+          <div id="teamGpsRoster" class="gps-roster gps-roster-tall">
             <div class="loading">Loading live team locations…</div>
           </div>
         </div>
@@ -568,28 +627,6 @@
           </div>
           <div id="adminTraccarBody"></div>
         </div>
-      </article>
-
-      <article class="panel">
-        <div class="panel-head">
-          <div><h2>SABIL Workers Roster</h2><p class="muted">Live availability toggled by workers inside /staff/ updates here immediately.</p></div>
-        </div>
-        <div id="staffTable" class="table-wrap"><div class="loading">Loading team…</div></div>
-      </article>
-
-      <article class="panel">
-        <div class="panel-head">
-          <div><h2>Dispatched Jobs &amp; Live Progress</h2><p class="muted">Status updates, checklists, and field check-ins from /staff/ sync here and to linked customer bookings.</p></div>
-        </div>
-        <div id="assignmentsTable" class="table-wrap"><div class="loading">Loading dispatches…</div></div>
-      </article>
-
-      <article id="asgnCheckinsPanel" class="panel hidden">
-        <div class="panel-head">
-          <div><p class="eyebrow">FIELD LOG</p><h2 id="asgnCheckinsTitle">Field check-ins</h2></div>
-          <button id="closeAsgnCheckins" class="text-btn" type="button">Close ✕</button>
-        </div>
-        <div id="asgnCheckinsBody"></div>
       </article>
     </section>
 
@@ -757,6 +794,6 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="../assets/libya-waypoints.js?v=20261220q"></script>
-<script src="admin.js?v=20261220q"></script>
+<script src="admin.js?v=20261220r"></script>
 </body>
 </html>
