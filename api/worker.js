@@ -1500,5 +1500,87 @@ if(resvM&&req.method==='DELETE'){
   return res({ok:true});
 }
 
+/* ===== ADMIN ANALYTICS & EXCEL-READY CSV EXPORTS ===== */
+if(u.pathname==='/admin-api/analytics'&&req.method==='GET'){
+  const range=clean(u.searchParams.get('range'),12)||'all';
+  const daysMap={'30d':30,'90d':90,'12m':365};
+  const sinceIso=daysMap[range]?new Date(Date.now()-daysMap[range]*86400000).toISOString():'1970-01-01T00:00:00.000Z';
+  const [payByCur,bkByCur,qByCur,funnelRow,divEnq,divBk,evisaSt,evisaNat,monthlyEnq,monthlyBk,monthlyEv,monthlyRev,opsStats]=await Promise.all([
+    env.DB.prepare("SELECT currency,SUM(CASE WHEN status='verified' THEN amount_minor ELSE 0 END) verified_minor,SUM(CASE WHEN status IN ('pending','submitted') THEN amount_minor ELSE 0 END) pending_minor,COUNT(CASE WHEN status='verified' THEN 1 END) verified_count,COUNT(*) total_count FROM payments WHERE created_at>=? GROUP BY currency").bind(sinceIso).all(),
+    env.DB.prepare("SELECT currency,SUM(CASE WHEN status NOT IN ('cancelled') THEN total_minor ELSE 0 END) booked_minor,COUNT(CASE WHEN status NOT IN ('cancelled') THEN 1 END) active_count,COUNT(CASE WHEN status='completed' THEN 1 END) completed_count FROM bookings WHERE created_at>=? GROUP BY currency").bind(sinceIso).all(),
+    env.DB.prepare("SELECT currency,SUM(CASE WHEN status IN ('sent','accepted') THEN total_minor ELSE 0 END) quoted_minor,SUM(CASE WHEN status='accepted' THEN total_minor ELSE 0 END) accepted_minor,COUNT(*) total_count,COUNT(CASE WHEN status='accepted' THEN 1 END) accepted_count FROM quotations WHERE created_at>=? GROUP BY currency").bind(sinceIso).all(),
+    env.DB.prepare("SELECT (SELECT COUNT(*) FROM enquiries WHERE created_at>=?) enquiries,(SELECT COUNT(*) FROM quotations WHERE created_at>=?) quotations,(SELECT COUNT(*) FROM quotations WHERE status='accepted' AND created_at>=?) quotes_accepted,(SELECT COUNT(*) FROM bookings WHERE status!='cancelled' AND created_at>=?) bookings,(SELECT COUNT(*) FROM payments WHERE status='verified' AND created_at>=?) payments_verified,(SELECT COUNT(*) FROM evisa_applications WHERE created_at>=?) evisas,(SELECT COUNT(*) FROM customers WHERE created_at>=?) customers").bind(sinceIso,sinceIso,sinceIso,sinceIso,sinceIso,sinceIso,sinceIso).first(),
+    env.DB.prepare("SELECT COALESCE(d.name_en,e.division_id,'General') division,COUNT(*) cnt FROM enquiries e LEFT JOIN divisions d ON d.id=e.division_id WHERE e.created_at>=? GROUP BY division ORDER BY cnt DESC LIMIT 12").bind(sinceIso).all(),
+    env.DB.prepare("SELECT booking_type division,COUNT(*) cnt,SUM(total_minor) total_minor,currency FROM bookings WHERE status!='cancelled' AND created_at>=? GROUP BY booking_type,currency ORDER BY cnt DESC LIMIT 20").bind(sinceIso).all(),
+    env.DB.prepare("SELECT status,COUNT(*) cnt FROM evisa_applications WHERE created_at>=? GROUP BY status ORDER BY cnt DESC").bind(sinceIso).all(),
+    env.DB.prepare("SELECT nationality,COUNT(*) cnt FROM evisa_applications WHERE created_at>=? GROUP BY nationality ORDER BY cnt DESC LIMIT 8").bind(sinceIso).all(),
+    env.DB.prepare("SELECT substr(created_at,1,7) ym,COUNT(*) cnt FROM enquiries WHERE created_at>=date('now','-6 months') GROUP BY ym ORDER BY ym ASC").all(),
+    env.DB.prepare("SELECT substr(created_at,1,7) ym,COUNT(*) cnt FROM bookings WHERE status!='cancelled' AND created_at>=date('now','-6 months') GROUP BY ym ORDER BY ym ASC").all(),
+    env.DB.prepare("SELECT substr(created_at,1,7) ym,COUNT(*) cnt FROM evisa_applications WHERE created_at>=date('now','-6 months') GROUP BY ym ORDER BY ym ASC").all(),
+    env.DB.prepare("SELECT substr(COALESCE(received_at,created_at),1,7) ym,currency,SUM(amount_minor) minor FROM payments WHERE status='verified' AND COALESCE(received_at,created_at)>=date('now','-6 months') GROUP BY ym,currency ORDER BY ym ASC").all(),
+    env.DB.prepare("SELECT (SELECT COUNT(*) FROM staff_users WHERE is_active=1) active_staff,(SELECT COUNT(*) FROM staff_assignments WHERE status IN ('assigned','accepted','in_progress')) active_jobs,(SELECT COUNT(*) FROM staff_assignments WHERE status='completed' AND created_at>=?) completed_jobs,(SELECT COUNT(*) FROM resource_reservations WHERE status IN ('tentative','confirmed','active')) active_reservations,(SELECT COUNT(*) FROM mobility_vehicles WHERE is_published=1) live_vehicles,(SELECT COUNT(*) FROM media_equipment WHERE is_published=1) live_equipment").bind(sinceIso).first()
+  ]);
+  const curMap={};
+  const ensureCur=c=>{const k=c||'LYD';if(!curMap[k])curMap[k]={currency:k,verified_minor:0,pending_minor:0,verified_count:0,booked_minor:0,booked_count:0,quoted_minor:0,accepted_minor:0};return curMap[k]};
+  for(const r of (payByCur.results||[])){const m=ensureCur(r.currency);m.verified_minor=Number(r.verified_minor||0);m.pending_minor=Number(r.pending_minor||0);m.verified_count=Number(r.verified_count||0);}
+  for(const r of (bkByCur.results||[])){const m=ensureCur(r.currency);m.booked_minor=Number(r.booked_minor||0);m.booked_count=Number(r.active_count||0);}
+  for(const r of (qByCur.results||[])){const m=ensureCur(r.currency);m.quoted_minor=Number(r.quoted_minor||0);m.accepted_minor=Number(r.accepted_minor||0);}
+  const now=new Date();
+  const months=[];
+  for(let i=5;i>=0;i--){
+    const d=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-i,1));
+    months.push(d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0'));
+  }
+  const idxCount=arr=>Object.fromEntries((arr||[]).map(x=>[x.ym,Number(x.cnt||0)]));
+  const eMap=idxCount(monthlyEnq.results),bMap=idxCount(monthlyBk.results),vMap=idxCount(monthlyEv.results);
+  const revByMonth={};
+  for(const r of (monthlyRev.results||[])){(revByMonth[r.ym]||(revByMonth[r.ym]={}))[r.currency]=Number(r.minor||0);}
+  const monthly=months.map(ym=>({month:ym,enquiries:eMap[ym]||0,bookings:bMap[ym]||0,evisas:vMap[ym]||0,revenue:revByMonth[ym]||{}}));
+  return res({range,since:sinceIso,currencies:Object.values(curMap),funnel:funnelRow||{},divisions:{enquiries:divEnq.results||[],bookings:divBk.results||[]},evisa:{byStatus:evisaSt.results||[],topNationalities:evisaNat.results||[]},monthly,ops:opsStats||{}});
+}
+if(u.pathname==='/admin-api/export.csv'&&req.method==='GET'){
+  const ds=clean(u.searchParams.get('dataset'),24).toLowerCase()||'payments';
+  const range=clean(u.searchParams.get('range'),12)||'all';
+  const daysMap={'30d':30,'90d':90,'12m':365};
+  const sinceIso=daysMap[range]?new Date(Date.now()-daysMap[range]*86400000).toISOString():'1970-01-01T00:00:00.000Z';
+  const csvCell=v=>{
+    let s=String(v??'').replace(/\r?\n/g,' ');
+    if(/^[=+\-@]/.test(s))s="'"+s;
+    return '"'+s.replace(/"/g,'""')+'"';
+  };
+  let headers=[],rows=[];
+  if(ds==='payments'){
+    headers=['Payment ID','Date','Customer','Email','Booking #','Quote #','Amount','Currency','Method','Status','Reference','Received At'];
+    const out=await env.DB.prepare("SELECT p.*,b.booking_number,q.quote_number,COALESCE(cb.full_name,cq.full_name,cu.full_name) customer_name,COALESCE(cb.email,cq.email,cu.email) customer_email FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN customers cb ON cb.id=b.customer_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id LEFT JOIN customers cq ON cq.id=e.customer_id LEFT JOIN uploaded_files uf ON uf.id=p.receipt_file_id LEFT JOIN customers cu ON 'customer:'||cu.id=uf.uploaded_by WHERE p.created_at>=? ORDER BY p.created_at DESC LIMIT 2000").bind(sinceIso).all();
+    rows=(out.results||[]).map(r=>[r.id,r.created_at,r.customer_name||'',r.customer_email||'',r.booking_number||'',r.quote_number||'',(Number(r.amount_minor||0)/100).toFixed(2),r.currency,r.method,r.status,r.reference||'',r.received_at||'']);
+  }else if(ds==='bookings'){
+    headers=['Booking #','Created','Customer','Email','Phone','Division','Start Date','End Date','Status','Total','Currency'];
+    const out=await env.DB.prepare('SELECT b.*,c.full_name,c.email,c.phone FROM bookings b JOIN customers c ON c.id=b.customer_id WHERE b.created_at>=? ORDER BY b.created_at DESC LIMIT 2000').bind(sinceIso).all();
+    rows=(out.results||[]).map(r=>[r.booking_number,r.created_at,r.full_name||'',r.email||'',r.phone||'',r.booking_type,r.start_date||'',r.end_date||'',r.status,(Number(r.total_minor||0)/100).toFixed(2),r.currency]);
+  }else if(ds==='quotations'){
+    headers=['Quote #','Created','Customer','Email','Subject','Subtotal','Fees','Total','Currency','Valid Until','Status'];
+    const out=await env.DB.prepare('SELECT q.*,e.subject,c.full_name,c.email FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id LEFT JOIN customers c ON c.id=e.customer_id WHERE q.created_at>=? ORDER BY q.created_at DESC LIMIT 2000').bind(sinceIso).all();
+    rows=(out.results||[]).map(r=>[r.quote_number,r.created_at,r.full_name||'',r.email||'',r.subject||'',(Number(r.subtotal_minor||0)/100).toFixed(2),(Number(r.fees_minor||0)/100).toFixed(2),(Number(r.total_minor||0)/100).toFixed(2),r.currency,r.valid_until||'',r.status]);
+  }else if(ds==='enquiries'){
+    headers=['Enquiry ID','Created','Customer','Email','Phone','Division','Subject','Status','Assigned To','Message'];
+    const out=await env.DB.prepare('SELECT e.*,c.full_name,c.email,c.phone,d.name_en division_name FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id LEFT JOIN divisions d ON d.id=e.division_id WHERE e.created_at>=? ORDER BY e.created_at DESC LIMIT 2000').bind(sinceIso).all();
+    rows=(out.results||[]).map(r=>[r.id,r.created_at,r.full_name||'',r.email||'',r.phone||'',r.division_name||r.division_id||'',r.subject||'',r.status,r.assigned_to||'',(r.message||'').slice(0,500)]);
+  }else if(ds==='evisa'){
+    headers=['Application #','Created','Applicant','Email','Nationality','Residence','Purpose','Arrival','Departure','Entry Port','Status','Authority Ref'];
+    const out=await env.DB.prepare('SELECT a.*,c.full_name,c.email FROM evisa_applications a JOIN customers c ON c.id=a.customer_id WHERE a.created_at>=? ORDER BY a.created_at DESC LIMIT 2000').bind(sinceIso).all();
+    rows=(out.results||[]).map(r=>[r.application_number,r.created_at,r.full_name||'',r.email||'',r.nationality,r.country_of_residence,r.travel_purpose,r.intended_arrival_date||'',r.intended_departure_date||'',r.entry_point||'',r.status,r.authority_reference||'']);
+  }else if(ds==='customers'){
+    headers=['Customer ID','Full Name','Email','Phone','Country','Language','Enquiries','Joined'];
+    const out=await env.DB.prepare('SELECT c.*,COUNT(e.id) enquiry_count FROM customers c LEFT JOIN enquiries e ON e.customer_id=c.id WHERE c.created_at>=? GROUP BY c.id ORDER BY c.created_at DESC LIMIT 2000').bind(sinceIso).all();
+    rows=(out.results||[]).map(r=>[r.id,r.full_name||'',r.email||'',r.phone||'',r.country||'',r.preferred_language||'en',r.enquiry_count||0,r.created_at]);
+  }else{
+    return res({error:'Unsupported export dataset.'},400);
+  }
+  await logAdminAudit(env,req,'csv_exported',ds,null,`Exported ${rows.length} ${ds} rows (${range})`);
+  const csv='\uFEFF'+[headers.map(csvCell).join(','),...rows.map(r=>r.map(csvCell).join(','))].join('\r\n');
+  const stamp=new Date().toISOString().slice(0,10);
+  return new Response(csv,{status:200,headers:{...reqCors,'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename="sabil-${ds}-${stamp}.csv"`,'X-Content-Type-Options':'nosniff','Strict-Transport-Security':'max-age=31536000; includeSubDomains','Cache-Control':'no-store'}});
+}
+
 return res({error:'Not found'},404)}catch(e){console.error(e);return res({error:'Admin request failed.'},500)}}return res({error:'Not found'},404)}};
 

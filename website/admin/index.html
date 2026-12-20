@@ -7,7 +7,7 @@
 <title>SABIL | Administration</title>
 <link rel="icon" href="../assets/sabil-icon.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-<link rel="stylesheet" href="admin.css?v=20261220z">
+<link rel="stylesheet" href="admin.css?v=20261220aa">
 </head>
 <body>
 <header class="topbar">
@@ -44,6 +44,7 @@
     <button class="nav" data-view="bookings" type="button">Bookings <span id="bookingsActiveCount" class="count">—</span></button>
     <button class="nav" data-view="schedule" type="button">Schedule <span id="scheduleActiveCount" class="count">—</span></button>
     <button class="nav" data-view="payments" type="button">Payments</button>
+    <button class="nav" data-view="analytics" type="button">Analytics &amp; CSV</button>
     <button class="nav" data-view="customers" type="button">Customers</button>
     <button class="nav" data-view="livemap" type="button">Live Map <span id="liveMapCount" class="count">—</span></button>
     <button class="nav" data-view="team" type="button">Team &amp; Dispatch <span id="teamActiveCount" class="count">—</span></button>
@@ -453,6 +454,7 @@
         <div><p class="eyebrow">FINANCE</p><h1>Payments</h1><p class="muted">Record and verify customer payments against bookings or quotations.</p></div>
         <div class="heading-actions">
           <button id="toggleNewPayment" class="btn gold" type="button">+ Record payment</button>
+          <button class="btn secondary" data-csv-export="payments" type="button">Export CSV ↓</button>
           <button id="refreshPayments" class="btn secondary" type="button">Refresh</button>
         </div>
       </div>
@@ -518,6 +520,71 @@
         </select>
       </div>
       <article class="panel"><div id="paymentsTable" class="table-wrap"><div class="loading">Loading payments…</div></div></article>
+    </section>
+
+    <!-- FINANCIAL & OPERATIONS ANALYTICS + CSV EXPORT -->
+    <section id="analyticsView" class="view hidden">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">FINANCE, CONVERSION &amp; REPORTING</p>
+          <h1>Analytics &amp; Accounting Export</h1>
+          <p class="muted">Multi-currency revenue tracking (LYD / USD / EUR / GBP), commercial funnel conversion, division demand, and 1-click Excel-ready CSV exports.</p>
+        </div>
+        <div class="heading-actions">
+          <div class="gps-filter-pills" id="anRangePills">
+            <button type="button" class="gps-filter-pill active" data-an-range="all">All Time</button>
+            <button type="button" class="gps-filter-pill" data-an-range="12m">12 Months</button>
+            <button type="button" class="gps-filter-pill" data-an-range="90d">90 Days</button>
+            <button type="button" class="gps-filter-pill" data-an-range="30d">30 Days</button>
+          </div>
+          <button id="refreshAnalytics" class="btn secondary" type="button">Refresh</button>
+        </div>
+      </div>
+
+      <div id="anCurrencyGrid" class="an-cur-grid"><div class="loading">Loading revenue totals…</div></div>
+
+      <div id="anOpsStrip" class="gps-kpi-strip"></div>
+
+      <div class="an-two-col">
+        <article class="panel">
+          <div class="panel-head"><div><p class="eyebrow">COMMERCIAL PIPELINE</p><h2>Conversion Funnel</h2></div></div>
+          <div id="anFunnelBox" class="an-funnel"><div class="loading">Loading funnel…</div></div>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><div><p class="eyebrow">6-MONTH ACTIVITY</p><h2>Enquiries, Bookings &amp; eVisas</h2></div></div>
+          <div id="anMonthlyChart"><div class="loading">Loading chart…</div></div>
+          <div class="cal-legend">
+            <span><i class="cal-swatch" style="background:#142b35"></i> Enquiries</span>
+            <span><i class="cal-swatch" style="background:#1e7a56"></i> Bookings</span>
+            <span><i class="cal-swatch" style="background:#c59d4a"></i> eVisas</span>
+          </div>
+        </article>
+      </div>
+
+      <div class="an-two-col">
+        <article class="panel">
+          <div class="panel-head"><div><p class="eyebrow">SERVICE DEMAND</p><h2>Divisions Breakdown</h2></div></div>
+          <div id="anDivisionsTable" class="table-wrap"><div class="loading">Loading divisions…</div></div>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><div><p class="eyebrow">LIBYA EVISA DESK</p><h2>eVisa Pipeline &amp; Nationalities</h2></div></div>
+          <div id="anEvisaBox"><div class="loading">Loading eVisa stats…</div></div>
+        </article>
+      </div>
+
+      <article class="panel">
+        <div class="panel-head">
+          <div><p class="eyebrow">EXCEL-READY UTF-8 CSV (ARABIC + ENGLISH SAFE)</p><h2>1-Click Accounting &amp; Operations Exports</h2></div>
+        </div>
+        <div class="an-export-grid">
+          <button type="button" class="an-exp-btn" data-csv-export="payments"><div>Payments Ledger<small>Verified &amp; pending receipts</small></div><span>CSV ↓</span></button>
+          <button type="button" class="an-exp-btn" data-csv-export="bookings"><div>Bookings Register<small>Dates, divisions &amp; totals</small></div><span>CSV ↓</span></button>
+          <button type="button" class="an-exp-btn" data-csv-export="quotations"><div>Quotations Log<small>Subtotal, fees &amp; statuses</small></div><span>CSV ↓</span></button>
+          <button type="button" class="an-exp-btn" data-csv-export="enquiries"><div>Enquiries Log<small>Leads &amp; assignments</small></div><span>CSV ↓</span></button>
+          <button type="button" class="an-exp-btn" data-csv-export="evisa"><div>eVisa Applications<small>Nationalities &amp; authority refs</small></div><span>CSV ↓</span></button>
+          <button type="button" class="an-exp-btn" data-csv-export="customers"><div>Customers Directory<small>Contacts &amp; language prefs</small></div><span>CSV ↓</span></button>
+        </div>
+      </article>
     </section>
 
     <!-- CUSTOMERS -->
@@ -940,6 +1007,6 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="../assets/libya-waypoints.js?v=20261220q"></script>
 <script src="../assets/sabil-export.js?v=20261220v"></script>
-<script src="admin.js?v=20261220z"></script>
+<script src="admin.js?v=20261220aa"></script>
 </body>
 </html>

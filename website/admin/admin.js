@@ -137,7 +137,7 @@ function updateGmailUI(g) {
 }
 
 function showView(name, updateHash = true) {
-  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "schedule", "payments", "customers", "livemap", "team", "equipment", "fleet"];
+  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "schedule", "payments", "analytics", "customers", "livemap", "team", "equipment", "fleet"];
   const target = validViews.includes(name) ? name : "overview";
   state.view = target;
   $$(".view").forEach((v) => v.classList.add("hidden"));
@@ -152,6 +152,7 @@ function showView(name, updateHash = true) {
   if (target === "bookings") loadBookings();
   if (target === "schedule") loadScheduleView();
   if (target === "payments") loadPayments();
+  if (target === "analytics") loadAnalyticsView();
   if (target === "customers") loadCustomers();
   if (target === "livemap") loadLiveMapView();
   if (target === "team") loadTeamDesk();
@@ -3279,5 +3280,178 @@ $("#newResForm")?.addEventListener("submit", async (e) => {
     btn.disabled = false;
   }
 });
+
+/* ================= FINANCIAL & OPERATIONS ANALYTICS + CSV EXPORT ================= */
+const anState = { range: "all", data: null };
+
+async function downloadCsvExport(dataset, range = anState.range) {
+  try {
+    notify(`Preparing ${dataset} CSV export…`);
+    const r = await fetch(
+      `${API}/admin-api/export.csv?dataset=${encodeURIComponent(dataset)}&range=${encodeURIComponent(range)}`,
+      { method: "GET", credentials: "include" }
+    );
+    if (!r.ok) {
+      const errData = await r.json().catch(() => ({ error: "CSV export failed." }));
+      throw new Error(errData.error || "CSV export failed.");
+    }
+    const blob = await r.blob();
+    const stamp = new Date().toISOString().slice(0, 10);
+    const filename = `sabil-${dataset}-${stamp}.csv`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    notify(`Downloaded ${filename} (Excel-ready UTF-8).`);
+  } catch (err) {
+    notify(err.message, true);
+  }
+}
+
+async function loadAnalyticsView(range = anState.range) {
+  anState.range = range || "all";
+  $$("#anRangePills [data-an-range]").forEach((b) => b.classList.toggle("active", b.dataset.anRange === anState.range));
+  try {
+    const d = await api(`/admin-api/analytics?range=${encodeURIComponent(anState.range)}`);
+    anState.data = d;
+    renderAnalyticsDashboard(d);
+  } catch (err) {
+    notify(err.message, true);
+  }
+}
+
+function renderAnalyticsDashboard(d) {
+  const curGrid = $("#anCurrencyGrid");
+  const opsStrip = $("#anOpsStrip");
+  const funnelBox = $("#anFunnelBox");
+  const monthlyBox = $("#anMonthlyChart");
+  const divBox = $("#anDivisionsTable");
+  const evBox = $("#anEvisaBox");
+
+  if (curGrid) {
+    const curs = d.currencies && d.currencies.length ? d.currencies : [{ currency: "LYD", verified_minor: 0, pending_minor: 0, verified_count: 0, booked_minor: 0, booked_count: 0, quoted_minor: 0, accepted_minor: 0 }];
+    curGrid.innerHTML = curs
+      .map(
+        (c) => `<article class="an-cur-card">
+          <div class="an-cur-head"><span>VERIFIED REVENUE</span><span>${esc(c.currency)}</span></div>
+          <div class="an-cur-val">${esc(fmtMoney(c.verified_minor, c.currency))}</div>
+          <small style="color:var(--muted)">${c.verified_count || 0} verified receipt(s)</small>
+          <div class="an-cur-sub">
+            <div>Pending slips<strong>${esc(fmtMoney(c.pending_minor, c.currency))}</strong></div>
+            <div>Booked value<strong>${esc(fmtMoney(c.booked_minor, c.currency))}</strong></div>
+            <div>Quoted pipeline<strong>${esc(fmtMoney(c.quoted_minor, c.currency))}</strong></div>
+            <div>Active bookings<strong>${c.booked_count || 0}</strong></div>
+          </div>
+        </article>`
+      )
+      .join("");
+  }
+
+  if (opsStrip) {
+    const o = d.ops || {};
+    opsStrip.innerHTML = `
+      <span class="gps-kpi">Active Staff: <strong>${o.active_staff || 0}</strong></span>
+      <span class="gps-kpi">Active Dispatches: <strong>${o.active_jobs || 0}</strong></span>
+      <span class="gps-kpi">Completed Dispatches: <strong>${o.completed_jobs || 0}</strong></span>
+      <span class="gps-kpi">Locked Resource Reservations: <strong>${o.active_reservations || 0}</strong></span>
+      <span class="gps-kpi">Live Fleet / Gear: <strong>${o.live_vehicles || 0} / ${o.live_equipment || 0}</strong></span>`;
+  }
+
+  if (funnelBox) {
+    const f = d.funnel || {};
+    const base = Math.max(1, Number(f.enquiries || 0));
+    const pct = (n) => Math.min(100, Math.round((Number(n || 0) / base) * 100));
+    const steps = [
+      { label: "Total Enquiries", val: f.enquiries || 0, p: f.enquiries ? 100 : 0, cls: "" },
+      { label: "Quotations Issued", val: f.quotations || 0, p: pct(f.quotations), cls: "gold" },
+      { label: "Quotations Accepted", val: f.quotes_accepted || 0, p: pct(f.quotes_accepted), cls: "gold" },
+      { label: "Confirmed / Active Bookings", val: f.bookings || 0, p: pct(f.bookings), cls: "green" },
+      { label: "Verified Payments", val: f.payments_verified || 0, p: pct(f.payments_verified), cls: "green" },
+    ];
+    funnelBox.innerHTML = steps
+      .map(
+        (s) => `<div class="an-f-row">
+          <div class="an-f-top"><span>${esc(s.label)}</span><strong>${s.val} <span style="font-weight:500;color:var(--muted)">(${s.p}%)</span></strong></div>
+          <div class="an-f-track"><div class="an-f-fill ${s.cls}" style="width:${s.p}%"></div></div>
+        </div>`
+      )
+      .join("") + `<p class="muted" style="margin:6px 0 0;font-size:11.5px">Total Customers: <strong>${f.customers || 0}</strong> · Libya eVisa Applications: <strong>${f.evisas || 0}</strong></p>`;
+  }
+
+  if (monthlyBox) {
+    const mRows = d.monthly || [];
+    const maxVal = Math.max(1, ...mRows.flatMap((m) => [m.enquiries || 0, m.bookings || 0, m.evisas || 0]));
+    const hPx = (n) => Math.max(n > 0 ? 8 : 3, Math.round((Number(n || 0) / maxVal) * 125));
+    monthlyBox.innerHTML = `<div class="an-bars">${mRows
+      .map((m) => {
+        const revTip = Object.entries(m.revenue || {}).map(([cur, min]) => fmtMoney(min, cur)).join(" + ");
+        const tip = `${m.month}: ${m.enquiries} enquiries, ${m.bookings} bookings, ${m.evisas} eVisas${revTip ? " · Revenue: " + revTip : ""}`;
+        return `<div class="an-m-col" title="${esc(tip)}">
+          <div class="an-m-group">
+            <div class="an-m-bar enq" style="height:${hPx(m.enquiries)}px" title="Enquiries: ${m.enquiries}"></div>
+            <div class="an-m-bar bk" style="height:${hPx(m.bookings)}px" title="Bookings: ${m.bookings}"></div>
+            <div class="an-m-bar ev" style="height:${hPx(m.evisas)}px" title="eVisas: ${m.evisas}"></div>
+          </div>
+          <span class="an-m-lbl">${esc(m.month.slice(2))}</span>
+        </div>`;
+      })
+      .join("")}</div>`;
+  }
+
+  if (divBox) {
+    const enqs = d.divisions?.enquiries || [];
+    const bks = d.divisions?.bookings || [];
+    if (!enqs.length && !bks.length) {
+      divBox.innerHTML = '<div class="empty">No division activity in this period yet.</div>';
+    } else {
+      const merged = new Map();
+      for (const e of enqs) merged.set(e.division, { name: e.division, enquiries: e.cnt, bookings: 0, values: [] });
+      for (const b of bks) {
+        const lbl = BOOKING_TYPE_LABELS[b.division] || b.division;
+        if (!merged.has(lbl)) merged.set(lbl, { name: lbl, enquiries: 0, bookings: 0, values: [] });
+        const row = merged.get(lbl);
+        row.bookings += Number(b.cnt || 0);
+        if (b.total_minor) row.values.push(fmtMoney(b.total_minor, b.currency));
+      }
+      divBox.innerHTML = `<table><thead><tr><th>Division</th><th>Enquiries</th><th>Bookings</th><th>Booked Value</th></tr></thead><tbody>${[...merged.values()]
+        .map(
+          (r) => `<tr>
+            <td><strong>${esc(r.name)}</strong></td>
+            <td>${r.enquiries}</td>
+            <td>${r.bookings}</td>
+            <td>${esc(r.values.join(" · ") || "—")}</td>
+          </tr>`
+        )
+        .join("")}</tbody></table>`;
+    }
+  }
+
+  if (evBox) {
+    const stRows = d.evisa?.byStatus || [];
+    const natRows = d.evisa?.topNationalities || [];
+    if (!stRows.length) {
+      evBox.innerHTML = '<div class="empty">No Libya eVisa applications in this period yet.</div>';
+    } else {
+      evBox.innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${stRows
+          .map((s) => `<span class="status ${esc(s.status)}">${esc(statusLabel(s.status))}: <strong>${s.cnt}</strong></span>`)
+          .join("")}</div>
+        <p class="eyebrow" style="margin:8px 0 6px">TOP APPLICANT NATIONALITIES</p>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">${natRows
+          .map((n) => `<span class="gps-kpi">${esc(n.nationality)}: <strong>${n.cnt}</strong></span>`)
+          .join("")}</div>`;
+    }
+  }
+}
+
+$$("#anRangePills [data-an-range]").forEach((b) => b.addEventListener("click", () => loadAnalyticsView(b.dataset.anRange)));
+$("#refreshAnalytics")?.addEventListener("click", () => loadAnalyticsView(anState.range));
+$$("[data-csv-export]").forEach((btn) =>
+  btn.addEventListener("click", () => downloadCsvExport(btn.dataset.csvExport, anState.range))
+);
 
 initializeAdmin(true);
