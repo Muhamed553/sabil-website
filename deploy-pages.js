@@ -26,6 +26,7 @@ const MIME = {
   ".txt": "text/plain; charset=utf-8",
   ".xml": "application/xml; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
 };
 
 function walk(dir, base = "") {
@@ -51,7 +52,8 @@ async function cf(endpoint, opts = {}) {
 }
 
 (async () => {
-  const files = walk(ROOT);
+  const SPECIAL = new Set(["/_headers", "/_redirects"]);
+  const files = walk(ROOT).filter((f) => !SPECIAL.has(f.rel));
   const manifest = {};
   const byHash = new Map();
 
@@ -103,6 +105,12 @@ async function cf(endpoint, opts = {}) {
   const form = new FormData();
   form.append("manifest", JSON.stringify(manifest));
   form.append("branch", "main");
+  for (const name of ["_headers", "_redirects"]) {
+    const p = path.join(ROOT, name);
+    if (fs.existsSync(p)) {
+      form.append(name, new Blob([fs.readFileSync(p)], { type: "text/plain" }), name);
+    }
+  }
   const dep = await cf(`/accounts/${ACCOUNT_ID}/pages/projects/${PROJECT}/deployments`, {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}` },
