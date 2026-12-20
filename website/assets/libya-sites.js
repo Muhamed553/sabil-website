@@ -103,6 +103,7 @@ window.SABIL_LIBYA_SITES = [
       "assets/media/leptis-severus-aerial.webp",
       "assets/media/leptis-arch-trajan.webp",
       "assets/media/leptis-severus-twilight.webp",
+      "assets/media/leptis-harbor.webp",
       "assets/media/hero-heritage.webp"
     ],
     summary_en: "Widely regarded as the best-preserved Roman city in the Mediterranean, expanded under native-born Emperor Septimius Severus into a breathtaking marble metropolis overlooking the sea.",
@@ -712,8 +713,8 @@ window.SABIL_LIBYA_SITES = [
     access_ar: "مسار برقة والشرق · ترتبط دائماً بزيارة قورينا",
     tags: ["greek", "roman", "coastal"],
     theme: "coast",
-    image: "assets/media/coast-apollonia.webp",
-    gallery: ["assets/media/coast-apollonia.webp"],
+    image: "",
+    gallery: [],
     summary_en: "Once the bustling Mediterranean port serving Cyrene, Susa (Apollonia) offers crystal-clear turquoise coves with partially submerged harbor walls, three Byzantine basilicas, and a seaside Greek theatre.",
     summary_ar: "الميناء البحري التاريخي لمدينة قورينا، حيث تلتقي المياه الفيروزية الصافية ببقايا الميناء الغارق والكنائس البيزنطية والمسرح الساحلي.",
     highlights_en: [

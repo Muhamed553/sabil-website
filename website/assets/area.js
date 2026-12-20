@@ -12,11 +12,11 @@
     {
       id: "mediterranean-coast",
       group: "mosaic",
-      heroImage: "assets/media/coast-apollonia.webp",
+      heroImage: "assets/media/leptis-harbor.webp",
       kicker_en: "SABIL TRAVEL · AREA GUIDE",
       kicker_ar: "سبيل للسفر · دليل المناطق",
       title_en: "Mediterranean Coast",
-      title_ar: "الساحل المتوسطي وأبولونيا",
+      title_ar: "الساحل المتوسطي الليبي",
       subtitle_en: "1,770 km of uncrowded turquoise shoreline, sunken Greek harbors, and Roman maritime cities.",
       subtitle_ar: "1,770 كيلومتراً من السواحل الفيروزية الهادئة والموانئ الإغريقية الغارقة والمدن الرومانية البحرية.",
       season_en: "Apr – Nov (coastal); Oct – May (ruins)",
@@ -30,7 +30,7 @@
           location_en: "Eastern Coast · Cyrenaica",
           location_ar: "الساحل الشرقي · برقة",
           coords: "32.898° N, 21.963° E",
-          image: "assets/media/coast-apollonia.webp",
+          image: "",
           theme: "coast",
           siteId: "apollonia",
           summary_en: "Once the thriving Mediterranean port of ancient Cyrene, Apollonia sits where Byzantine basilicas, sea walls, and submerged docks meet crystalline coves.",
@@ -39,12 +39,12 @@
           highlights_ar: ["أرصفة الميناء القديم الغارقة", "البازيليكا الشرقية والوسطى البيزنطية", "المسرح الهلنستي المطل على البحر", "خلجان ساحلية بمياه فيروزية صافية"],
         },
         {
-          name_en: "Leptis Magna Waterfront & Amphitheatre",
-          name_ar: "واجهة لبدة الكبرى والمدرج الساحلي",
+          name_en: "Leptis Magna Waterfront & Ancient Roman Harbor",
+          name_ar: "واجهة لبدة الكبرى والميناء الروماني الغارق",
           location_en: "Al-Khums Coast · Tripolitania",
           location_ar: "ساحل الخمس · طرابلس الكبرى",
           coords: "32.639° N, 14.290° E",
-          image: "assets/media/leptis-severus-aerial.webp",
+          image: "assets/media/leptis-harbor.webp",
           theme: "classical",
           siteId: "leptis-magna",
           unesco: true,
@@ -555,6 +555,21 @@
           highlights_ar: ["مشاهد الغسق للنقوش السيفيرية المنحوتة", "مدرج دائري يتسع لـ 16 ألف متفرج", "مضمار سباق ساحلي بطول 450 متراً", "إطلالات غروب بحرية بانورامية"],
         },
         {
+          name_en: "Ancient Roman Harbor & Sunken Lighthouse Pier",
+          name_ar: "الميناء الروماني القديم ورصيف المنارة الغارق",
+          location_en: "Leptis Magna · Mediterranean Port",
+          location_ar: "لبدة الكبرى · الميناء المتوسطي",
+          coords: "32.639° N, 14.298° E",
+          image: "assets/media/leptis-harbor.webp",
+          theme: "coast",
+          siteId: "leptis-magna",
+          unesco: true,
+          summary_en: "Expanded under Emperor Septimius Severus into one of antiquity's grandest artificial harbors, where massive cut-stone quays, mooring blocks, and lighthouse foundations remain visible beneath turquoise waters.",
+          summary_ar: "وسّعه الإمبراطور سبتيموس سيفيروس ليصبح أحد أعظم الموانئ الاصطناعية في العالم القديم، حيث لا تزال الأرصفة الحجرية الضخمة وقاعدة المنارة ظاهرة بوضوح تحت المياه الفيروزية.",
+          highlights_en: ["Submerged Roman stone quays & masonry", "Severan lighthouse & harbor mole ruins", "Crystal-clear Mediterranean shallows", "Historic commercial heart of Roman Africa"],
+          highlights_ar: ["الأرصفة والكتل الحجرية الرومانية الغارقة", "آثار المنارة وحاجز الأمواج السيفيري", "مياه متوسطية فيروزية شديدة الصفاء", "القلب التجاري البحري لأفريقيا الرومانية"],
+        },
+        {
           name_en: "Sabratha Grand Theatre & Seafront Quarter",
           name_ar: "مسرح صبراتة الكبير والحي الساحلي",
           location_en: "Sabratha · UNESCO",
@@ -692,7 +707,7 @@
     {
       id: "cyrenaica-east",
       group: "region",
-      heroImage: "assets/media/coast-apollonia.webp",
+      heroImage: "",
       kicker_en: "SABIL TRAVEL · EASTERN LIBYA",
       kicker_ar: "سبيل للسفر · شرق ليبيا (برقة)",
       title_en: "Cyrene, Apollonia & the Green Mountain",
@@ -725,7 +740,7 @@
           location_en: "20 km North of Cyrene",
           location_ar: "20 كم شمال قورينا",
           coords: "32.898° N, 21.963° E",
-          image: "assets/media/coast-apollonia.webp",
+          image: "",
           theme: "coast",
           siteId: "apollonia",
           summary_en: "Descend the forested mountain switchbacks from Cyrene straight to Apollonia's seaside basilicas, coastal theatre, and sunken ancient harbor.",
@@ -897,6 +912,8 @@
         ? "linear-gradient(260deg,rgba(20,43,53,.95) 0%,rgba(20,43,53,.86) 58%,rgba(20,43,53,.68) 100%)"
         : "linear-gradient(100deg,rgba(20,43,53,.95) 0%,rgba(20,43,53,.86) 58%,rgba(20,43,53,.68) 100%)";
       hero.style.backgroundImage = `${grad}, url("${col.heroImage}")`;
+    } else {
+      hero.style.backgroundImage = "linear-gradient(135deg,#132c2d 0%,#142b35 55%,#26514b 100%)";
     }
 
     byId("areaBreadcrumbCurrent").textContent = tr(col.title_en, col.title_ar);
