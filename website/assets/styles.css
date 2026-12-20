@@ -1082,6 +1082,8 @@ body[dir=rtl] .contact-direct-card strong{text-align:right}
 .sabil-wa-float:hover{background:#16713d;transform:translateY(-2px);color:#fff}
 body[dir=rtl] .sabil-wa-float{right:auto;left:20px}
 @media(max-width:600px){.sabil-wa-float{right:14px;bottom:14px;padding:10px 14px;font-size:12px}body[dir=rtl] .sabil-wa-float{right:auto;left:14px}}
+.sabil-turnstile-slot{margin:8px 0 6px;min-height:0;max-width:100%;overflow-x:auto}
+.sabil-turnstile-slot.hidden{display:none}
 
 
 

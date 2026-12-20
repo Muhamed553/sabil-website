@@ -603,6 +603,8 @@
                   <textarea id="mcNotes" rows="3" maxlength="1200" placeholder="${esc(tr("Special lenses, delivery to hotel/airport, permit details…", "عدسات خاصة، التسليم في الفندق أو المطار، تفاصيل التصاريح…"))}">${esc(state.notes)}</textarea>
                 </label>
 
+                <div class="sabil-turnstile-slot" id="mcTurnstileSlot"></div>
+
                 <button type="submit" class="button button-bronze mc-submit" ${state.submitting ? "disabled" : ""}>
                   ${
                     state.submitting
@@ -629,6 +631,10 @@
     `;
 
     bindEvents();
+    const mcTsSlot = root.querySelector("#mcTurnstileSlot");
+    if (mcTsSlot && window.SabilTurnstile && !state.submitting) {
+      window.SabilTurnstile.mount("media-catalog", mcTsSlot, "equipment_enquiry", { delayMs: 250 });
+    }
   };
 
   const bindEvents = () => {
@@ -799,6 +805,24 @@
           state.notes.trim() ? `\nAdditional notes:\n${state.notes.trim()}` : null,
         ].filter((x) => x !== null);
 
+        const tsToken = window.SabilTurnstile ? window.SabilTurnstile.get("media-catalog").getToken() : "";
+        if (!tsToken) {
+          const msg = window.SabilTurnstile
+            ? window.SabilTurnstile.promptMessage()
+            : tr("Please complete the security check before submitting.", "يرجى إتمام التحقق الأمني قبل الإرسال.");
+          let fb = form.querySelector(".mc-feedback");
+          if (!fb) {
+            fb = document.createElement("div");
+            fb.className = "mc-feedback is-err";
+            fb.setAttribute("role", "status");
+            form.appendChild(fb);
+          } else {
+            fb.className = "mc-feedback is-err";
+          }
+          fb.textContent = msg;
+          return;
+        }
+
         state.submitting = true;
         state.feedback = null;
         render();
@@ -815,6 +839,7 @@
               service: droneReq ? "Drone-related enquiry" : "Media & Equipment",
               language: isAr() ? "ar" : "en",
               message: lines.join("\n"),
+              "cf-turnstile-response": tsToken,
             }),
           });
           const data = await resp.json().catch(() => ({}));
@@ -837,9 +862,11 @@
           state.submitting = false;
           state.feedback = {
             ok: false,
-            text: tr("Could not submit your request right now. Please try again.", "تعذّر إرسال الطلب حالياً. يرجى المحاولة مرة أخرى."),
+            text: err.message || tr("Could not submit your request right now. Please try again.", "تعذّر إرسال الطلب حالياً. يرجى المحاولة مرة أخرى."),
           };
           render();
+        } finally {
+          window.SabilTurnstile?.get("media-catalog").reset();
         }
       });
     }

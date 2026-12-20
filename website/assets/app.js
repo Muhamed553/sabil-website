@@ -11,6 +11,113 @@ window.sabilArCount = (n, one, two, few, many) => {
 };
 const CUSTOMER_API="https://sabil-api.muhamedabufaris.workers.dev";
 const GOOGLE_CLIENT_ID="123589125585-8cppedm3ho0ir599ofk4936q0mahu7b4.apps.googleusercontent.com";
+const TURNSTILE_SITEKEY="0x4AAAAAAG5c9zEdvE44L8k5";
+window.SabilTurnstile=(()=>{
+  let scriptPromise=null;
+  const instances=new Map();
+  function load(){
+    if(window.turnstile&&typeof window.turnstile.render==="function") return Promise.resolve(window.turnstile);
+    if(scriptPromise) return scriptPromise;
+    scriptPromise=new Promise((resolve)=>{
+      const finish=()=>resolve(window.turnstile&&typeof window.turnstile.render==="function"?window.turnstile:null);
+      const existing=document.querySelector('script[src*="challenges.cloudflare.com/turnstile/v0/api.js"]');
+      if(existing){
+        let tries=0;
+        const iv=setInterval(()=>{
+          tries+=1;
+          if((window.turnstile&&typeof window.turnstile.render==="function")||tries>=40){clearInterval(iv);finish();}
+        },150);
+        return;
+      }
+      const s=document.createElement("script");
+      s.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      s.async=true;
+      s.defer=true;
+      s.onload=finish;
+      s.onerror=()=>resolve(null);
+      document.head.appendChild(s);
+    });
+    return scriptPromise;
+  }
+  function ensureSlot(formEl,beforeEl){
+    if(!formEl) return null;
+    let slot=formEl.querySelector(".sabil-turnstile-slot");
+    if(!slot){
+      slot=document.createElement("div");
+      slot.className="sabil-turnstile-slot";
+      if(beforeEl&&beforeEl.parentNode===formEl) formEl.insertBefore(slot,beforeEl);
+      else{
+        const btn=formEl.querySelector('button[type="submit"]');
+        if(btn&&btn.parentNode) btn.parentNode.insertBefore(slot,btn);
+        else formEl.appendChild(slot);
+      }
+    }
+    return slot;
+  }
+  function handleFor(key){
+    return {
+      getToken(){
+        const rec=instances.get(key);
+        if(!rec) return "";
+        if(rec.widgetId!==null&&window.turnstile&&typeof window.turnstile.getResponse==="function"){
+          try{const live=window.turnstile.getResponse(rec.widgetId);if(live)return live;}catch{}
+        }
+        return rec.token||"";
+      },
+      reset(){
+        const rec=instances.get(key);
+        if(!rec) return;
+        rec.token="";
+        if(rec.widgetId!==null&&window.turnstile&&typeof window.turnstile.reset==="function"){
+          try{window.turnstile.reset(rec.widgetId);}catch{}
+        }
+      }
+    };
+  }
+  function mount(key,containerEl,action,opts={}){
+    if(!containerEl) return handleFor(key);
+    let rec=instances.get(key);
+    if(!rec){rec={widgetId:null,container:null,token:"",timer:null,action};instances.set(key,rec);}
+    rec.action=action;
+    if(rec.timer){clearTimeout(rec.timer);rec.timer=null;}
+    if(rec.container===containerEl&&containerEl.isConnected&&rec.widgetId!==null) return handleFor(key);
+    if(rec.widgetId!==null&&window.turnstile&&typeof window.turnstile.remove==="function"){
+      try{window.turnstile.remove(rec.widgetId);}catch{}
+    }
+    rec.widgetId=null;
+    rec.token="";
+    rec.container=containerEl;
+    containerEl.dataset.tsAction=action;
+    containerEl.innerHTML="";
+    const doRender=()=>{
+      if(!containerEl.isConnected||rec.container!==containerEl) return;
+      load().then((ts)=>{
+        if(!ts||!containerEl.isConnected||rec.container!==containerEl||rec.widgetId!==null) return;
+        try{
+          rec.widgetId=ts.render(containerEl,{
+            sitekey:TURNSTILE_SITEKEY,
+            action,
+            theme:"light",
+            language:document.documentElement.lang==="ar"?"ar":"en",
+            callback:(tok)=>{rec.token=tok||"";},
+            "expired-callback":()=>{rec.token="";},
+            "error-callback":()=>{rec.token="";}
+          });
+        }catch{}
+      });
+    };
+    const delayMs=Number(opts.delayMs)||0;
+    if(delayMs>0) rec.timer=setTimeout(doRender,delayMs);
+    else doRender();
+    return handleFor(key);
+  }
+  function promptMessage(){
+    return document.documentElement.lang==="ar"
+      ?"يرجى إتمام التحقق الأمني قبل الإرسال."
+      :"Please complete the security check before submitting.";
+  }
+  return {SITEKEY:TURNSTILE_SITEKEY,load,ensureSlot,mount,get:handleFor,promptMessage};
+})();
 if($("#year")) $("#year").textContent = new Date().getFullYear();
 if($("#menuToggle") && $("#mainNav")) $("#menuToggle").addEventListener("click",()=>$("#mainNav").classList.toggle("open"));
 if($("#mainNav")) $$('#mainNav a').forEach(a=>a.addEventListener("click",()=>$("#mainNav").classList.remove("open")));
@@ -237,10 +344,18 @@ $$("[data-service]").forEach(btn=>btn.addEventListener("click",()=>{
   else $("#contact").scrollIntoView({behavior:"smooth"});
 }));
 
-if($("#enquiryForm")) $("#enquiryForm").addEventListener("submit", async e=>{
+const enquiryFormEl=$("#enquiryForm");
+const enquiryTsHandle=enquiryFormEl?window.SabilTurnstile.mount("contact-enquiry",window.SabilTurnstile.ensureSlot(enquiryFormEl),"contact"):null;
+if(enquiryFormEl) enquiryFormEl.addEventListener("submit", async e=>{
   e.preventDefault();
   const form=e.currentTarget;
   if(!form.reportValidity()) return;
+  const tsToken=enquiryTsHandle?enquiryTsHandle.getToken():"";
+  if(!tsToken){
+    $("#formNote").textContent=window.SabilTurnstile.promptMessage();
+    toast(window.SabilTurnstile.promptMessage());
+    return;
+  }
   const button=form.querySelector('button[type="submit"]');
   const original=button.innerHTML;
   button.disabled=true;
@@ -252,6 +367,7 @@ if($("#enquiryForm")) $("#enquiryForm").addEventListener("submit", async e=>{
     if(contact.includes("@")) payload.email=contact;
     else payload.phone=contact;
     payload.language=language;
+    payload["cf-turnstile-response"]=tsToken;
     const response=await fetch(CUSTOMER_API+"/api/enquiries",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
     const result=await response.json();
     if(!response.ok) throw new Error(result.error || t("Please try again.","يرجى المحاولة مرة أخرى."));
@@ -265,6 +381,7 @@ if($("#enquiryForm")) $("#enquiryForm").addEventListener("submit", async e=>{
     $("#formNote").textContent=error.message || t("We could not send your enquiry. Please try again.","تعذر إرسال طلبك. يرجى المحاولة مرة أخرى.");
     toast(t("Enquiry could not be sent.","تعذر إرسال الطلب."));
   } finally {
+    enquiryTsHandle?.reset();
     button.disabled=false;
     button.innerHTML=original;
   }
@@ -645,6 +762,7 @@ function initEmailAuthUI(){
       <label><span data-en="Full name" data-ar="الاسم الكامل">Full name</span><input type="text" name="fullName" autocomplete="name" required maxlength="120"></label>
       <label><span data-en="Email address" data-ar="البريد الإلكتروني">Email address</span><input type="email" name="email" autocomplete="email" required placeholder="you@example.com"></label>
       <label><span data-en="Password (8+ characters)" data-ar="كلمة المرور (8 أحرف على الأقل)">Password (8+ characters)</span><input type="password" name="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+      <div class="sabil-turnstile-slot" id="registerTurnstileSlot"></div>
       <div class="account-auth-actions">
         <button class="button button-bronze" type="submit" data-en="Create account" data-ar="إنشاء حساب">Create account</button>
       </div>
@@ -655,6 +773,7 @@ function initEmailAuthUI(){
         <label><span data-en="6-digit reset code" data-ar="رمز إعادة التعيين (6 أرقام)">6-digit reset code</span><input type="text" name="code" id="resetCode" inputmode="numeric" maxlength="10" placeholder="123456"></label>
         <label><span data-en="New password (8+ characters)" data-ar="كلمة المرور الجديدة (8 أحرف على الأقل)">New password (8+ characters)</span><input type="password" name="password" id="resetNewPw" autocomplete="new-password" minlength="8" maxlength="128"></label>
       </div>
+      <div class="sabil-turnstile-slot" id="resetTurnstileSlot"></div>
       <div class="account-auth-actions">
         <button class="button button-dark" id="resetSubmitBtn" type="submit" data-en="Send reset code" data-ar="إرسال رمز التعيين">Send reset code</button>
         <button class="account-text-button" id="accountBackToLogin" type="button" data-en="Back to sign in" data-ar="العودة لتسجيل الدخول">Back to sign in</button>
@@ -668,11 +787,17 @@ function initEmailAuthUI(){
     $("#accountRegisterForm").classList.toggle("hidden",mode!=="register");
     $("#accountResetForm").classList.toggle("hidden",mode!=="reset");
     $$("[data-auth-tab]",wrap).forEach(b=>b.classList.toggle("active",b.dataset.authTab===mode));
+    if(mode==="register"){
+      window.SabilTurnstile.mount("account-register",$("#registerTurnstileSlot"),"register");
+    }
     if(mode==="reset"){
       resetStage="request";
       $("#resetCodeStep").classList.add("hidden");
       $("#resetCode").required=false;
       $("#resetNewPw").required=false;
+      const rstSlot=$("#resetTurnstileSlot");
+      if(rstSlot) rstSlot.classList.remove("hidden");
+      window.SabilTurnstile.mount("account-reset",rstSlot,"password_reset");
       const btn=$("#resetSubmitBtn");
       btn.dataset.en="Send reset code";btn.dataset.ar="إرسال رمز التعيين";
       btn.textContent=t(btn.dataset.en,btn.dataset.ar);
@@ -703,18 +828,21 @@ function initEmailAuthUI(){
     e.preventDefault();
     const f=e.currentTarget;
     if(!f.reportValidity())return;
+    const tsToken=window.SabilTurnstile.get("account-register").getToken();
+    if(!tsToken){accountNotice(window.SabilTurnstile.promptMessage(),true);return;}
     const btn=f.querySelector('button[type="submit"]');
     btn.disabled=true;
     accountNotice(t("Creating your account…","جارٍ إنشاء حسابك…"));
     try{
       const body=Object.fromEntries(new FormData(f).entries());
       body.language=language;
+      body["cf-turnstile-response"]=tsToken;
       const result=await customerRequest("/customer-api/register",{method:"POST",body:JSON.stringify(body)});
       f.reset();
       await refreshAccount();
       toast(result.message||t("Account created.","تم إنشاء الحساب."));
     }catch(err){accountNotice(err.message,true);}
-    finally{btn.disabled=false;}
+    finally{window.SabilTurnstile.get("account-register").reset();btn.disabled=false;}
   });
 
   $("#accountResetForm").addEventListener("submit",async e=>{
@@ -722,24 +850,31 @@ function initEmailAuthUI(){
     const f=e.currentTarget;
     if(!f.reportValidity())return;
     const btn=$("#resetSubmitBtn");
-    btn.disabled=true;
-    try{
-      if(resetStage==="request"){
-        const out=await customerRequest("/customer-api/password-reset/request",{method:"POST",body:JSON.stringify({email:$("#resetEmail").value})});
+    if(resetStage==="request"){
+      const tsToken=window.SabilTurnstile.get("account-reset").getToken();
+      if(!tsToken){accountNotice(window.SabilTurnstile.promptMessage(),true);return;}
+      btn.disabled=true;
+      try{
+        const out=await customerRequest("/customer-api/password-reset/request",{method:"POST",body:JSON.stringify({email:$("#resetEmail").value,"cf-turnstile-response":tsToken})});
         accountNotice(out.message||t("Check your email for the 6-digit reset code.","تحقق من بريدك الإلكتروني للحصول على رمز التعيين المكون من 6 أرقام."));
         resetStage="confirm";
         $("#resetCodeStep").classList.remove("hidden");
         $("#resetCode").required=true;
         $("#resetNewPw").required=true;
+        $("#resetTurnstileSlot")?.classList.add("hidden");
         btn.dataset.en="Update password";btn.dataset.ar="تحديث كلمة المرور";
         btn.textContent=t(btn.dataset.en,btn.dataset.ar);
-      }else{
-        const out=await customerRequest("/customer-api/password-reset/confirm",{method:"POST",body:JSON.stringify({email:$("#resetEmail").value,code:$("#resetCode").value,password:$("#resetNewPw").value})});
-        f.reset();
-        showMode("login");
-        await refreshAccount();
-        toast(out.message||t("Password updated.","تم تحديث كلمة المرور."));
-      }
+      }catch(err){accountNotice(err.message,true);}
+      finally{window.SabilTurnstile.get("account-reset").reset();btn.disabled=false;}
+      return;
+    }
+    btn.disabled=true;
+    try{
+      const out=await customerRequest("/customer-api/password-reset/confirm",{method:"POST",body:JSON.stringify({email:$("#resetEmail").value,code:$("#resetCode").value,password:$("#resetNewPw").value})});
+      f.reset();
+      showMode("login");
+      await refreshAccount();
+      toast(out.message||t("Password updated.","تم تحديث كلمة المرور."));
     }catch(err){accountNotice(err.message,true);}
     finally{btn.disabled=false;}
   });

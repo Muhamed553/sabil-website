@@ -1322,7 +1322,17 @@
     }
   });
 
-  byId("tbQuoteForm")?.addEventListener("submit", async (e) => {
+  const tbQuoteFormEl = byId("tbQuoteForm");
+  const tbTsHandle =
+    tbQuoteFormEl && window.SabilTurnstile
+      ? window.SabilTurnstile.mount(
+          "tour-builder",
+          window.SabilTurnstile.ensureSlot(tbQuoteFormEl, byId("tbSubmitBtn")),
+          "tour_builder"
+        )
+      : null;
+
+  tbQuoteFormEl?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
     if (!form.reportValidity()) return;
@@ -1332,6 +1342,13 @@
         "Please add at least one Libyan site (or select a blueprint) before requesting a quote.",
         "يُرجى إضافة معلم واحد على الأقل أو اختيار مسار جاهز قبل إرسال الطلب."
       );
+      return;
+    }
+    const tsToken = tbTsHandle ? tbTsHandle.getToken() : "";
+    if (!tsToken) {
+      msgEl.textContent = window.SabilTurnstile
+        ? window.SabilTurnstile.promptMessage()
+        : tr("Please complete the security check before submitting.", "يرجى إتمام التحقق الأمني قبل الإرسال.");
       return;
     }
     const btn = byId("tbSubmitBtn");
@@ -1351,6 +1368,7 @@
       service: `Build a Tour (${totalDays} Days · ${state.stops.length} Sites${rentalCount ? ` · +${rentalCount} Rentals` : ""})`,
       message: formatItineraryBrief(),
       language: isAr() ? "ar" : "en",
+      "cf-turnstile-response": tsToken,
     };
     if (contact.includes("@")) payload.email = contact;
     else payload.phone = contact;
@@ -1375,6 +1393,7 @@
     } catch (err) {
       msgEl.textContent = err.message;
     } finally {
+      tbTsHandle?.reset();
       btn.disabled = false;
       btn.innerHTML = orig;
     }

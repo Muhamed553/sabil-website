@@ -683,6 +683,24 @@
       render();
       return;
     }
+    const tsKey = `division-studio-${divKey}`;
+    const tsToken = window.SabilTurnstile ? window.SabilTurnstile.get(tsKey).getToken() : "";
+    if (!tsToken) {
+      const msg = window.SabilTurnstile
+        ? window.SabilTurnstile.promptMessage()
+        : tr("Please complete the security check before submitting.", "يرجى إتمام التحقق الأمني قبل الإرسال.");
+      const formEl = document.getElementById("dsSubmitForm");
+      let errEl = formEl?.querySelector(".ds-error");
+      if (!errEl && formEl) {
+        errEl = document.createElement("div");
+        errEl.className = "ds-error";
+        const btnEl = formEl.querySelector('button[type="submit"]');
+        if (btnEl) formEl.insertBefore(errEl, btnEl);
+        else formEl.appendChild(errEl);
+      }
+      if (errEl) errEl.textContent = msg;
+      return;
+    }
     state.submitting = true;
     state.error = "";
     render();
@@ -696,6 +714,7 @@
       message: buildBriefText(),
       language: isAr() ? "ar" : "en",
       sourcePage: window.location.pathname,
+      "cf-turnstile-response": tsToken,
     };
     if (contactVal.includes("@")) payload.email = contactVal;
     else payload.phone = contactVal;
@@ -720,6 +739,7 @@
     } catch (err) {
       state.error = err.message || tr("Could not reach SABIL API. Please try again.", "تعذر الاتصال بالخادم، يرجى المحاولة مجدداً.");
     } finally {
+      window.SabilTurnstile?.get(tsKey).reset();
       state.submitting = false;
       render();
     }
@@ -909,6 +929,7 @@
                           <label>${tr("Email or phone *", "البريد الإلكتروني أو الهاتف *")}<input id="dsContact" required placeholder="${tr("Email for confirmation or WhatsApp", "البريد الإلكتروني أو واتساب")}" value="${esc(state.contact)}"/></label>
                           <label>${tr("Notes / special requirements", "ملاحظات أو متطلبات إضافية")}<textarea id="dsNotes" rows="2" placeholder="${tr("Specific flights, brands, schedule or goals…", "تفاصيل إضافية، مواعيد، أهداف…")}">${esc(state.notes)}</textarea></label>
                         </div>
+                        <div class="sabil-turnstile-slot" id="dsTurnstileSlot"></div>
                         ${state.error ? `<div class="ds-error">${esc(state.error)}</div>` : ""}
                         <button class="button button-bronze" ${state.submitting ? "disabled" : ""} type="submit">
                           ${state.submitting ? tr("Sending brief…", "جارٍ الإرسال…") : tr("Request tailored quote →", "اطلب عرض سعر مخصص ←")}
@@ -978,6 +999,11 @@
 
     const form = document.getElementById("dsSubmitForm");
     if (form) form.addEventListener("submit", submitBrief);
+
+    const dsTsSlot = document.getElementById("dsTurnstileSlot");
+    if (dsTsSlot && window.SabilTurnstile && !state.submitting) {
+      window.SabilTurnstile.mount(`division-studio-${divKey}`, dsTsSlot, "division_enquiry", { delayMs: 250 });
+    }
 
     const newBtn = document.getElementById("dsNewBrief");
     if (newBtn) {
