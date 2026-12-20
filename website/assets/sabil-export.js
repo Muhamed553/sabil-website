@@ -412,40 +412,11 @@
     `;
   }
 
-  function buildFullDocument(kind, data, initialLang = "en") {
-    const ar = initialLang === "ar";
-    const titlePrefix =
-      kind === "quotation"
-        ? data.quote_number || "SABIL-Quotation"
-        : kind === "booking"
-        ? data.booking_number || "SABIL-Booking"
-        : kind === "payment"
-        ? data.reference || "SABIL-Receipt"
-        : "SABIL-Libya-Tour-Proposal";
-
-    const htmlEn = buildBodyHtml(kind, data, "en");
-    const htmlAr = buildBodyHtml(kind, data, "ar");
-
-    return `<!doctype html>
-<html lang="${ar ? "ar" : "en"}">
-<head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>${esc(titlePrefix)} — SABIL</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"/>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet"/>
-<style>
+  function buildDocCss() {
+    return `
   @page { size: A4; margin: 12mm; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #e8ece9; color: #1a2a30; font-family: "DM Sans", "IBM Plex Sans Arabic", system-ui, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .toolbar { position: sticky; top: 0; z-index: 50; background: #0f222a; color: #fff; padding: 11px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 2px solid #b89b5f; box-shadow: 0 4px 16px rgba(0,0,0,.22); }
-  .toolbar-title { font: 700 13px Manrope, "IBM Plex Sans Arabic", sans-serif; color: #f0dfb3; }
-  .toolbar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  .tb-btn { border: 1px solid rgba(255,255,255,.26); background: rgba(255,255,255,.08); color: #fff; padding: 8px 14px; font: 700 12px Manrope, "IBM Plex Sans Arabic", sans-serif; border-radius: 5px; cursor: pointer; }
-  .tb-btn:hover { background: rgba(255,255,255,.18); }
-  .tb-btn.primary { background: #b89b5f; border-color: #b89b5f; color: #142b35; }
-  .tb-btn.primary:hover { background: #caa969; }
   .canvas { padding: 24px 16px 48px; display: flex; justify-content: center; }
   .sheet { width: min(820px, 100%); background: #fff; box-shadow: 0 14px 40px rgba(20,43,53,.14); border: 1px solid #d4dcd7; overflow: hidden; }
   .sheet[dir="rtl"] { font-family: "IBM Plex Sans Arabic", "DM Sans", sans-serif; }
@@ -500,69 +471,133 @@
   .foot-meta { font-size: 10px; color: #64757b; margin-top: 3px; }
   @media print {
     html, body { background: #fff; }
-    .toolbar { display: none !important; }
     .canvas { padding: 0; }
     .sheet { width: 100%; border: 0; box-shadow: none; }
   }
   @media (max-width: 640px) {
     .meta-grid, .kpi-row { grid-template-columns: 1fr; }
     .doc-id-col { text-align: start; }
+  }`;
   }
-</style>
+
+  function buildFullDocument(kind, data, lang = "en") {
+    const ar = lang === "ar";
+    const titlePrefix =
+      kind === "quotation"
+        ? data.quote_number || "SABIL-Quotation"
+        : kind === "booking"
+        ? data.booking_number || "SABIL-Booking"
+        : kind === "payment"
+        ? data.reference || "SABIL-Receipt"
+        : "SABIL-Libya-Tour-Proposal";
+    const bodyHtml = buildBodyHtml(kind, data, lang);
+    return `<!doctype html>
+<html lang="${ar ? "ar" : "en"}">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>${esc(titlePrefix)} — SABIL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<style>${buildDocCss()}</style>
 </head>
 <body>
-  <div class="toolbar">
-    <div class="toolbar-title">SABIL Official Document Preview · ${esc(titlePrefix)}</div>
-    <div class="toolbar-actions">
-      <button type="button" class="tb-btn" id="toggleDocLang">${ar ? "English" : "العربية"}</button>
-      <button type="button" class="tb-btn primary" id="printDocBtn">${ar ? "حفظ PDF / طباعة" : "Save as PDF / Print"}</button>
-      <button type="button" class="tb-btn" id="closeDocBtn">${ar ? "إغلاق" : "Close"}</button>
-    </div>
-  </div>
-  <div class="canvas" id="docCanvas">${ar ? htmlAr : htmlEn}</div>
-  <script>
-    const HTML_EN = ${JSON.stringify(htmlEn)};
-    const HTML_AR = ${JSON.stringify(htmlAr)};
-    let cur = ${JSON.stringify(ar ? "ar" : "en")};
-    const canvas = document.getElementById("docCanvas");
-    const langBtn = document.getElementById("toggleDocLang");
-    const printBtn = document.getElementById("printDocBtn");
-    const closeBtn = document.getElementById("closeDocBtn");
-    function apply(l) {
-      cur = l;
-      document.documentElement.lang = l;
-      canvas.innerHTML = l === "ar" ? HTML_AR : HTML_EN;
-      langBtn.textContent = l === "ar" ? "English" : "العربية";
-      printBtn.textContent = l === "ar" ? "حفظ PDF / طباعة" : "Save as PDF / Print";
-      closeBtn.textContent = l === "ar" ? "إغلاق" : "Close";
-    }
-    langBtn.addEventListener("click", () => apply(cur === "ar" ? "en" : "ar"));
-    printBtn.addEventListener("click", () => window.print());
-    closeBtn.addEventListener("click", () => window.close());
-  <\/script>
+  <div class="canvas">${bodyHtml}</div>
 </body>
 </html>`;
   }
 
+  function ensureOverlayStyles() {
+    if (document.getElementById("sabilPdfOverlayStyle")) return;
+    const st = document.createElement("style");
+    st.id = "sabilPdfOverlayStyle";
+    st.textContent = `
+      .sabil-pdf-overlay{position:fixed;inset:0;z-index:9999;background:rgba(12,26,33,.82);backdrop-filter:blur(4px);display:flex;flex-direction:column}
+      .sabil-pdf-bar{background:#0f222a;color:#fff;padding:11px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2px solid #b89b5f;flex-wrap:wrap}
+      .sabil-pdf-bar-title{font:700 13px Manrope,"IBM Plex Sans Arabic",sans-serif;color:#f0dfb3}
+      .sabil-pdf-bar-actions{display:flex;gap:8px;flex-wrap:wrap}
+      .sabil-pdf-btn{border:1px solid rgba(255,255,255,.26);background:rgba(255,255,255,.08);color:#fff;padding:7px 13px;font:700 12px Manrope,"IBM Plex Sans Arabic",sans-serif;border-radius:5px;cursor:pointer}
+      .sabil-pdf-btn:hover{background:rgba(255,255,255,.18)}
+      .sabil-pdf-btn.primary{background:#b89b5f;border-color:#b89b5f;color:#142b35}
+      .sabil-pdf-btn.primary:hover{background:#caa969}
+      .sabil-pdf-frame{flex:1;width:100%;border:0;background:#e8ece9}
+    `;
+    document.head.appendChild(st);
+  }
+
   function openExport(kind, data, lang) {
-    const useLang = lang || (document.documentElement.lang === "ar" ? "ar" : "en");
-    const html = buildFullDocument(kind, data || {}, useLang);
-    const win = window.open("", "_blank");
-    if (win) {
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
-      return true;
+    ensureOverlayStyles();
+    const prev = document.getElementById("sabilPdfOverlay");
+    if (prev) prev.remove();
+
+    let curLang = lang || (document.documentElement.lang === "ar" ? "ar" : "en");
+    const docData = data || {};
+    const titlePrefix =
+      kind === "quotation"
+        ? docData.quote_number || "SABIL-Quotation"
+        : kind === "booking"
+        ? docData.booking_number || "SABIL-Booking"
+        : kind === "payment"
+        ? docData.reference || "SABIL-Receipt"
+        : "SABIL-Libya-Tour-Proposal";
+
+    const overlay = document.createElement("div");
+    overlay.id = "sabilPdfOverlay";
+    overlay.className = "sabil-pdf-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.innerHTML = `
+      <div class="sabil-pdf-bar">
+        <div class="sabil-pdf-bar-title" id="sabilPdfTitle">SABIL Official Document · ${esc(titlePrefix)}</div>
+        <div class="sabil-pdf-bar-actions">
+          <button type="button" class="sabil-pdf-btn" id="toggleDocLang"></button>
+          <button type="button" class="sabil-pdf-btn primary" id="printDocBtn"></button>
+          <button type="button" class="sabil-pdf-btn" id="closeDocBtn"></button>
+        </div>
+      </div>
+      <iframe id="sabilPdfFrame" class="sabil-pdf-frame" title="SABIL Document Preview"></iframe>
+    `;
+    document.body.appendChild(overlay);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const frame = overlay.querySelector("#sabilPdfFrame");
+    const langBtn = overlay.querySelector("#toggleDocLang");
+    const printBtn = overlay.querySelector("#printDocBtn");
+    const closeBtn = overlay.querySelector("#closeDocBtn");
+
+    function renderDoc(l) {
+      curLang = l;
+      const ar = l === "ar";
+      frame.srcdoc = buildFullDocument(kind, docData, l);
+      langBtn.textContent = ar ? "English" : "العربية";
+      printBtn.textContent = ar ? "حفظ PDF / طباعة" : "Save as PDF / Print";
+      closeBtn.textContent = ar ? "إغلاق ✕" : "Close ✕";
     }
-    // Fallback if browser blocked popup: open via Blob URL or hidden print iframe
-    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.target = "_blank";
-    a.rel = "noopener";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+
+    const closeModal = () => {
+      document.removeEventListener("keydown", onEsc);
+      document.body.style.overflow = prevOverflow;
+      overlay.remove();
+    };
+    const onEsc = (e) => {
+      if (e.key === "Escape") closeModal();
+    };
+
+    langBtn.addEventListener("click", () => renderDoc(curLang === "ar" ? "en" : "ar"));
+    printBtn.addEventListener("click", () => {
+      try {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+      } catch {
+        window.print();
+      }
+    });
+    closeBtn.addEventListener("click", closeModal);
+    document.addEventListener("keydown", onEsc);
+
+    renderDoc(curLang);
     return true;
   }
 

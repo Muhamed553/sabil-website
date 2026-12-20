@@ -344,7 +344,7 @@ function ensureSabilExport(){
   if(window.SabilExport) return Promise.resolve(window.SabilExport);
   return new Promise((resolve,reject)=>{
     const s=document.createElement("script");
-    s.src="/assets/sabil-export.js?v=20261220u";
+    s.src="/assets/sabil-export.js?v=20261220v";
     s.onload=()=>resolve(window.SabilExport);
     s.onerror=()=>reject(new Error("Could not load PDF export module."));
     document.head.appendChild(s);
