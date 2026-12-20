@@ -44,7 +44,8 @@
       skus: ["CAM-RED6K", "LNS-CINE4", "GRP-SACH75", "LGT-600D", "MON-7HB", "MON-WVT"],
       days: 3,
       crew: 6,
-      addons: ["fixer-permits", "operator", "desert-power"],
+      addons: ["fixer-permits", "desert-power"],
+      opMode: "with_operator",
     },
     {
       id: "aerial-heritage",
@@ -55,7 +56,8 @@
       skus: ["DRN-INSP3", "DRN-M3PC", "CAM-FX3", "PWR-EFPRO"],
       days: 2,
       crew: 4,
-      addons: ["fixer-permits", "operator", "crew-4x4"],
+      addons: ["fixer-permits", "crew-4x4"],
+      opMode: "with_operator",
     },
     {
       id: "interview-studio",
@@ -66,7 +68,8 @@
       skus: ["CAM-FX3", "CAM-A7IV", "LGT-300C", "LGT-TUBE4", "AUD-F8NP", "AUD-WL2"],
       days: 1,
       crew: 2,
-      addons: ["operator"],
+      addons: [],
+      opMode: "without_operator",
     },
   ];
 
@@ -80,10 +83,34 @@
   ];
 
   const ADDONS = [
-    { id: "fixer-permits", en: "Licensed Fixer & Film Permits", ar: "منسّق إنتاج وتصاريح تصوير" },
-    { id: "operator", en: "Certified Camera / Drone Operator", ar: "مصور أو مشغّل طائرة معتمد" },
+    { id: "fixer-permits", en: "Licensed Fixer & Location Permits", ar: "منسّق إنتاج وتصاريح مواقع" },
+    { id: "grip-assistant", en: "On-Set Grip / Tech Assistant", ar: "فني تجهيز ومساعد تصوير" },
     { id: "crew-4x4", en: "Crew 4×4 / Gear Van (Mobility)", ar: "مركبة دفع رباعي / نقل معدات" },
     { id: "desert-power", en: "Portable Generator / Extra Power", ar: "مولّد ميداني / طاقة إضافية" },
+  ];
+
+  const LICENSE_OPTIONS = [
+    {
+      id: "sabil_license",
+      en: "Add Equipment Licensing via SABIL",
+      ar: "إضافة ترخيص المعدات عبر سبيل",
+      descEn: "SABIL arranges official equipment operating & filming licensing for your rental.",
+      descAr: "تتولى سبيل استصدار ترخيص تشغيل المعدات وتصاريح التصوير الرسمية لفترة الاستئجار.",
+    },
+    {
+      id: "client_license",
+      en: "We already hold a valid license",
+      ar: "لدينا ترخيص تشغيل سارٍ",
+      descEn: "Provide your permit / license reference below for pre-handover verification.",
+      descAr: "اذكر رقم الترخيص أو الجهة المانحة أدناه للتحقق قبل التسليم.",
+    },
+    {
+      id: "no_license",
+      en: "No licensing needed (private / studio)",
+      ar: "بدون ترخيص إضافي (تصوير داخلي / خاص)",
+      descEn: "Equipment-only dry hire subject to SABIL verification & local rules.",
+      descAr: "استئجار معدات فقط، ويخضع لمراجعة سبيل والضوابط المحلية.",
+    },
   ];
 
   const STATUS_META = {
@@ -102,6 +129,9 @@
     availableOnly: false,
     activePreset: "",
     kit: {}, // { [id]: { qty, futureRequest } }
+    operatorMode: "with_operator", // "with_operator" | "without_operator"
+    licenseOption: "sabil_license", // "sabil_license" | "client_license" | "no_license"
+    licenseRef: "",
     days: 2,
     crew: 3,
     startDate: "",
@@ -161,6 +191,9 @@
   const hasDroneInKit = () =>
     kitEntries().some((e) => e.item.category === "drones" || Number(e.item.requires_permit) === 1);
 
+  const hasOperatorRequiredInKit = () =>
+    kitEntries().some((e) => Number(e.item.requires_operator) === 1);
+
   const applyPreset = (presetId) => {
     const p = PRESETS.find((x) => x.id === presetId);
     if (!p) return;
@@ -172,6 +205,7 @@
         state.kit[found.id] = { qty: 1, futureRequest: !isInStock(found) };
       }
     });
+    if (p.opMode) state.operatorMode = p.opMode;
     state.days = p.days;
     state.crew = p.crew;
     state.addons = new Set(p.addons);
@@ -410,6 +444,61 @@
               }
 
               <form id="mcQuoteForm" class="mc-form">
+                <div class="mc-op-group">
+                  <span class="mc-chip-label">${tr("Operation mode", "طريقة التشغيل")}</span>
+                  <div class="mc-op-toggle" role="radiogroup" aria-label="${tr("Operation mode", "طريقة التشغيل")}">
+                    <button type="button" role="radio" aria-checked="${state.operatorMode === "with_operator"}" class="mc-op-btn ${state.operatorMode === "with_operator" ? "active" : ""}" data-opmode="with_operator">
+                      <strong>${tr("With Operator", "مع مشغّل")}</strong>
+                      <small>${tr("Certified SABIL crew", "فني معتمد من سبيل")}</small>
+                    </button>
+                    <button type="button" role="radio" aria-checked="${state.operatorMode === "without_operator"}" class="mc-op-btn ${state.operatorMode === "without_operator" ? "active" : ""}" data-opmode="without_operator">
+                      <strong>${tr("Without Operator", "بدون مشغّل")}</strong>
+                      <small>${tr("Equipment only (dry hire)", "استئجار معدات فقط")}</small>
+                    </button>
+                  </div>
+                </div>
+
+                ${
+                  state.operatorMode === "without_operator"
+                    ? `<div class="mc-license-box" id="mcLicenseBox">
+                        <div class="mc-license-head">
+                          <strong>${tr("Equipment Licensing Option", "خيار ترخيص المعدات")}</strong>
+                          <span>${tr("Choose whether SABIL should arrange operating licensing for your self-operated rental.", "اختر ما إذا كنت ترغب في إضافة ترخيص تشغيل المعدات عبر سبيل لفترة الاستئجار.")}</span>
+                        </div>
+                        <div class="mc-license-options" role="radiogroup" aria-label="${tr("Equipment licensing", "ترخيص المعدات")}">
+                          ${LICENSE_OPTIONS.map(
+                            (opt) => `
+                            <button type="button" role="radio" aria-checked="${state.licenseOption === opt.id}" class="mc-license-opt ${state.licenseOption === opt.id ? "active" : ""}" data-license="${opt.id}">
+                              <span class="mc-radio-dot"></span>
+                              <span>
+                                <strong>${esc(tr(opt.en, opt.ar))}</strong>
+                                <small>${esc(tr(opt.descEn, opt.descAr))}</small>
+                              </span>
+                            </button>`
+                          ).join("")}
+                        </div>
+                        ${
+                          state.licenseOption === "client_license"
+                            ? `<label class="mc-field" style="margin-top:8px">
+                                <span>${tr("Existing license / permit reference (optional)", "رقم الترخيص أو الجهة المانحة (اختياري)")}</span>
+                                <input type="text" id="mcLicenseRef" maxlength="140" value="${esc(state.licenseRef)}" placeholder="${esc(tr("e.g. Permit #, production company, or issuing body", "مثلاً: رقم التصريح أو اسم الشركة أو الجهة المانحة"))}"/>
+                              </label>`
+                            : ""
+                        }
+                        ${
+                          hasOperatorRequiredInKit()
+                            ? `<div class="mc-license-note">
+                                ${tr(
+                                  "Note: Aerial / drone items in your kit require verified pilot certification & official flight licensing before self-operation — or SABIL can assign a certified pilot for the drone while keeping ground gear without an operator.",
+                                  "ملاحظة: تتطلب الطائرات المسيّرة في حقيبتك شهادة طيّار معتمد وترخيص طيران رسمي قبل التشغيل الذاتي، أو يمكن لسبيل توفير طيّار معتمد للطائرة مع إبقاء المعدات الأرضية بدون مشغّل."
+                                )}
+                              </div>`
+                            : ""
+                        }
+                      </div>`
+                    : ""
+                }
+
                 <div class="mc-form-row">
                   <label>
                     <span>${tr("Shoot days", "أيام التصوير")}</span>
@@ -574,6 +663,19 @@
       });
     });
 
+    root.querySelectorAll("[data-opmode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.operatorMode = btn.dataset.opmode;
+        render();
+      });
+    });
+    root.querySelectorAll("[data-license]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.licenseOption = btn.dataset.license;
+        render();
+      });
+    });
+
     const bindVal = (sel, key, num = false) => {
       const el = root.querySelector(sel);
       if (el) {
@@ -582,6 +684,7 @@
         });
       }
     };
+    bindVal("#mcLicenseRef", "licenseRef", false);
     bindVal("#mcDays", "days", true);
     bindVal("#mcCrew", "crew", true);
     bindVal("#mcDate", "startDate", false);
@@ -618,9 +721,24 @@
         const droneReq = hasDroneInKit();
         const locLabels = LOCATIONS.filter((l) => state.locations.has(l.id)).map((l) => l.en);
         const addonLabels = ADDONS.filter((a) => state.addons.has(a.id)).map((a) => a.en);
+        const opLabel =
+          state.operatorMode === "with_operator"
+            ? "With SABIL Operator"
+            : "Without Operator (Equipment Only / Dry Hire)";
+        const licMeta = LICENSE_OPTIONS.find((x) => x.id === state.licenseOption);
+        const licLine =
+          state.operatorMode === "without_operator"
+            ? `Equipment licensing: ${licMeta ? licMeta.en : state.licenseOption}${
+                state.licenseOption === "client_license" && state.licenseRef.trim()
+                  ? ` (Ref: ${state.licenseRef.trim()})`
+                  : ""
+              }`
+            : null;
 
         const lines = [
           "SABIL Media & Equipment — Kit Request",
+          `Operation mode: ${opLabel}`,
+          licLine,
           `Shoot duration: ${state.days} day(s) | Crew size: ${state.crew}`,
           state.startDate ? `Target start date: ${state.startDate}` : null,
           locLabels.length ? `Locations: ${locLabels.join(", ")}` : null,
