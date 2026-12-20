@@ -113,6 +113,44 @@
   };
   const getVehImg = (v) => v.image_url || VEH_IMAGES[v.id] || VEH_FALLBACK[v.category] || "assets/media/fleet/veh-prado.webp";
 
+  const EQ_IMAGES = {
+    "eq-sony-fx6": "assets/media/equipment/eq-sony-fx6.webp",
+    "eq-sony-fx3": "assets/media/equipment/eq-sony-fx3.webp",
+    "eq-sony-a7iv": "assets/media/equipment/eq-sony-a7iv.webp",
+    "eq-red-komodo": "assets/media/equipment/eq-red-komodo.webp",
+    "eq-gm-2470": "assets/media/equipment/eq-gm-2470.webp",
+    "eq-gm-70200": "assets/media/equipment/eq-gm-70200.webp",
+    "eq-gm-1635": "assets/media/equipment/eq-gm-1635.webp",
+    "eq-cine-primes": "assets/media/equipment/eq-cine-primes.webp",
+    "eq-rs4-pro": "assets/media/equipment/eq-rs4-pro.webp",
+    "eq-rs3-mini": "assets/media/equipment/eq-rs3-mini.webp",
+    "eq-sachtler": "assets/media/equipment/eq-sachtler.webp",
+    "eq-slider-grip": "assets/media/equipment/eq-slider-grip.webp",
+    "eq-inspire3": "assets/media/equipment/eq-inspire3.webp",
+    "eq-mavic3-cine": "assets/media/equipment/eq-mavic3-cine.webp",
+    "eq-fpv-cine": "assets/media/equipment/eq-fpv-cine.webp",
+    "eq-aputure-600d": "assets/media/equipment/eq-aputure-600d.webp",
+    "eq-amaran-300c": "assets/media/equipment/eq-amaran-300c.webp",
+    "eq-led-tubes": "assets/media/equipment/eq-led-tubes.webp",
+    "eq-mkh416": "assets/media/equipment/eq-mkh416.webp",
+    "eq-zoom-f8n": "assets/media/equipment/eq-zoom-f8n.webp",
+    "eq-wireless-lav": "assets/media/equipment/eq-wireless-lav.webp",
+    "eq-monitor-7": "assets/media/equipment/eq-monitor-7.webp",
+    "eq-wireless-tx": "assets/media/equipment/eq-wireless-tx.webp",
+    "eq-field-power": "assets/media/equipment/eq-field-power.webp",
+  };
+  const EQ_FALLBACK = {
+    cameras: "assets/media/equipment/eq-sony-fx6.webp",
+    lenses: "assets/media/equipment/eq-gm-2470.webp",
+    gimbals: "assets/media/equipment/eq-rs4-pro.webp",
+    drones: "assets/media/equipment/eq-inspire3.webp",
+    lighting: "assets/media/equipment/eq-aputure-600d.webp",
+    audio: "assets/media/equipment/eq-mkh416.webp",
+    monitors_power: "assets/media/equipment/eq-monitor-7.webp",
+    support: "assets/media/equipment/eq-field-power.webp",
+  };
+  const getEqImg = (e) => e.image_url || EQ_IMAGES[e.id] || EQ_FALLBACK[e.category] || "assets/media/equipment/eq-sony-fx6.webp";
+
   const VEH_CATS = [
     ["all", "All", "الكل"],
     ["sedan", "Sedans", "سيدان"],
@@ -821,24 +859,27 @@
                   const qty = R.selectedEquipment[e.id] || 0;
                   const title = tr(e.name_en, e.name_ar || e.name_en);
                   const avail = (e.availability_status === "available" || e.availability_status === "limited") && Number(e.quantity_available) > 0;
-                  return `<div class="tbr-card tbr-eq-card ${qty > 0 ? "is-picked" : ""}">
-                    <div class="tbr-eq-head">
-                      <span class="mc-sku" dir="ltr">${esc(e.sku)}</span>
+                  return `<div class="tbr-card ${qty > 0 ? "is-picked" : ""}">
+                    <div class="tbr-veh-img">
+                      <img src="${esc(getEqImg(e))}" alt="${esc(title)}" loading="lazy" width="960" height="640"/>
+                      <span class="tbr-sku" dir="ltr">${esc(e.sku)}</span>
                       <span class="tbr-avail ${avail ? "ok" : "out"}">${avail ? tr(`Avail · ${e.quantity_available}`, `متوفر · ${e.quantity_available}`) : tr("Request dates", "حسب التواريخ")}</span>
                     </div>
-                    <h4>${esc(title)}</h4>
-                    <p class="tbr-eq-spec">${esc(tr(e.specs_en, e.specs_ar || e.specs_en))}</p>
-                    ${e.requires_permit ? `<div class="tbr-eq-flag">${tr("Permit &amp; certified operator required", "يتطلب تصريحاً ومشغّلاً معتمداً")}</div>` : ""}
-                    <div class="tbr-card-foot">
-                      ${
-                        qty > 0
-                          ? `<div class="mc-stepper mc-stepper-sm">
-                              <button type="button" class="mc-step-btn" data-tbr-estep="-1" data-id="${esc(e.id)}">−</button>
-                              <span class="mc-step-val">${qty}</span>
-                              <button type="button" class="mc-step-btn" data-tbr-estep="1" data-id="${esc(e.id)}">+</button>
-                            </div>`
-                          : `<button type="button" class="tbr-add-btn" data-tbr-estep="1" data-id="${esc(e.id)}">+ ${tr("Add to trip", "أضف للرحلة")}</button>`
-                      }
+                    <div class="tbr-card-body">
+                      <h4>${esc(title)}</h4>
+                      <p class="tbr-eq-spec">${esc(tr(e.specs_en, e.specs_ar || e.specs_en))}</p>
+                      ${e.requires_permit ? `<div class="tbr-eq-flag">${tr("Permit &amp; certified operator required", "يتطلب تصريحاً ومشغّلاً معتمداً")}</div>` : ""}
+                      <div class="tbr-card-foot">
+                        ${
+                          qty > 0
+                            ? `<div class="mc-stepper mc-stepper-sm">
+                                <button type="button" class="mc-step-btn" data-tbr-estep="-1" data-id="${esc(e.id)}">−</button>
+                                <span class="mc-step-val">${qty}</span>
+                                <button type="button" class="mc-step-btn" data-tbr-estep="1" data-id="${esc(e.id)}">+</button>
+                              </div>`
+                            : `<button type="button" class="tbr-add-btn" data-tbr-estep="1" data-id="${esc(e.id)}">+ ${tr("Add to trip", "أضف للرحلة")}</button>`
+                        }
+                      </div>
                     </div>
                   </div>`;
                 })

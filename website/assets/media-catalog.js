@@ -120,6 +120,47 @@
     maintenance: { en: "Maintenance", ar: "قيد الصيانة", cls: "mc-st-maint" },
   };
 
+  const EQ_IMAGES = {
+    "eq-sony-fx6": "assets/media/equipment/eq-sony-fx6.webp",
+    "eq-sony-fx3": "assets/media/equipment/eq-sony-fx3.webp",
+    "eq-sony-a7iv": "assets/media/equipment/eq-sony-a7iv.webp",
+    "eq-red-komodo": "assets/media/equipment/eq-red-komodo.webp",
+    "eq-gm-2470": "assets/media/equipment/eq-gm-2470.webp",
+    "eq-gm-70200": "assets/media/equipment/eq-gm-70200.webp",
+    "eq-gm-1635": "assets/media/equipment/eq-gm-1635.webp",
+    "eq-cine-primes": "assets/media/equipment/eq-cine-primes.webp",
+    "eq-rs4-pro": "assets/media/equipment/eq-rs4-pro.webp",
+    "eq-rs3-mini": "assets/media/equipment/eq-rs3-mini.webp",
+    "eq-sachtler": "assets/media/equipment/eq-sachtler.webp",
+    "eq-slider-grip": "assets/media/equipment/eq-slider-grip.webp",
+    "eq-inspire3": "assets/media/equipment/eq-inspire3.webp",
+    "eq-mavic3-cine": "assets/media/equipment/eq-mavic3-cine.webp",
+    "eq-fpv-cine": "assets/media/equipment/eq-fpv-cine.webp",
+    "eq-aputure-600d": "assets/media/equipment/eq-aputure-600d.webp",
+    "eq-amaran-300c": "assets/media/equipment/eq-amaran-300c.webp",
+    "eq-led-tubes": "assets/media/equipment/eq-led-tubes.webp",
+    "eq-mkh416": "assets/media/equipment/eq-mkh416.webp",
+    "eq-zoom-f8n": "assets/media/equipment/eq-zoom-f8n.webp",
+    "eq-wireless-lav": "assets/media/equipment/eq-wireless-lav.webp",
+    "eq-monitor-7": "assets/media/equipment/eq-monitor-7.webp",
+    "eq-wireless-tx": "assets/media/equipment/eq-wireless-tx.webp",
+    "eq-field-power": "assets/media/equipment/eq-field-power.webp",
+  };
+
+  const EQ_CAT_FALLBACK = {
+    cameras: "assets/media/equipment/eq-sony-fx6.webp",
+    lenses: "assets/media/equipment/eq-gm-2470.webp",
+    gimbals: "assets/media/equipment/eq-rs4-pro.webp",
+    drones: "assets/media/equipment/eq-inspire3.webp",
+    lighting: "assets/media/equipment/eq-aputure-600d.webp",
+    audio: "assets/media/equipment/eq-mkh416.webp",
+    monitors_power: "assets/media/equipment/eq-monitor-7.webp",
+    support: "assets/media/equipment/eq-field-power.webp",
+  };
+
+  const getEquipmentImage = (item) =>
+    item.image_url || EQ_IMAGES[item.id] || EQ_CAT_FALLBACK[item.category] || "assets/media/equipment/eq-sony-fx6.webp";
+
   const state = {
     loading: true,
     error: "",
@@ -351,36 +392,41 @@
                               ? `${st.ar} · ${availUnits}/${totalStock}`
                               : `${st.en} · ${availUnits}/${totalStock}`
                             : tr(st.en, st.ar);
+                          const imgSrc = getEquipmentImage(item);
+                          const eqTitle = tr(item.name_en, item.name_ar || item.name_en);
                           return `
-                          <article class="mc-card ${inKit ? "is-selected" : ""} ${!inStock ? "is-unavailable" : ""}" data-id="${esc(item.id)}">
-                            <div class="mc-card-top">
-                              <span class="mc-sku" dir="ltr">${esc(item.sku)}</span>
-                              <span class="mc-status ${st.cls}">${esc(stockText)}</span>
+                          <article class="mc-card mc-veh-card ${inKit ? "is-selected" : ""} ${!inStock ? "is-unavailable" : ""}" data-id="${esc(item.id)}">
+                            <div class="mc-veh-photo">
+                              <img src="${esc(imgSrc)}" alt="${esc(eqTitle)}" loading="lazy" width="960" height="640"/>
+                              <span class="mc-sku mc-photo-sku" dir="ltr">${esc(item.sku)}</span>
+                              <span class="mc-status mc-photo-status ${st.cls}">${esc(stockText)}</span>
                             </div>
-                            <div class="mc-card-cat">${esc(getCatLabel(item.category))}${item.brand ? ` · <span dir="ltr">${esc(item.brand)}</span>` : ""}</div>
-                            <h3>${esc(tr(item.name_en, item.name_ar || item.name_en))}</h3>
-                            <p class="mc-specs">${esc(tr(item.specs_en, item.specs_ar || item.specs_en))}</p>
-                            ${
-                              item.requires_permit || item.requires_operator
-                                ? `<div class="mc-flags">
-                                    ${item.requires_permit ? `<span class="mc-flag">${tr("Permit required", "يتطلب تصريحاً")}</span>` : ""}
-                                    ${item.requires_operator ? `<span class="mc-flag">${tr("Certified operator", "بمشغّل معتمد")}</span>` : ""}
-                                  </div>`
-                                : ""
-                            }
-                            <div class="mc-card-foot">
-                              <span class="mc-rate">${esc(fmtRate(item))}</span>
+                            <div class="mc-veh-body">
+                              <div class="mc-card-cat">${esc(getCatLabel(item.category))}${item.brand ? ` · <span dir="ltr">${esc(item.brand)}</span>` : ""}</div>
+                              <h3>${esc(eqTitle)}</h3>
+                              <p class="mc-specs">${esc(tr(item.specs_en, item.specs_ar || item.specs_en))}</p>
                               ${
-                                inKit
-                                  ? `<div class="mc-stepper">
-                                      <button type="button" class="mc-step-btn" data-step="-1" data-id="${esc(item.id)}" aria-label="${tr("Decrease quantity", "تقليل الكمية")}">−</button>
-                                      <span class="mc-step-val">${inKit.qty}</span>
-                                      <button type="button" class="mc-step-btn" data-step="1" data-id="${esc(item.id)}" aria-label="${tr("Increase quantity", "زيادة الكمية")}">+</button>
+                                item.requires_permit || item.requires_operator
+                                  ? `<div class="mc-flags">
+                                      ${item.requires_permit ? `<span class="mc-flag">${tr("Permit required", "يتطلب تصريحاً")}</span>` : ""}
+                                      ${item.requires_operator ? `<span class="mc-flag">${tr("Certified operator", "بمشغّل معتمد")}</span>` : ""}
                                     </div>`
-                                  : inStock
-                                  ? `<button type="button" class="mc-add-btn" data-add="${esc(item.id)}">+ ${tr("Add to kit", "أضف للحقيبة")}</button>`
-                                  : `<button type="button" class="mc-add-btn mc-add-future" data-add-future="${esc(item.id)}">${tr("Request future dates", "اطلب لتواريخ قادمة")}</button>`
+                                  : ""
                               }
+                              <div class="mc-card-foot">
+                                <span class="mc-rate">${esc(fmtRate(item))}</span>
+                                ${
+                                  inKit
+                                    ? `<div class="mc-stepper">
+                                        <button type="button" class="mc-step-btn" data-step="-1" data-id="${esc(item.id)}" aria-label="${tr("Decrease quantity", "تقليل الكمية")}">−</button>
+                                        <span class="mc-step-val">${inKit.qty}</span>
+                                        <button type="button" class="mc-step-btn" data-step="1" data-id="${esc(item.id)}" aria-label="${tr("Increase quantity", "زيادة الكمية")}">+</button>
+                                      </div>`
+                                    : inStock
+                                    ? `<button type="button" class="mc-add-btn" data-add="${esc(item.id)}">+ ${tr("Add to kit", "أضف للحقيبة")}</button>`
+                                    : `<button type="button" class="mc-add-btn mc-add-future" data-add-future="${esc(item.id)}">${tr("Request future dates", "اطلب لتواريخ قادمة")}</button>`
+                                }
+                              </div>
                             </div>
                           </article>`;
                         })
@@ -410,6 +456,7 @@
                         .map(
                           ({ item, qty, futureRequest }) => `
                         <li class="mc-bag-item">
+                          <img class="mc-bag-thumb" src="${esc(getEquipmentImage(item))}" alt="${esc(tr(item.name_en, item.name_ar || item.name_en))}" loading="lazy"/>
                           <div class="mc-bag-item-info">
                             <strong>${esc(tr(item.name_en, item.name_ar || item.name_en))}</strong>
                             <small><span dir="ltr">${esc(item.sku)}</span>${futureRequest ? ` · ${tr("Future dates / alt", "تواريخ قادمة / بديل")}` : ""}</small>
