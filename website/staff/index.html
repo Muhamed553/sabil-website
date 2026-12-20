@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet"/>
 <link rel="icon" href="../assets/sabil-icon.png" type="image/png"/>
-<link rel="stylesheet" href="staff.css?v=20261220h"/>
+<link rel="stylesheet" href="staff.css?v=20261220q"/>
 </head>
 <body>
 <header class="st-topbar">
@@ -55,6 +55,7 @@
         <div class="st-kicker" id="stRoleBadge">STAFF</div>
         <h1 id="stWelcomeName">—</h1>
         <p id="stDivInfo" class="st-hero-sub"></p>
+        <div id="stHeroGpsPill" class="st-hero-gps-pill"></div>
       </div>
       <div class="st-avail-box">
         <span class="st-avail-label" id="stAvailHeading">Live availability (syncs to Admin Dispatch)</span>
@@ -74,6 +75,7 @@
   <nav class="st-tabs-bar">
     <div class="st-wrap st-tabs" id="stTabs">
       <button class="st-tab active" data-tab="jobs" type="button" id="tabJobs">My Schedule &amp; Jobs <span class="st-count" id="cntJobs">0</span></button>
+      <button class="st-tab" data-tab="gps" type="button" id="tabGps">Live GPS &amp; Route <span class="st-count" id="cntGps">OFF</span></button>
       <button class="st-tab hidden" data-tab="enquiries" type="button" id="tabEnquiries">Division Enquiries <span class="st-count" id="cntEnq">0</span></button>
       <button class="st-tab hidden" data-tab="evisa" type="button" id="tabEvisa">eVisa Desk <span class="st-count" id="cntEvisa">0</span></button>
       <button class="st-tab hidden" data-tab="equipment" type="button" id="tabEquipment">Equipment Stock <span class="st-count" id="cntEq">0</span></button>
@@ -89,6 +91,15 @@
         <p class="st-muted" id="stJobsSub">Status toggles, checklists, and field check-ins sync live with SABIL Administration and linked customer bookings.</p>
       </div>
       <div id="stJobsList" class="st-cards-grid"></div>
+    </section>
+
+    <!-- LIVE GPS & MISSION ROUTE -->
+    <section id="paneGps" class="st-pane hidden">
+      <div class="st-pane-head">
+        <h2 id="stGpsHeading">Live GPS &amp; Mission Destination</h2>
+        <p class="st-muted" id="stGpsSub">Share your live duty location with SABIL Operations and set where you are heading — works via browser or screen-locked background tracking (Traccar Client).</p>
+      </div>
+      <div id="stGpsMount" class="st-cards-grid"></div>
     </section>
 
     <!-- DIVISION ENQUIRIES -->
@@ -132,6 +143,7 @@
 </main>
 
 <div id="stToast" class="st-toast" role="status" aria-live="polite"></div>
-<script src="staff.js?v=20261220l"></script>
+<script src="../assets/libya-waypoints.js?v=20261220q"></script>
+<script src="staff.js?v=20261220q"></script>
 </body>
 </html>

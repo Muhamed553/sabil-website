@@ -1260,6 +1260,8 @@ async function loadTeamDesk() {
     populateDispatchSelects();
     renderStaffTable();
     renderAssignmentsTable();
+    await loadTeamLocations(true);
+    ensureGpsAutoTimer();
   } catch (err) {
     notify(err.message, true);
   }
@@ -1297,6 +1299,21 @@ function populateDispatchSelects() {
         )
         .join("");
     if (cur) bSel.value = cur;
+  }
+  if (typeof window.sabilWaypointOptionsHtml === "function") {
+    const pairs = [
+      ["#asgnOriginWp", "Optional — Select origin…"],
+      ["#asgnTargetWp", "Optional — Select target destination…"],
+      ["#admMissionOrigin", "Optional — Departure point"],
+      ["#admMissionTarget", "Select mission destination…"],
+    ];
+    pairs.forEach(([sel, blank]) => {
+      const el = $(sel);
+      if (!el) return;
+      const prev = el.value;
+      el.innerHTML = window.sabilWaypointOptionsHtml(false, blank);
+      if (prev) el.value = prev;
+    });
   }
 }
 
@@ -1490,6 +1507,8 @@ $("#newAsgnForm")?.addEventListener("submit", async (e) => {
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
+    const origWp = window.sabilWaypointById?.($("#asgnOriginWp")?.value || "");
+    const targWp = window.sabilWaypointById?.($("#asgnTargetWp")?.value || "");
     const out = await api("/admin-api/assignments", {
       method: "POST",
       body: JSON.stringify({
@@ -1502,6 +1521,12 @@ $("#newAsgnForm")?.addEventListener("submit", async (e) => {
         guest_count: parseInt($("#asgnGuestCount").value, 10) || 1,
         pickup_point: $("#asgnPickup").value.trim() || null,
         route_location: $("#asgnRoute").value.trim() || null,
+        origin_name: origWp ? origWp.en : null,
+        origin_lat: origWp ? origWp.lat : null,
+        origin_lng: origWp ? origWp.lng : null,
+        target_name: targWp ? targWp.en : null,
+        target_lat: targWp ? targWp.lat : null,
+        target_lng: targWp ? targWp.lng : null,
         start_date: $("#asgnStart").value || null,
         end_date: $("#asgnEnd").value || null,
         brief_notes: $("#asgnBrief").value.trim(),
@@ -1516,6 +1541,441 @@ $("#newAsgnForm")?.addEventListener("submit", async (e) => {
     notify(err.message, true);
   } finally {
     btn.disabled = false;
+  }
+});
+
+/* ===== LIVE TEAM GPS & MISSION TARGET RADAR MAP ===== */
+const gpsRadar = {
+  map: null,
+  markersLayer: null,
+  missionLayer: null,
+  trailLayer: null,
+  items: [],
+  traccarUrl: "https://sabil-api.muhamedabufaris.workers.dev/gps/traccar",
+  selectedStaffId: null,
+  trailStaffId: null,
+  timer: null,
+  fittedOnce: false,
+};
+
+function gpsSignalState(u) {
+  if (!u || u.last_lat == null || u.last_lng == null || !u.last_gps_at) {
+    return { cls: "none", label: "No GPS" };
+  }
+  const ageMin = (Date.now() - new Date(u.last_gps_at).getTime()) / 60000;
+  if (ageMin <= 5) return { cls: "live", label: "Live" };
+  if (ageMin <= 30) return { cls: "recent", label: "Recent" };
+  return { cls: "stale", label: "Stale" };
+}
+
+function fmtRelTime(iso) {
+  if (!iso) return "Never";
+  const sec = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.round(min / 60);
+  if (hr < 48) return `${hr}h ago`;
+  return iso.slice(0, 16).replace("T", " ");
+}
+
+function staffInitials(name) {
+  const parts = String(name || "S").trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] || "") + (parts[1]?.[0] || parts[0]?.[1] || "")).toUpperCase() || "S";
+}
+
+function initTeamGpsMap() {
+  const el = $("#teamGpsMap");
+  if (!el || typeof window.L === "undefined") return null;
+  if (!gpsRadar.map) {
+    gpsRadar.map = L.map(el, { zoomControl: true, scrollWheelZoom: true }).setView([32.75, 13.7], 8);
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+      attribution: "&copy; OpenStreetMap &copy; CARTO",
+      maxZoom: 19,
+    }).addTo(gpsRadar.map);
+    gpsRadar.trailLayer = L.layerGroup().addTo(gpsRadar.map);
+    gpsRadar.missionLayer = L.layerGroup().addTo(gpsRadar.map);
+    gpsRadar.markersLayer = L.layerGroup().addTo(gpsRadar.map);
+  }
+  setTimeout(() => gpsRadar.map?.invalidateSize(), 120);
+  return gpsRadar.map;
+}
+
+function ensureGpsAutoTimer() {
+  if (gpsRadar.timer) {
+    clearInterval(gpsRadar.timer);
+    gpsRadar.timer = null;
+  }
+  gpsRadar.timer = setInterval(() => {
+    const autoOn = $("#gpsAutoRefresh")?.checked;
+    if (state.view === "team" && autoOn && !document.hidden) {
+      loadTeamLocations(false);
+    }
+  }, 15000);
+}
+
+async function loadTeamLocations(allowAutoFit = false) {
+  if (!$("#teamRadarPanel")) return;
+  try {
+    const res = await api("/admin-api/team/locations");
+    gpsRadar.items = res.items || [];
+    if (res.traccar_url) gpsRadar.traccarUrl = res.traccar_url;
+    initTeamGpsMap();
+    renderGpsKpis();
+    renderGpsMapLayers(allowAutoFit && !gpsRadar.fittedOnce);
+    renderGpsRoster();
+    if (gpsRadar.trailStaffId) {
+      await loadStaffTrail(gpsRadar.trailStaffId, false);
+    }
+  } catch (err) {
+    const roster = $("#teamGpsRoster");
+    if (roster) roster.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  }
+}
+
+function renderGpsKpis() {
+  const strip = $("#gpsKpiStrip");
+  if (!strip) return;
+  const items = gpsRadar.items;
+  const liveCnt = items.filter((u) => gpsSignalState(u).cls === "live").length;
+  const withFix = items.filter((u) => u.last_lat != null && u.last_lng != null).length;
+  const onMission = items.filter((u) => u.mission_target_name && u.mission_target_lat != null).length;
+  const bgCount = items.filter((u) => u.last_gps_source === "traccar" || u.last_gps_source === "owntracks").length;
+  strip.innerHTML = `
+    <div class="gps-kpi"><i class="gps-dot live"></i><strong>${liveCnt}</strong> Live now</div>
+    <div class="gps-kpi"><strong>${withFix}/${items.length}</strong> With GPS fix</div>
+    <div class="gps-kpi"><i class="gps-dot target"></i><strong>${onMission}</strong> Active mission targets</div>
+    <div class="gps-kpi"><strong>${bgCount}</strong> Background app (Traccar)</div>
+  `;
+}
+
+function renderGpsMapLayers(fitBoundsNow = false) {
+  const map = gpsRadar.map;
+  if (!map || !gpsRadar.markersLayer || !gpsRadar.missionLayer) return;
+  gpsRadar.markersLayer.clearLayers();
+  gpsRadar.missionLayer.clearLayers();
+
+  const pts = [];
+  gpsRadar.items.forEach((u) => {
+    const sig = gpsSignalState(u);
+    const hasPos = u.last_lat != null && u.last_lng != null;
+    const hasTarget = u.mission_target_name && u.mission_target_lat != null && u.mission_target_lng != null;
+    const hasOrigin = u.mission_origin_name && u.mission_origin_lat != null && u.mission_origin_lng != null;
+
+    let etaSummary = "";
+    if (hasPos && hasTarget && typeof window.sabilHaversineKm === "function") {
+      const straight = window.sabilHaversineKm(u.last_lat, u.last_lng, u.mission_target_lat, u.mission_target_lng);
+      const est = window.sabilRoadEstimate(straight, u.last_speed_kmh);
+      if (est) {
+        const kmStr = est.roadKm < 1 ? `${Math.round(est.roadKm * 1000)} m` : `${Math.round(est.roadKm)} km`;
+        etaSummary = `~${kmStr} · ${window.sabilFmtEta(est.mins, false)}`;
+      }
+    }
+
+    if (hasPos) {
+      const pos = [Number(u.last_lat), Number(u.last_lng)];
+      pts.push(pos);
+      if (u.last_accuracy && Number(u.last_accuracy) <= 2000) {
+        L.circle(pos, {
+          radius: Number(u.last_accuracy),
+          color: sig.cls === "live" ? "#189b67" : "#b89b5f",
+          weight: 1,
+          fillOpacity: 0.08,
+        }).addTo(gpsRadar.markersLayer);
+      }
+      const icon = L.divIcon({
+        className: "",
+        iconSize: [32, 32],
+        iconAnchor: [16, 16],
+        html: `<div class="sabil-staff-pin ${sig.cls}" title="${esc(u.full_name)}">${esc(staffInitials(u.full_name))}</div>`,
+      });
+      const gmUrl = `https://www.google.com/maps?q=${pos[0]},${pos[1]}`;
+      const popupHtml = `
+        <div style="min-width:205px;font-family:Manrope,Arial,sans-serif">
+          <strong style="color:#142b35;font-size:13px">${esc(u.full_name)}</strong>
+          <div style="font-size:11px;color:#5b6d72;margin-bottom:6px">${esc(ROLE_LABELS[u.role] || u.role)} · ${esc(AVAIL_LABELS[u.availability] || u.availability)}</div>
+          <div style="font-size:11px;line-height:1.55">
+            <div><strong>Signal:</strong> ${esc(sig.label)} (${esc(fmtRelTime(u.last_gps_at))})</div>
+            <div><strong>Source:</strong> ${esc(u.last_gps_source || "gps")}${u.last_speed_kmh != null ? ` · ${Math.round(u.last_speed_kmh)} km/h` : ""}${u.last_battery != null ? ` · 🔋${Math.round(u.last_battery)}%` : ""}</div>
+            ${
+              hasTarget
+                ? `<div style="margin-top:5px;padding:5px 7px;background:#142b35;color:#f3e1b2;border-radius:4px"><strong>🎯 ${esc(
+                    u.mission_origin_name ? `${u.mission_origin_name} → ${u.mission_target_name}` : u.mission_target_name
+                  )}</strong>${etaSummary ? `<div>${esc(etaSummary)}</div>` : ""}</div>`
+                : ""
+            }
+          </div>
+          <div style="margin-top:7px"><a href="${gmUrl}" target="_blank" rel="noopener" style="font-size:11px;font-weight:700;color:#1e6b62">Open in Google Maps ↗</a></div>
+        </div>`;
+      L.marker(pos, { icon }).bindPopup(popupHtml).addTo(gpsRadar.markersLayer);
+    }
+
+    if (hasTarget) {
+      const tPos = [Number(u.mission_target_lat), Number(u.mission_target_lng)];
+      pts.push(tPos);
+      const tIcon = L.divIcon({
+        className: "",
+        iconAnchor: [10, 14],
+        html: `<div class="sabil-target-pin">🎯 ${esc(u.mission_target_name)}</div>`,
+      });
+      L.marker(tPos, { icon: tIcon })
+        .bindPopup(`<strong>Mission Target: ${esc(u.mission_target_name)}</strong><br>Assigned: ${esc(u.full_name)}${u.mission_title ? `<br>Job: ${esc(u.mission_title)}` : ""}`)
+        .addTo(gpsRadar.missionLayer);
+
+      const startPos = hasPos ? [Number(u.last_lat), Number(u.last_lng)] : hasOrigin ? [Number(u.mission_origin_lat), Number(u.mission_origin_lng)] : null;
+      if (startPos) {
+        L.polyline([startPos, tPos], {
+          color: "#b88a2d",
+          weight: 3,
+          dashArray: "8 7",
+          opacity: 0.9,
+        }).addTo(gpsRadar.missionLayer);
+
+        if (etaSummary) {
+          const mid = [(startPos[0] + tPos[0]) / 2, (startPos[1] + tPos[1]) / 2];
+          const midIcon = L.divIcon({
+            className: "",
+            iconAnchor: [48, 12],
+            html: `<div class="sabil-eta-tag">${esc(u.full_name.split(" ")[0])}: ${esc(etaSummary)}</div>`,
+          });
+          L.marker(mid, { icon: midIcon, interactive: false }).addTo(gpsRadar.missionLayer);
+        }
+      }
+    }
+  });
+
+  if (fitBoundsNow && pts.length) {
+    gpsRadar.fittedOnce = true;
+    map.fitBounds(L.latLngBounds(pts), { padding: [46, 46], maxZoom: 12 });
+  }
+}
+
+async function loadStaffTrail(staffId, fitToTrail = true) {
+  gpsRadar.trailStaffId = staffId;
+  const hrs = $("#gpsTrailHours")?.value || "24";
+  try {
+    const res = await api(`/admin-api/team/locations/${staffId}/trail?hours=${encodeURIComponent(hrs)}`);
+    const pts = (res.items || []).map((p) => [Number(p.lat), Number(p.lng)]);
+    if (gpsRadar.trailLayer) gpsRadar.trailLayer.clearLayers();
+    if (pts.length >= 2 && gpsRadar.map) {
+      L.polyline(pts, { color: "#1e6b62", weight: 4, opacity: 0.85 }).addTo(gpsRadar.trailLayer);
+      L.circleMarker(pts[0], { radius: 5, color: "#142b35", fillColor: "#fff", fillOpacity: 1, weight: 2 })
+        .bindTooltip("Trail start")
+        .addTo(gpsRadar.trailLayer);
+      if (fitToTrail) {
+        gpsRadar.map.fitBounds(L.latLngBounds(pts), { padding: [44, 44], maxZoom: 13 });
+      }
+    } else if (fitToTrail) {
+      notify(`No route trail points logged in the last ${hrs}h for this worker yet.`);
+    }
+  } catch (err) {
+    if (fitToTrail) notify(err.message, true);
+  }
+}
+
+function focusWorkerOnMap(staffId) {
+  gpsRadar.selectedStaffId = staffId;
+  renderGpsRoster();
+  const u = gpsRadar.items.find((x) => x.id === staffId);
+  if (!u || !gpsRadar.map) return;
+  const pts = [];
+  if (u.last_lat != null && u.last_lng != null) pts.push([Number(u.last_lat), Number(u.last_lng)]);
+  if (u.mission_target_lat != null && u.mission_target_lng != null) pts.push([Number(u.mission_target_lat), Number(u.mission_target_lng)]);
+  if (pts.length >= 2) {
+    gpsRadar.map.fitBounds(L.latLngBounds(pts), { padding: [60, 60], maxZoom: 12 });
+  } else if (pts.length === 1) {
+    gpsRadar.map.setView(pts[0], 13);
+  } else {
+    notify(`${u.full_name} has not sent a GPS ping yet. Click "Traccar Setup" to pair their phone.`);
+  }
+}
+
+function openAdminMissionDrawer(staffId) {
+  const u = gpsRadar.items.find((x) => x.id === staffId);
+  const drawer = $("#adminMissionDrawer");
+  if (!u || !drawer) return;
+  $("#adminTraccarDrawer")?.classList.add("hidden");
+  $("#admMissionStaffId").value = u.id;
+  $("#adminMissionTitle").textContent = `Mission Target · ${u.full_name}`;
+  const origMatch = window.sabilWaypointMatch?.(u.mission_origin_name, u.mission_origin_lat, u.mission_origin_lng);
+  const targMatch = window.sabilWaypointMatch?.(u.mission_target_name, u.mission_target_lat, u.mission_target_lng);
+  $("#admMissionOrigin").value = origMatch ? origMatch.id : "";
+  $("#admMissionTarget").value = targMatch ? targMatch.id : "";
+  drawer.classList.remove("hidden");
+  drawer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function openAdminTraccarDrawer(staffId) {
+  const u = gpsRadar.items.find((x) => x.id === staffId);
+  const drawer = $("#adminTraccarDrawer");
+  const body = $("#adminTraccarBody");
+  if (!u || !drawer || !body) return;
+  $("#adminMissionDrawer")?.classList.add("hidden");
+  $("#adminTraccarTitle").textContent = `Background GPS Setup (Traccar Client) · ${u.full_name}`;
+  const owntracksUrl = `https://sabil-api.muhamedabufaris.workers.dev/gps/owntracks?token=${encodeURIComponent(u.gps_token || "")}`;
+  body.innerHTML = `
+    <p class="muted" style="margin:0 0 10px">Install the free <strong>Traccar Client</strong> app (Android / iOS) on ${esc(u.full_name)}'s phone for continuous screen-locked background GPS &amp; offline Sahara buffering:</p>
+    <div style="font-size:11px;font-weight:700;color:var(--navy)">1. Server URL (Traccar Client → Server URL)</div>
+    <div class="gps-code-row">
+      <input type="text" readonly value="${esc(gpsRadar.traccarUrl)}">
+      <button type="button" class="btn sm secondary" data-copy-gps="${esc(gpsRadar.traccarUrl)}">Copy URL</button>
+    </div>
+    <div style="font-size:11px;font-weight:700;color:var(--navy)">2. Device Identifier (Traccar Client → Device identifier)</div>
+    <div class="gps-code-row">
+      <input type="text" readonly value="${esc(u.gps_token || "")}">
+      <button type="button" class="btn sm primary" data-copy-gps="${esc(u.gps_token || "")}">Copy ID</button>
+      <button type="button" class="btn sm secondary" id="rotateGpsTokBtn" data-staff-id="${esc(u.id)}">Rotate token</button>
+    </div>
+    <div style="font-size:11px;font-weight:700;color:var(--navy)">Alternative: OwnTracks HTTP Endpoint</div>
+    <div class="gps-code-row">
+      <input type="text" readonly value="${esc(owntracksUrl)}">
+      <button type="button" class="btn sm secondary" data-copy-gps="${esc(owntracksUrl)}">Copy</button>
+    </div>
+  `;
+  body.querySelectorAll("[data-copy-gps]").forEach((b) =>
+    b.addEventListener("click", () => {
+      navigator.clipboard?.writeText(b.dataset.copyGps);
+      notify("Copied to clipboard!");
+    })
+  );
+  $("#rotateGpsTokBtn", body)?.addEventListener("click", async (e) => {
+    if (!confirm(`Rotate background GPS token for ${u.full_name}? Their phone app will need the new Device ID.`)) return;
+    e.target.disabled = true;
+    try {
+      await api(`/admin-api/staff/${u.id}/gps-token`, { method: "POST", body: "{}" });
+      notify("GPS device token rotated!");
+      await loadTeamLocations(false);
+      openAdminTraccarDrawer(u.id);
+    } catch (err) {
+      notify(err.message, true);
+    } finally {
+      e.target.disabled = false;
+    }
+  });
+  drawer.classList.remove("hidden");
+  drawer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function renderGpsRoster() {
+  const wrap = $("#teamGpsRoster");
+  if (!wrap) return;
+  if (!gpsRadar.items.length) {
+    wrap.innerHTML = '<div class="empty">No active staff accounts yet. Create a worker above to start live GPS tracking.</div>';
+    return;
+  }
+  wrap.innerHTML = gpsRadar.items
+    .map((u) => {
+      const sig = gpsSignalState(u);
+      const hasPos = u.last_lat != null && u.last_lng != null;
+      const hasTarget = u.mission_target_name && u.mission_target_lat != null && u.mission_target_lng != null;
+      let etaLine = "";
+      if (hasPos && hasTarget && typeof window.sabilHaversineKm === "function") {
+        const straight = window.sabilHaversineKm(u.last_lat, u.last_lng, u.mission_target_lat, u.mission_target_lng);
+        const est = window.sabilRoadEstimate(straight, u.last_speed_kmh);
+        if (est) {
+          const kmStr = est.roadKm < 1 ? `${Math.round(est.roadKm * 1000)} m` : `${Math.round(est.roadKm)} km`;
+          etaLine = `~${kmStr} remaining · ETA ${window.sabilFmtEta(est.mins, false)}`;
+        }
+      }
+      const srcLabel = u.last_gps_source === "traccar" ? "Traccar BG" : u.last_gps_source === "owntracks" ? "OwnTracks BG" : u.last_gps_source === "web" ? "Web GPS" : u.last_gps_source || "";
+      const gmHref = hasPos ? `https://www.google.com/maps?q=${u.last_lat},${u.last_lng}` : "";
+      return `<div class="gps-card ${gpsRadar.selectedStaffId === u.id ? "is-selected" : ""}">
+        <div class="gps-card-top">
+          <div>
+            <div class="gps-card-name">${esc(u.full_name)}</div>
+            <div class="gps-card-role">${esc(ROLE_LABELS[u.role] || u.role)} · ${esc(AVAIL_LABELS[u.availability] || u.availability)}</div>
+          </div>
+          <span class="gps-sig ${sig.cls}">${esc(sig.label)}</span>
+        </div>
+        <div class="gps-meta-line">
+          <span>🕒 ${esc(fmtRelTime(u.last_gps_at))}</span>
+          ${srcLabel ? `<span>📡 ${esc(srcLabel)}</span>` : ""}
+          ${u.last_speed_kmh != null ? `<span>🚗 ${Math.round(u.last_speed_kmh)} km/h</span>` : ""}
+          ${u.last_battery != null ? `<span>🔋 ${Math.round(u.last_battery)}%</span>` : ""}
+        </div>
+        ${
+          hasTarget
+            ? `<div class="gps-mission-pill">
+                🎯 ${esc(u.mission_origin_name ? `${u.mission_origin_name} → ${u.mission_target_name}` : u.mission_target_name)}
+                ${etaLine ? `<small>${esc(etaLine)}</small>` : ""}
+              </div>`
+            : ""
+        }
+        <div class="gps-card-actions">
+          <button type="button" class="text-btn" data-gps-focus="${esc(u.id)}">Focus</button>
+          <button type="button" class="text-btn" data-gps-trail="${esc(u.id)}">Trail</button>
+          <button type="button" class="text-btn" data-gps-mission="${esc(u.id)}">${hasTarget ? "Edit target" : "+ Set target"}</button>
+          <button type="button" class="text-btn" data-gps-traccar="${esc(u.id)}">Traccar setup</button>
+          ${gmHref ? `<a class="text-btn" href="${gmHref}" target="_blank" rel="noopener">Maps ↗</a>` : ""}
+        </div>
+      </div>`;
+    })
+    .join("");
+
+  wrap.querySelectorAll("[data-gps-focus]").forEach((b) => b.addEventListener("click", () => focusWorkerOnMap(b.dataset.gpsFocus)));
+  wrap.querySelectorAll("[data-gps-trail]").forEach((b) => b.addEventListener("click", () => loadStaffTrail(b.dataset.gpsTrail, true)));
+  wrap.querySelectorAll("[data-gps-mission]").forEach((b) => b.addEventListener("click", () => openAdminMissionDrawer(b.dataset.gpsMission)));
+  wrap.querySelectorAll("[data-gps-traccar]").forEach((b) => b.addEventListener("click", () => openAdminTraccarDrawer(b.dataset.gpsTraccar)));
+}
+
+$("#gpsRefreshNowBtn")?.addEventListener("click", () => loadTeamLocations(false));
+$("#gpsFitAllBtn")?.addEventListener("click", () => {
+  gpsRadar.fittedOnce = false;
+  renderGpsMapLayers(true);
+});
+$("#gpsTrailHours")?.addEventListener("change", () => {
+  if (gpsRadar.trailStaffId) loadStaffTrail(gpsRadar.trailStaffId, true);
+});
+$("#closeAdminMission")?.addEventListener("click", () => $("#adminMissionDrawer")?.classList.add("hidden"));
+$("#closeAdminTraccar")?.addEventListener("click", () => $("#adminTraccarDrawer")?.classList.add("hidden"));
+
+$("#adminMissionForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const staffId = $("#admMissionStaffId").value;
+  const origWp = window.sabilWaypointById?.($("#admMissionOrigin").value);
+  const targWp = window.sabilWaypointById?.($("#admMissionTarget").value);
+  if (!staffId || !targWp) {
+    notify("Select a mission target destination.", true);
+    return;
+  }
+  const btn = $("#admMissionSave");
+  btn.disabled = true;
+  try {
+    await api(`/admin-api/staff/${staffId}/mission`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        origin_name: origWp ? origWp.en : null,
+        origin_lat: origWp ? origWp.lat : null,
+        origin_lng: origWp ? origWp.lng : null,
+        target_name: targWp.en,
+        target_lat: targWp.lat,
+        target_lng: targWp.lng,
+      }),
+    });
+    notify(`Mission target updated to ${targWp.en}!`);
+    $("#adminMissionDrawer").classList.add("hidden");
+    await loadTeamLocations(false);
+    focusWorkerOnMap(staffId);
+  } catch (err) {
+    notify(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("#admMissionClear")?.addEventListener("click", async () => {
+  const staffId = $("#admMissionStaffId").value;
+  if (!staffId) return;
+  try {
+    await api(`/admin-api/staff/${staffId}/mission`, {
+      method: "PATCH",
+      body: JSON.stringify({ clear: true }),
+    });
+    notify("Mission target cleared.");
+    $("#adminMissionDrawer").classList.add("hidden");
+    await loadTeamLocations(false);
+  } catch (err) {
+    notify(err.message, true);
   }
 });
 

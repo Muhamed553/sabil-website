@@ -6,7 +6,8 @@
 <meta name="theme-color" content="#142b35">
 <title>SABIL | Administration</title>
 <link rel="icon" href="../assets/sabil-icon.png">
-<link rel="stylesheet" href="admin.css?v=20261219d">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="stylesheet" href="admin.css?v=20261220q">
 </head>
 <body>
 <header class="topbar">
@@ -492,13 +493,81 @@
           <div class="field"><label>Guest phone / email</label><input id="asgnGuestContact" type="text" maxlength="160" placeholder="Contact details"></div>
           <div class="field"><label>Guests / pax</label><input id="asgnGuestCount" type="number" min="1" max="500" value="2"></div>
           <div class="field"><label>Pickup / meeting point</label><input id="asgnPickup" type="text" maxlength="180" placeholder="e.g. Mitiga Airport (MJI) / Corinthia Hotel"></div>
-          <div class="field"><label>Route / destination</label><input id="asgnRoute" type="text" maxlength="240" placeholder="e.g. Tripoli → Leptis Magna → Tripoli"></div>
+          <div class="field"><label>Route summary (text)</label><input id="asgnRoute" type="text" maxlength="240" placeholder="e.g. Tripoli → Leptis Magna → Tripoli"></div>
+          <div class="field"><label>Mission departure (Origin on Map)</label><select id="asgnOriginWp"><option value="">Optional — Select origin…</option></select></div>
+          <div class="field"><label>Mission target (Destination Pin on Map)</label><select id="asgnTargetWp"><option value="">Optional — Select target destination…</option></select></div>
           <div class="field"><label>Start date</label><input id="asgnStart" type="date"></div>
           <div class="field"><label>End date</label><input id="asgnEnd" type="date"></div>
           <div class="field wide"><label>Operational brief &amp; instructions</label><textarea id="asgnBrief" rows="2" placeholder="Permits, vehicle requirements, special guest notes…"></textarea></div>
           <div class="field wide"><label>Custom pre-trip checklist (optional — one item per line; leave blank for smart default)</label><textarea id="asgnChecklist" rows="2" placeholder="Permits verified&#10;4x4 inspected&#10;Hotel confirmed"></textarea></div>
           <div class="field wide"><button id="submitNewAsgn" class="btn primary" type="submit">Dispatch to worker</button></div>
         </form>
+      </article>
+
+      <!-- LIVE TEAM GPS & MISSION RADAR -->
+      <article id="teamRadarPanel" class="panel">
+        <div class="panel-head" style="flex-wrap:wrap;gap:12px">
+          <div>
+            <p class="eyebrow">LIVE FIELD TELEMETRY · WEB GPS &amp; BACKGROUND TRACCAR</p>
+            <h2>Live Team Map &amp; Mission Targets</h2>
+            <p class="muted">Track where each on-duty worker is right now, see their target destination &amp; ETA (e.g. Tripoli → Leptis Magna), and inspect daily route trails.</p>
+          </div>
+          <div class="gps-toolbar">
+            <select id="gpsTrailHours" class="inline-select" title="Route trail window">
+              <option value="6">Trail: 6h</option>
+              <option value="24" selected>Trail: 24h</option>
+              <option value="72">Trail: 72h</option>
+            </select>
+            <label class="gps-auto-lbl"><input id="gpsAutoRefresh" type="checkbox" checked><span>Auto 15s</span></label>
+            <button id="gpsFitAllBtn" class="btn sm secondary" type="button">Fit all</button>
+            <button id="gpsRefreshNowBtn" class="btn sm primary" type="button">Refresh GPS</button>
+          </div>
+        </div>
+
+        <div id="gpsKpiStrip" class="gps-kpi-strip"></div>
+
+        <div class="gps-radar-layout">
+          <div class="gps-map-wrap">
+            <div id="teamGpsMap" class="gps-map-canvas"></div>
+            <div id="gpsMapLegend" class="gps-map-legend">
+              <span><i class="gps-dot live"></i> Live (&lt;5m)</span>
+              <span><i class="gps-dot recent"></i> Recent (&lt;30m)</span>
+              <span><i class="gps-dot stale"></i> Stale</span>
+              <span><i class="gps-dot target"></i> Mission Target</span>
+              <span><i class="gps-line-dash"></i> Heading to Target</span>
+              <span><i class="gps-line-solid"></i> Driven Trail</span>
+            </div>
+          </div>
+          <div id="teamGpsRoster" class="gps-roster">
+            <div class="loading">Loading live team locations…</div>
+          </div>
+        </div>
+
+        <!-- INLINE SET/EDIT MISSION TARGET DRAWER -->
+        <div id="adminMissionDrawer" class="gps-drawer hidden">
+          <div class="gps-drawer-head">
+            <strong id="adminMissionTitle">Set Mission Target</strong>
+            <button id="closeAdminMission" class="text-btn" type="button">Close ✕</button>
+          </div>
+          <form id="adminMissionForm" class="ops-form-grid">
+            <input type="hidden" id="admMissionStaffId">
+            <div class="field"><label>Departing from (Origin)</label><select id="admMissionOrigin"></select></div>
+            <div class="field"><label>Heading to (Mission Target) *</label><select id="admMissionTarget" required></select></div>
+            <div class="field wide" style="display:flex;gap:10px;flex-wrap:wrap">
+              <button type="submit" class="btn primary sm" id="admMissionSave">Save mission target</button>
+              <button type="button" class="btn secondary sm" id="admMissionClear">Clear target</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- INLINE TRACCAR BACKGROUND CONFIG DRAWER -->
+        <div id="adminTraccarDrawer" class="gps-drawer hidden">
+          <div class="gps-drawer-head">
+            <strong id="adminTraccarTitle">Background GPS Setup (Traccar Client)</strong>
+            <button id="closeAdminTraccar" class="text-btn" type="button">Close ✕</button>
+          </div>
+          <div id="adminTraccarBody"></div>
+        </div>
       </article>
 
       <article class="panel">
@@ -686,6 +755,8 @@
   </main>
 </div>
 
-<script src="admin.js?v=20261220l"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="../assets/libya-waypoints.js?v=20261220q"></script>
+<script src="admin.js?v=20261220q"></script>
 </body>
 </html>

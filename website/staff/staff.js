@@ -19,6 +19,12 @@
     eqFilter: "all",
     fleet: [],
     fleetFilter: "all",
+    gpsWatchId: null,
+    gpsWakeLock: null,
+    gpsKeepAwake: true,
+    gpsLastSentMs: 0,
+    gpsLastPos: null,
+    gpsErr: "",
   };
 
   const VEH_CATS = [
@@ -116,6 +122,22 @@
     return data;
   }
 
+  function gpsIsFresh(u) {
+    if (!u || !u.last_gps_at) return false;
+    return Date.now() - new Date(u.last_gps_at).getTime() < 5 * 60 * 1000;
+  }
+
+  function fmtAgo(iso) {
+    if (!iso) return tr("Never", "لم يُرسل بعد");
+    const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+    if (s < 60) return isAr() ? `منذ ${s} ث` : `${s}s ago`;
+    const m = Math.round(s / 60);
+    if (m < 60) return isAr() ? `منذ ${m} د` : `${m}m ago`;
+    const h = Math.round(m / 60);
+    if (h < 48) return isAr() ? `منذ ${h} س` : `${h}h ago`;
+    return iso.slice(0, 16).replace("T", " ");
+  }
+
   function applyStaticLang() {
     document.documentElement.lang = lang;
     document.body.dir = isAr() ? "rtl" : "ltr";
@@ -148,6 +170,11 @@
       "Status toggles, checklists, and field check-ins sync live with SABIL Administration and linked customer bookings.",
       "تتزامن تحديثات الحالة وقوائم الجاهزية والملاحظات الميدانية فوراً مع لوحة الإدارة وحجوزات العملاء."
     );
+    $("#stGpsHeading").textContent = tr("Live GPS & Mission Destination", "التتبع المباشر والوجهة الحالية");
+    $("#stGpsSub").textContent = tr(
+      "Share your live duty location with SABIL Operations and set where you are heading — works via browser or screen-locked background tracking (Traccar Client).",
+      "شارك موقعك المباشر أثناء الخدمة مع غرفة عمليات سبيل وحدد وجهتك الحالية — يعمل عبر المتصفح أو التتبع في الخلفية والشاشة مغلقة عبر تطبيق Traccar Client."
+    );
     $("#stEnqHeading").textContent = tr("Division Enquiries Queue", "استفسارات القطاع");
     $("#stEnqSub").textContent = tr(
       "Updates saved here sync immediately to Admin Desk and customer My SABIL accounts.",
@@ -176,6 +203,7 @@
     state.tab = tab;
     $$(".st-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     $("#paneJobs").classList.toggle("hidden", tab !== "jobs");
+    $("#paneGps").classList.toggle("hidden", tab !== "gps");
     $("#paneEnquiries").classList.toggle("hidden", tab !== "enquiries");
     $("#paneEvisa").classList.toggle("hidden", tab !== "evisa");
     $("#paneEquipment").classList.toggle("hidden", tab !== "equipment");
@@ -192,6 +220,24 @@
       `Divisions: ${u.divisions} · ${u.email}`,
       `القطاعات: ${u.divisions} · ${u.email}`
     );
+
+    const liveNow = state.gpsWatchId !== null || gpsIsFresh(u);
+    const pillWrap = $("#stHeroGpsPill");
+    if (pillWrap) {
+      const gpsLabel = state.gpsWatchId !== null
+        ? tr("Web GPS Live", "التتبع المباشر فعّال")
+        : gpsIsFresh(u)
+        ? tr(`Live via ${u.last_gps_source || "GPS"}`, `متصل عبر ${u.last_gps_source || "GPS"}`)
+        : tr("GPS Standby — Tap to enable", "التتبع متوقف — اضغط للتفعيل");
+      const missionChip = u.mission_target_name
+        ? `<button type="button" class="st-gps-chip is-live" data-jump-gps="1">🎯 ${esc(
+            u.mission_origin_name ? `${u.mission_origin_name} → ${u.mission_target_name}` : u.mission_target_name
+          )}</button>`
+        : "";
+      pillWrap.innerHTML = `<button type="button" class="st-gps-chip ${liveNow ? "is-live" : ""}" data-jump-gps="1"><span class="st-gps-dot"></span>${esc(gpsLabel)}</button>${missionChip}`;
+      pillWrap.querySelectorAll("[data-jump-gps]").forEach((b) => b.addEventListener("click", () => showTab("gps")));
+    }
+
     $$("#stAvailPills .st-avail-btn").forEach((b) => b.classList.toggle("active", b.dataset.avail === u.availability));
     if (document.activeElement !== $("#stAvailNote")) {
       $("#stAvailNote").value = u.availability_note || "";
@@ -201,6 +247,7 @@
     $("#tabEquipment").classList.toggle("hidden", !u.canManageEquipment);
     $("#tabFleet").classList.toggle("hidden", !u.canManageFleet);
     $("#tabJobs").innerHTML = `${tr("My Schedule & Jobs", "جدولي ومهامي")} <span class="st-count" id="cntJobs">${state.jobs.length}</span>`;
+    $("#tabGps").innerHTML = `${tr("Live GPS & Route", "التتبع والمسار")} <span class="st-count" id="cntGps">${liveNow ? tr("LIVE", "مباشر") : tr("OFF", "متوقف")}</span>`;
     $("#tabEnquiries").innerHTML = `${tr("Division Enquiries", "استفسارات القطاع")} <span class="st-count" id="cntEnq">${state.enquiries.length}</span>`;
     $("#tabEvisa").innerHTML = `${tr("eVisa Desk", "مكتب التأشيرة")} <span class="st-count" id="cntEvisa">${state.evisa.length}</span>`;
     $("#tabEquipment").innerHTML = `${tr("Equipment Stock", "مخزون المعدات")} <span class="st-count" id="cntEq">${state.equipment.length}</span>`;
@@ -233,6 +280,7 @@
                 ${a.guest_contact ? `<span class="st-chip" dir="ltr">📞 ${esc(a.guest_contact)}</span>` : ""}
                 ${a.pickup_point ? `<span class="st-chip">📍 ${esc(a.pickup_point)}</span>` : ""}
                 ${a.route_location ? `<span class="st-chip">🗺️ ${esc(a.route_location)}</span>` : ""}
+                ${a.target_name ? `<span class="st-chip st-chip-link">🎯 ${esc(a.origin_name ? `${a.origin_name} → ${a.target_name}` : a.target_name)}</span>` : ""}
                 ${a.booking_number ? `<span class="st-chip st-chip-link">🔗 ${esc(a.booking_number)} (${esc(a.booking_status || "")})</span>` : ""}
               </div>
             </div>
@@ -343,9 +391,15 @@
         if (!message) return;
         btn.disabled = true;
         try {
+          const payload = { message, checkin_type: "field_update" };
+          if (state.gpsLastPos) {
+            payload.lat = state.gpsLastPos.lat;
+            payload.lng = state.gpsLastPos.lng;
+            payload.accuracy = state.gpsLastPos.accuracy;
+          }
           await api(`/staff-api/assignments/${id}/checkin`, {
             method: "POST",
-            body: JSON.stringify({ message, checkin_type: "field_update" }),
+            body: JSON.stringify(payload),
           });
           inp.value = "";
           notify(tr("Field check-in logged!", "تم تسجيل التحديث الميداني!"));
@@ -721,9 +775,412 @@
     );
   }
 
+  async function readBatteryPct() {
+    try {
+      if (navigator.getBattery) {
+        const b = await navigator.getBattery();
+        if (b && typeof b.level === "number") return Math.round(b.level * 100);
+      }
+    } catch {}
+    return null;
+  }
+
+  async function pushGpsPosition(pos, force = false) {
+    if (!state.staff || !pos?.coords) return;
+    const { latitude: lat, longitude: lng, accuracy, speed, heading } = pos.coords;
+    const prev = state.gpsLastPos;
+    const now = Date.now();
+    const movedDeg = prev ? Math.abs(lat - prev.lat) + Math.abs(lng - prev.lng) : 999;
+    state.gpsLastPos = {
+      lat,
+      lng,
+      accuracy: accuracy != null ? Math.round(accuracy) : null,
+      speed_kmh: speed != null && speed >= 0 ? Math.round(speed * 3.6 * 10) / 10 : null,
+      heading: heading != null && Number.isFinite(heading) ? Math.round(heading) : null,
+    };
+    if (!force && now - state.gpsLastSentMs < 20000 && movedDeg < 0.00035) return;
+    state.gpsLastSentMs = now;
+    try {
+      const batt = await readBatteryPct();
+      const out = await api("/staff-api/gps/ping", {
+        method: "POST",
+        body: JSON.stringify({
+          lat,
+          lng,
+          accuracy: state.gpsLastPos.accuracy,
+          speed_kmh: state.gpsLastPos.speed_kmh,
+          heading: state.gpsLastPos.heading,
+          battery: batt,
+        }),
+      });
+      if (out.ping && state.staff) {
+        Object.assign(state.staff, {
+          gps_sharing: 1,
+          last_lat: out.ping.lat,
+          last_lng: out.ping.lng,
+          last_accuracy: out.ping.accuracy,
+          last_speed_kmh: out.ping.speed_kmh,
+          last_heading: out.ping.heading,
+          last_battery: out.ping.battery,
+          last_gps_source: "web",
+          last_gps_at: out.ping.recorded_at,
+        });
+        state.gpsErr = "";
+        renderProfileHeader();
+        if (state.tab === "gps") renderGpsPanel();
+      }
+    } catch (err) {
+      state.gpsErr = err.message;
+      if (state.tab === "gps") renderGpsPanel();
+    }
+  }
+
+  async function requestWakeLock() {
+    if (!state.gpsKeepAwake || !("wakeLock" in navigator)) return;
+    try {
+      state.gpsWakeLock = await navigator.wakeLock.request("screen");
+    } catch {}
+  }
+
+  async function releaseWakeLock() {
+    try {
+      if (state.gpsWakeLock) {
+        await state.gpsWakeLock.release();
+        state.gpsWakeLock = null;
+      }
+    } catch {}
+  }
+
+  async function startWebGps() {
+    if (!("geolocation" in navigator)) {
+      state.gpsErr = tr("Geolocation is not supported by this browser.", "هذا المتصفح لا يدعم تحديد الموقع الجغرافي.");
+      renderGpsPanel();
+      return;
+    }
+    if (state.gpsWatchId !== null) return;
+    state.gpsErr = "";
+    state.gpsLastSentMs = 0;
+    await requestWakeLock();
+    state.gpsWatchId = navigator.geolocation.watchPosition(
+      (pos) => pushGpsPosition(pos, false),
+      (err) => {
+        state.gpsErr =
+          err.code === 1
+            ? tr("Location permission denied. Please allow GPS access in browser settings.", "تم رفض إذن الموقع. يرجى السماح بالوصول للموقع من إعدادات المتصفح.")
+            : tr("Waiting for GPS fix… move outdoors for clear sky view.", "جارٍ التقاط إشارة GPS… يُفضّل التواجد في مكان مفتوح.");
+        renderGpsPanel();
+      },
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
+    );
+    notify(tr("Live Web GPS started!", "تم تفعيل التتبع المباشر عبر المتصفح!"));
+    renderProfileHeader();
+    renderGpsPanel();
+  }
+
+  async function stopWebGps(notifyServer = true) {
+    if (state.gpsWatchId !== null) {
+      navigator.geolocation.clearWatch(state.gpsWatchId);
+      state.gpsWatchId = null;
+    }
+    await releaseWakeLock();
+    if (notifyServer && state.staff) {
+      try {
+        await api("/staff-api/gps/stop", { method: "POST", body: "{}" });
+        state.staff.gps_sharing = 0;
+      } catch {}
+    }
+    renderProfileHeader();
+    if (state.tab === "gps") renderGpsPanel();
+  }
+
+  function sendOneTapPing() {
+    if (!("geolocation" in navigator)) {
+      notify(tr("GPS not supported in this browser.", "المتصفح لا يدعم GPS."));
+      return;
+    }
+    notify(tr("Capturing GPS position…", "جارٍ التقاط موقعك الحالي…"));
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        await pushGpsPosition(pos, true);
+        notify(tr("Live position synced to SABIL Operations!", "تم إرسال موقعك الحالي لغرفة عمليات سبيل!"));
+      },
+      () => notify(tr("Could not read GPS — check location permission.", "تعذر قراءة GPS — تأكد من تفعيل إذن الموقع.")),
+      { enableHighAccuracy: true, timeout: 15000 }
+    );
+  }
+
+  function copyText(val, okMsg) {
+    if (!val) return;
+    navigator.clipboard?.writeText(val).then(
+      () => notify(okMsg),
+      () => notify(tr("Copy manually from the box.", "انسخ النص يدوياً من الحقل."))
+    );
+  }
+
+  function renderGpsPanel() {
+    const mount = $("#stGpsMount");
+    const u = state.staff;
+    if (!mount || !u) return;
+    const ar = isAr();
+    const isWebActive = state.gpsWatchId !== null;
+    const isFresh = gpsIsFresh(u);
+    const hasFix = u.last_lat != null && u.last_lng != null;
+    const hasMission = !!(u.mission_target_name && u.mission_target_lat != null && u.mission_target_lng != null);
+
+    let remText = "";
+    if (hasFix && hasMission && typeof window.sabilHaversineKm === "function") {
+      const straight = window.sabilHaversineKm(u.last_lat, u.last_lng, u.mission_target_lat, u.mission_target_lng);
+      const est = window.sabilRoadEstimate(straight, u.last_speed_kmh);
+      if (est) {
+        const kmStr = est.roadKm < 1 ? `${Math.round(est.roadKm * 1000)} m` : `${Math.round(est.roadKm)} km`;
+        remText = ar
+          ? `المتبقي نحو ${kmStr} · الوصول المتوقع ${window.sabilFmtEta(est.mins, true)}`
+          : `~${kmStr} remaining · ETA ${window.sabilFmtEta(est.mins, false)}`;
+      }
+    }
+
+    const originMatch = typeof window.sabilWaypointMatch === "function" ? window.sabilWaypointMatch(u.mission_origin_name, u.mission_origin_lat, u.mission_origin_lng) : null;
+    const targetMatch = typeof window.sabilWaypointMatch === "function" ? window.sabilWaypointMatch(u.mission_target_name, u.mission_target_lat, u.mission_target_lng) : null;
+    const wpOptsOrigin = typeof window.sabilWaypointOptionsHtml === "function" ? window.sabilWaypointOptionsHtml(ar, tr("Optional — Departure point", "اختياري — نقطة الانطلاق")) : "";
+    const wpOptsTarget = typeof window.sabilWaypointOptionsHtml === "function" ? window.sabilWaypointOptionsHtml(ar, tr("Select destination in Libya…", "اختر الوجهة في ليبيا…")) : "";
+
+    const traccarUrl = u.traccar_url || `${API}/gps/traccar`;
+    const owntracksUrl = u.owntracks_url || `${API}/gps/owntracks?token=${encodeURIComponent(u.gps_token || "")}`;
+
+    mount.innerHTML = `
+      <article class="st-card">
+        <div class="st-card-head">
+          <div>
+            <div class="st-kicker">${tr("MISSION ROUTE & TARGET", "مسار المهمة والوجهة الحالية")}</div>
+            <h3>${tr("Where are you heading?", "إلى أين تتجه الآن؟")}</h3>
+            <p class="st-muted">${tr(
+              "Set your departure and target destination (e.g. Tripoli → Leptis Magna) so SABIL Admin sees both your live GPS location and where you are headed.",
+              "حدد نقطة الانطلاق والوجهة (مثلاً: طرابلس ← لبدة الكبرى) لتظهر للإدارة نقطة موقعك الحالية والوجهة المتجه إليها والمسافة المتبقية."
+            )}</p>
+          </div>
+          ${hasMission ? `<span class="st-badge st-badge-in_progress">${tr("MISSION ACTIVE", "وجهة نشطة")}</span>` : `<span class="st-badge st-badge-assigned">${tr("NO TARGET SET", "بدون وجهة")}</span>`}
+        </div>
+
+        ${
+          hasMission
+            ? `<div class="st-mission-banner">
+                <div>
+                  <strong>🎯 ${esc(u.mission_origin_name ? `${u.mission_origin_name} → ${u.mission_target_name}` : u.mission_target_name)}</strong>
+                  <small>${esc(remText || tr("Destination pinned on Admin Live Map", "الوجهة مثبتة على خريطة المتابعة المباشرة بالإدارة"))}</small>
+                </div>
+                <button type="button" class="st-btn st-btn-sm st-btn-gold" id="stClearMissionBtn">${tr("Arrived / Clear target", "وصلت / إنهاء الوجهة")}</button>
+              </div>`
+            : ""
+        }
+
+        <form id="stMissionForm" class="st-inline-form">
+          <label class="st-field">
+            <span>${tr("Departing from (Origin)", "نقطة الانطلاق (من)")}</span>
+            <select id="stMissionOrigin">${wpOptsOrigin}</select>
+          </label>
+          <label class="st-field">
+            <span>${tr("Heading to (Mission Target) *", "الوجهة المستهدفة (إلى) *")}</span>
+            <select id="stMissionTarget" required>${wpOptsTarget}</select>
+          </label>
+          <div class="st-wide" style="display:flex;gap:10px;flex-wrap:wrap">
+            <button type="submit" class="st-btn st-btn-primary" id="stSaveMissionBtn">${tr("Update live mission target", "حفظ الوجهة على الخريطة")}</button>
+          </div>
+        </form>
+      </article>
+
+      <article class="st-card">
+        <div class="st-card-head">
+          <div>
+            <div class="st-kicker">${tr("LIVE DUTY GPS TELEMETRY", "البث المباشر للموقع أثناء الخدمة")}</div>
+            <h3>${tr("Browser Live GPS Sharing", "تتبع GPS المباشر من المتصفح")}</h3>
+            <p class="st-muted">${tr(
+              "Streams your position while this page is open. Keep screen awake on dashboard mounts, or set up Traccar Client below for screen-locked background tracking.",
+              "يرسل موقعك تلقائياً ما دامت هذه الصفحة مفتوحة. فعّل «إبقاء الشاشة مضاءة» على حامل السيارة، أو اضبط تطبيق Traccar Client أدناه للتتبع في الخلفية والشاشة مغلقة."
+            )}</p>
+          </div>
+          <span class="st-badge ${isWebActive || isFresh ? "st-badge-completed" : "st-badge-assigned"}">${
+            isWebActive
+              ? tr("WEB GPS LIVE", "بث مباشر فعّال")
+              : isFresh
+              ? tr(`LIVE (${(u.last_gps_source || "GPS").toUpperCase()})`, `متصل (${u.last_gps_source || "GPS"})`)
+              : tr("STANDBY", "في وضع الاستعداد")
+          }</span>
+        </div>
+
+        <div class="st-gps-grid">
+          <div class="st-gps-stat">
+            <small>${tr("Coordinates", "الإحداثيات")}</small>
+            <strong dir="ltr">${hasFix ? `${Number(u.last_lat).toFixed(4)}, ${Number(u.last_lng).toFixed(4)}` : "—"}</strong>
+          </div>
+          <div class="st-gps-stat">
+            <small>${tr("Speed", "السرعة")}</small>
+            <strong dir="ltr">${u.last_speed_kmh != null ? `${Math.round(u.last_speed_kmh)} km/h` : "—"}</strong>
+          </div>
+          <div class="st-gps-stat">
+            <small>${tr("Accuracy / Source", "الدقة / المصدر")}</small>
+            <strong>${u.last_accuracy != null ? `±${Math.round(u.last_accuracy)}m` : "—"}${u.last_gps_source ? ` · ${esc(u.last_gps_source)}` : ""}</strong>
+          </div>
+          <div class="st-gps-stat">
+            <small>${tr("Last synced", "آخر تحديث")}</small>
+            <strong>${esc(fmtAgo(u.last_gps_at))}</strong>
+          </div>
+        </div>
+
+        ${state.gpsErr ? `<p class="st-err">${esc(state.gpsErr)}</p>` : ""}
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          ${
+            isWebActive
+              ? `<button type="button" class="st-btn st-btn-danger" id="stStopGpsBtn">${tr("Stop Web GPS Sharing", "إيقاف التتبع من المتصفح")}</button>`
+              : `<button type="button" class="st-btn st-btn-live" id="stStartGpsBtn">${tr("Start Live Web GPS", "بدء التتبع المباشر الآن")}</button>`
+          }
+          <button type="button" class="st-btn st-btn-outline" id="stOnePingBtn">${tr("Send 1-Tap Location Ping", "إرسال موقعي الآن (نقرة واحدة)")}</button>
+          <label class="st-checkbox-line">
+            <input type="checkbox" id="stKeepAwake" ${state.gpsKeepAwake ? "checked" : ""}/>
+            <span>${tr("Keep phone screen awake while driving", "إبقاء شاشة الهاتف مضاءة أثناء القيادة")}</span>
+          </label>
+        </div>
+      </article>
+
+      <article class="st-card">
+        <div class="st-card-head">
+          <div>
+            <div class="st-kicker">${tr("SCREEN-LOCKED & OFFLINE BACKGROUND TRACKING", "التتبع في الخلفية والشاشة مغلقة")}</div>
+            <h3>${tr("Background GPS Setup (Traccar Client — Android & iOS)", "إعداد التتبع المستمر في الخلفية (Traccar Client)")}</h3>
+            <p class="st-muted">${tr(
+              "Install the free Traccar Client app on your phone so SABIL Operations receives your position even when your phone is locked or switches apps—and buffers points offline in remote desert zones until signal returns.",
+              "ثبّت تطبيق Traccar Client المجاني (أندرويد / آيفون) لاستمرار إرسال موقعك حتى مع قفل الشاشة أو استخدام تطبيقات أخرى، مع حفظ المسار تلقائياً في المناطق الصحراوية ضعيفة التغطية وإرساله فور عودة الإشارة."
+            )}</p>
+          </div>
+          <span class="st-badge st-badge-accepted">${tr("BACKGROUND READY", "جاهز للخلفية")}</span>
+        </div>
+
+        <div class="st-section-box">
+          <div class="st-section-title">${tr("Your Personal Background GPS Credentials", "بيانات الربط الخاصة بحسابك")}</div>
+          <label class="st-field">
+            <span>${tr("1. Server URL (paste into Traccar Client → Server URL)", "1. رابط الخادم (الصقه في خانة Server URL بتطبيق Traccar Client)")}</span>
+            <div class="st-copy-row">
+              <input type="text" readonly dir="ltr" value="${esc(traccarUrl)}"/>
+              <button type="button" class="st-btn st-btn-sm st-btn-primary" data-copy-val="${esc(traccarUrl)}">${tr("Copy URL", "نسخ الرابط")}</button>
+            </div>
+          </label>
+          <label class="st-field">
+            <span>${tr("2. Device Identifier (paste into Traccar Client → Device identifier)", "2. معرّف الجهاز (الصقه في خانة Device identifier)")}</span>
+            <div class="st-copy-row">
+              <input type="text" readonly dir="ltr" value="${esc(u.gps_token || "")}"/>
+              <button type="button" class="st-btn st-btn-sm st-btn-gold" data-copy-val="${esc(u.gps_token || "")}">${tr("Copy Device ID", "نسخ المعرّف")}</button>
+            </div>
+          </label>
+          <details style="margin-top:4px">
+            <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--navy)">${tr("Alternative: OwnTracks HTTP Endpoint", "بديل: رابط تطبيق OwnTracks")}</summary>
+            <div class="st-copy-row" style="margin-top:8px">
+              <input type="text" readonly dir="ltr" value="${esc(owntracksUrl)}"/>
+              <button type="button" class="st-btn st-btn-sm st-btn-outline" data-copy-val="${esc(owntracksUrl)}">${tr("Copy", "نسخ")}</button>
+            </div>
+          </details>
+        </div>
+
+        <ol class="st-steps-ol">
+          <li>${tr("Download <strong>Traccar Client</strong> (free on Google Play or Apple App Store).", "حمّل تطبيق <strong>Traccar Client</strong> المجاني من متجر Google Play أو App Store.")}</li>
+          <li>${tr("Paste the <strong>Server URL</strong> and your personal <strong>Device Identifier</strong> above. Set Frequency to <code>30</code> seconds and Location Accuracy to <strong>High</strong>.", "الصق <strong>رابط الخادم</strong> و<strong>معرّف الجهاز</strong> أعلاه، واضبط التردد على <code>30</code> ثانية والدقة على <strong>High</strong>.")}</li>
+          <li>${tr("Allow Location Permission <strong>Always</strong> (for background tracking) and toggle <strong>Service Status → ON</strong> when starting your shift. Turn it <strong>OFF</strong> when Off Duty.", "اسمح بإذن الموقع <strong>دائماً (Always)</strong> للتتبع في الخلفية، ثم شغّل <strong>Service Status</strong> عند بدء المناوبة وأوقفه عند انتهاء الخدمة.")}</li>
+        </ol>
+      </article>
+    `;
+
+    const origSel = $("#stMissionOrigin", mount);
+    const targSel = $("#stMissionTarget", mount);
+    if (origSel && originMatch) origSel.value = originMatch.id;
+    if (targSel && targetMatch) targSel.value = targetMatch.id;
+
+    $("#stStartGpsBtn", mount)?.addEventListener("click", startWebGps);
+    $("#stStopGpsBtn", mount)?.addEventListener("click", () => {
+      stopWebGps(true);
+      notify(tr("Live Web GPS stopped.", "تم إيقاف البث المباشر."));
+    });
+    $("#stOnePingBtn", mount)?.addEventListener("click", sendOneTapPing);
+    $("#stKeepAwake", mount)?.addEventListener("change", (e) => {
+      state.gpsKeepAwake = e.target.checked;
+      if (state.gpsWatchId !== null) {
+        if (state.gpsKeepAwake) requestWakeLock();
+        else releaseWakeLock();
+      }
+    });
+
+    mount.querySelectorAll("[data-copy-val]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        copyText(btn.dataset.copyVal, tr("Copied to clipboard!", "تم النسخ إلى الحافظة!"))
+      )
+    );
+
+    $("#stClearMissionBtn", mount)?.addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try {
+        await api("/staff-api/mission", { method: "POST", body: JSON.stringify({ clear: true }) });
+        Object.assign(state.staff, {
+          mission_origin_name: null,
+          mission_origin_lat: null,
+          mission_origin_lng: null,
+          mission_target_name: null,
+          mission_target_lat: null,
+          mission_target_lng: null,
+          mission_assignment_id: null,
+        });
+        notify(tr("Mission target cleared!", "تم إنهاء الوجهة الحالية!"));
+        renderProfileHeader();
+        renderGpsPanel();
+      } catch (err) {
+        notify(err.message);
+      } finally {
+        e.target.disabled = false;
+      }
+    });
+
+    $("#stMissionForm", mount)?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const origWp = window.sabilWaypointById?.($("#stMissionOrigin", mount).value);
+      const targWp = window.sabilWaypointById?.($("#stMissionTarget", mount).value);
+      if (!targWp) {
+        notify(tr("Select your destination first.", "اختر الوجهة المستهدفة أولاً."));
+        return;
+      }
+      const btn = $("#stSaveMissionBtn", mount);
+      btn.disabled = true;
+      try {
+        await api("/staff-api/mission", {
+          method: "POST",
+          body: JSON.stringify({
+            origin_name: origWp ? origWp.en : null,
+            origin_lat: origWp ? origWp.lat : null,
+            origin_lng: origWp ? origWp.lng : null,
+            target_name: targWp.en,
+            target_lat: targWp.lat,
+            target_lng: targWp.lng,
+          }),
+        });
+        Object.assign(state.staff, {
+          mission_origin_name: origWp ? origWp.en : null,
+          mission_origin_lat: origWp ? origWp.lat : null,
+          mission_origin_lng: origWp ? origWp.lng : null,
+          mission_target_name: targWp.en,
+          mission_target_lat: targWp.lat,
+          mission_target_lng: targWp.lng,
+        });
+        notify(tr("Mission destination synced to Admin Map!", "تم تحديث وجهتك على خريطة الإدارة!"));
+        renderProfileHeader();
+        renderGpsPanel();
+      } catch (err) {
+        notify(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
   function renderWorkspace() {
     renderProfileHeader();
     renderJobs();
+    renderGpsPanel();
     if (state.staff?.canManageEnquiries) renderEnquiries();
     if (state.staff?.canManageEvisa) renderEvisa();
     if (state.staff?.canManageEquipment) renderEquipment();
@@ -781,6 +1238,7 @@
   });
 
   $("#stLogoutBtn").addEventListener("click", async () => {
+    await stopWebGps(true);
     try {
       await api("/staff-api/logout", { method: "POST", body: "{}" });
     } catch {}
@@ -826,8 +1284,17 @@
         });
         state.staff.availability = res.availability;
         state.staff.availability_note = res.availability_note;
+        if (res.availability === "off_duty") {
+          await stopWebGps(false);
+          state.staff.gps_sharing = 0;
+        }
         renderProfileHeader();
-        notify(tr("Availability updated live!", "تم تحديث حالة التوفر فوراً!"));
+        if (state.tab === "gps") renderGpsPanel();
+        notify(
+          res.availability === "off_duty"
+            ? tr("Marked Off Duty & paused Web GPS.", "تم التبديل إلى «خارج الخدمة» وإيقاف التتبع.")
+            : tr("Availability updated live!", "تم تحديث حالة التوفر فوراً!")
+        );
       } catch (err) {
         notify(err.message);
       }
