@@ -185,6 +185,7 @@
     state.activePreset = null;
     persistShortlist();
     renderSummary();
+    syncRouteMap();
   }
 
   function renderPresets() {
@@ -494,12 +495,31 @@
       );
   }
 
+  let routeMap = null;
+  function syncRouteMap() {
+    if (!routeMap) return;
+    routeMap.update({
+      routeIds: state.stops.map((st) => st.id),
+      savedIds: state.stops.map((st) => st.id),
+      visibleIds: SITES.map((s) => s.id),
+    });
+  }
+
+  if (window.SabilLibyaMap && byId("tbRouteMap")) {
+    routeMap = window.SabilLibyaMap.create({
+      container: "tbRouteMap",
+      mode: "route",
+      onToggleSite: (id) => toggleSite(id),
+    });
+  }
+
   function renderAll() {
     renderPresets();
     renderRegionTabs();
     renderPicker();
     renderSummary();
     renderPlaceholders();
+    syncRouteMap();
   }
 
   byId("tbClearAll")?.addEventListener("click", () => {

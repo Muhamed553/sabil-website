@@ -47,6 +47,7 @@
     saveShortlist();
     renderShortlistTray();
     renderGrid();
+    syncMap();
     if (state.openSiteId === id) renderModal(id);
   }
 
@@ -145,7 +146,7 @@
       return `<div class="site-media">
         <img alt="${esc(tr(site.name_en, site.name_ar))}" loading="lazy" src="${esc(site.image)}"/>
         <div class="site-badges">${regBadge}${unescoBadge}</div>
-        <span class="site-coords">${esc(site.coords)}</span>
+        <span class="site-coords" dir="ltr">${esc(site.coords)}</span>
       </div>`;
     }
     return `<div class="site-media site-media-plate theme-${esc(site.theme || "coast")}">
@@ -154,7 +155,7 @@
         <span class="site-plate-mark">SABIL · LIBYA</span>
         <strong>${esc(tr(site.name_en, site.name_ar))}</strong>
       </div>
-      <span class="site-coords">${esc(site.coords)}</span>
+      <span class="site-coords" dir="ltr">${esc(site.coords)}</span>
     </div>`;
   }
 
@@ -365,6 +366,16 @@
     }
   }
 
+  let atlasMap = null;
+  function syncMap() {
+    if (!atlasMap) return;
+    atlasMap.update({
+      visibleIds: filteredSites().map((s) => s.id),
+      savedIds: state.shortlist,
+      region: state.region,
+    });
+  }
+
   function renderAll() {
     renderRegionCards();
     renderTabs();
@@ -372,18 +383,30 @@
     renderSearchPlaceholder();
     renderGrid();
     renderShortlistTray();
+    syncMap();
     if (state.openSiteId) renderModal(state.openSiteId);
+  }
+
+  if (window.SabilLibyaMap && byId("destLibyaMap")) {
+    atlasMap = window.SabilLibyaMap.create({
+      container: "destLibyaMap",
+      mode: "atlas",
+      onOpenSite: (id) => openModal(id),
+      onToggleSite: (id) => toggleShortlist(id),
+    });
   }
 
   byId("destSearch")?.addEventListener("input", (e) => {
     state.query = e.target.value || "";
     renderGrid();
+    syncMap();
   });
   byId("shortlistClear")?.addEventListener("click", () => {
     state.shortlist = [];
     saveShortlist();
     renderShortlistTray();
     renderGrid();
+    syncMap();
   });
   byId("siteModalClose")?.addEventListener("click", closeModal);
   byId("siteModalOverlay")?.addEventListener("click", (e) => {
