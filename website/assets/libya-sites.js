@@ -468,6 +468,43 @@ window.SABIL_LIBYA_SITES = [
     ]
   },
   {
+    id: "valley-of-the-planets",
+    region: "fezzan",
+    unesco: false,
+    name_en: "Valley of the Planets (Wan Tikofi)",
+    name_ar: "وادي الكواكب (وان تكوفي)",
+    subtitle_en: "Otherworldly Giant Spherical Rock Formations",
+    subtitle_ar: "تشكيلات صخرية كروية عملاقة في قلب الصحراء",
+    coords: "25.646° N, 10.522° E",
+    recommended_days: 1,
+    best_season_en: "Oct–Apr",
+    best_season_ar: "أكتوبر–أبريل",
+    gateway_en: "Southwest Fezzan — near Al Awaynat & Ghat (4x4)",
+    gateway_ar: "جنوب غرب فزان — قرب العوينات وغات (دفع رباعي)",
+    access_en: "Fezzan Sahara expedition · Seamless stop between Ubari & Ghat/Acacus",
+    access_ar: "رحلة فزان الصحراوية · محطة مذهلة بين أوباري وغات وأكاكوس",
+    tags: ["sahara", "mountain"],
+    theme: "desert",
+    image: "",
+    gallery: [],
+    summary_en: "Known in Tuareg as Wan Tikofi, this surreal 30 km desert corridor near Al Awaynat and Ghat is scattered with giant smooth spherical and disc-like sandstone concretions resembling planets resting on the Sahara floor.",
+    summary_ar: "يُعرف بلغة الطوارق باسم «وان تكوفي»، وهو وادٍ صحراوي مذهل يمتد نحو 30 كم قرب العوينات وغات، تتناثر على أرضه الصخرية تشكيلات حجرية كروية وقرصية عملاقة تحاكي الكواكب في مشهد يشبه الفضاء.",
+    highlights_en: [
+      "Hundreds of massive spherical and disc-shaped geological concretions across 30 km",
+      "Surreal cosmic desert landscape prized by geologists and photographers",
+      "Natural 4x4 overland highlight connecting Ubari Lakes with Ghat and Acacus Mountains"
+    ],
+    highlights_ar: [
+      "مئات الصخور الكروية والقرصية العملاقة الممتدة على مسافة 30 كيلومتراً",
+      "مشهد جيولوجي فريد يستهوي المستكشفين والمصورين حول العالم",
+      "محطة برية مثالية بالدفع الرباعي تربط بحيرات أوباري بغات وجبال أكاكوس"
+    ],
+    activities: [
+      { id: "planets-explore", duration: "Half to full day", title_en: "4x4 Exploration & Photography Walk in Wan Tikofi", title_ar: "جولة دفع رباعي وتصوير في وادي الكواكب (وان تكوفي)" },
+      { id: "planets-camp", duration: "Overnight", title_en: "Sunset & Stargazing Desert Camp at Valley of the Planets", title_ar: "غروب الشمس وتخييم تحت النجوم في وادي الكواكب" }
+    ]
+  },
+  {
     id: "waw-an-namus",
     region: "fezzan",
     unesco: false,
