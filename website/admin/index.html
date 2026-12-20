@@ -45,6 +45,7 @@
     <button class="nav" data-view="customers" type="button">Customers</button>
     <button class="nav" data-view="team" type="button">Team &amp; Dispatch <span id="teamActiveCount" class="count">—</span></button>
     <button class="nav" data-view="equipment" type="button">Equipment <span id="equipmentCount" class="count">—</span></button>
+    <button class="nav" data-view="fleet" type="button">Fleet <span id="fleetCount" class="count">—</span></button>
     <div class="side-label side-label-sub">PORTALS</div>
     <a class="nav nav-link" href="/staff/" target="_blank" rel="noopener">Staff Portal (Unlisted) ↗</a>
     <a class="nav nav-link" href="https://sabil-website.pages.dev/evisa.html" target="_blank" rel="noopener">Public eVisa Portal ↗</a>
@@ -602,11 +603,89 @@
       <article class="panel"><div id="equipmentTable" class="table-wrap"><div class="loading">Loading equipment inventory…</div></div></article>
     </section>
 
+    <!-- MOBILITY VEHICLE FLEET -->
+    <section id="fleetView" class="view hidden">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">MOBILITY &amp; TRANSPORT</p>
+          <h1>Vehicle Fleet</h1>
+          <p class="muted">Manage sedans, SUVs, expedition 4×4s, vans &amp; support trucks. Availability, stock, rates &amp; self-drive rules sync live to <a href="/mobility.html" target="_blank" rel="noopener">/mobility</a> and <a href="/staff/" target="_blank" rel="noopener">/staff/</a>.</p>
+        </div>
+        <div class="heading-actions">
+          <button id="toggleNewVehBtn" class="btn gold" type="button">+ Add vehicle</button>
+          <button id="refreshFleet" class="btn secondary" type="button">Refresh</button>
+        </div>
+      </div>
+
+      <article id="newVehPanel" class="panel hidden">
+        <div class="panel-head">
+          <div><p class="eyebrow">NEW FLEET VEHICLE</p><h2>Add vehicle to live catalog</h2></div>
+          <button id="closeNewVeh" class="text-btn" type="button">Close ✕</button>
+        </div>
+        <form id="newVehForm" class="ops-form-grid">
+          <div class="field"><label>Name (English) *</label><input id="vehNameEn" type="text" required maxlength="160" placeholder="e.g. Toyota Land Cruiser Prado"></div>
+          <div class="field"><label>Name (Arabic)</label><input id="vehNameAr" type="text" maxlength="160" dir="rtl" placeholder="مثال: تويوتا لاندكروزر برادو"></div>
+          <div class="field"><label>SKU / Fleet Code</label><input id="vehSku" type="text" maxlength="40" placeholder="e.g. VEH-PRADO (auto if blank)"></div>
+          <div class="field">
+            <label>Category *</label>
+            <select id="vehCategory" required>
+              <option value="sedan">Executive Sedans</option>
+              <option value="suv">City &amp; Highway SUVs</option>
+              <option value="expedition_4x4">Expedition 4×4</option>
+              <option value="van_minibus">Vans &amp; Minibuses</option>
+              <option value="utility_support">Utility &amp; Support</option>
+            </select>
+          </div>
+          <div class="field"><label>Brand</label><input id="vehBrand" type="text" maxlength="80" placeholder="e.g. Toyota, Mercedes-Benz, Nissan"></div>
+          <div class="field"><label>Seats</label><input id="vehSeats" type="number" min="1" max="60" value="5"></div>
+          <div class="field">
+            <label>Transmission</label>
+            <select id="vehTrans"><option value="automatic">Automatic</option><option value="manual">Manual</option></select>
+          </div>
+          <div class="field"><label>Drivetrain</label><input id="vehDrive" type="text" maxlength="20" value="4x4" placeholder="4x4 / AWD / FWD / RWD"></div>
+          <div class="field">
+            <label>Availability status</label>
+            <select id="vehStatus">
+              <option value="available">Available</option>
+              <option value="limited">Limited</option>
+              <option value="on_trip">On trip</option>
+              <option value="maintenance">Maintenance</option>
+            </select>
+          </div>
+          <div class="field"><label>Total units</label><input id="vehQtyTotal" type="number" min="1" max="99" value="1"></div>
+          <div class="field"><label>Available units</label><input id="vehQtyAvail" type="number" min="0" max="99" value="1"></div>
+          <div class="field"><label>Daily rate (optional, e.g. 450.00)</label><input id="vehRate" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field">
+            <label>Currency</label>
+            <select id="vehCurrency"><option value="LYD">LYD</option><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option></select>
+          </div>
+          <div class="field wide"><label>Specs (English)</label><input id="vehSpecsEn" type="text" maxlength="400" placeholder="Key specs, cabin features, route suitability…"></div>
+          <div class="field wide"><label>Specs (Arabic)</label><input id="vehSpecsAr" type="text" maxlength="400" dir="rtl" placeholder="المواصفات الأساسية وملاءمة المسار…"></div>
+          <label class="check-inline"><input id="vehShowPrice" type="checkbox"><span>Show daily rate publicly on website</span></label>
+          <label class="check-inline"><input id="vehSelfDrive" type="checkbox" checked><span>Allow self-drive (Tripoli, Leptis Magna &amp; Sabratha licensing)</span></label>
+          <div class="field wide"><button id="submitNewVeh" class="btn primary" type="submit">Add vehicle</button></div>
+        </form>
+      </article>
+
+      <div class="toolbar">
+        <input id="searchFleet" type="search" placeholder="Search SKU, vehicle name, brand or drivetrain">
+        <select id="fleetCategoryFilter">
+          <option value="">All categories</option>
+          <option value="sedan">Executive Sedans</option>
+          <option value="suv">City &amp; Highway SUVs</option>
+          <option value="expedition_4x4">Expedition 4×4</option>
+          <option value="van_minibus">Vans &amp; Minibuses</option>
+          <option value="utility_support">Utility &amp; Support</option>
+        </select>
+      </div>
+      <article class="panel"><div id="fleetTable" class="table-wrap"><div class="loading">Loading vehicle fleet…</div></div></article>
+    </section>
+
     <div id="notice" class="notice hidden" role="status"></div>
     <footer>© <span id="year"></span> SABIL · Unified Administration Workspace</footer>
   </main>
 </div>
 
-<script src="admin.js?v=20261220i"></script>
+<script src="admin.js?v=20261220l"></script>
 </body>
 </html>

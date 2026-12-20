@@ -14,6 +14,7 @@ const state = {
   bookings: [],
   payments: [],
   equipment: [],
+  fleet: [],
   gmail: { connected: false, senderEmail: null, connectedAt: null },
 };
 
@@ -122,7 +123,7 @@ function updateGmailUI(g) {
 }
 
 function showView(name, updateHash = true) {
-  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "payments", "customers", "team", "equipment"];
+  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "payments", "customers", "team", "equipment", "fleet"];
   const target = validViews.includes(name) ? name : "overview";
   state.view = target;
   $$(".view").forEach((v) => v.classList.add("hidden"));
@@ -139,6 +140,7 @@ function showView(name, updateHash = true) {
   if (target === "customers") loadCustomers();
   if (target === "team") loadTeamDesk();
   if (target === "equipment") loadEquipmentDesk();
+  if (target === "fleet") loadFleetDesk();
 }
 
 $$(".nav[data-view]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
@@ -1688,6 +1690,191 @@ $("#newEqForm")?.addEventListener("submit", async (e) => {
     $("#newEqForm").reset();
     $("#newEqPanel").classList.add("hidden");
     await loadEquipmentDesk();
+  } catch (err) {
+    notify(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ================= MOBILITY VEHICLE FLEET ================= */
+const VEH_CAT_LABELS = {
+  sedan: "Executive Sedans",
+  suv: "City & Highway SUVs",
+  expedition_4x4: "Expedition 4×4",
+  van_minibus: "Vans & Minibuses",
+  utility_support: "Utility & Support",
+};
+const VEH_STATUS_LIST = [
+  ["available", "Available"],
+  ["limited", "Limited"],
+  ["on_trip", "On trip"],
+  ["maintenance", "Maintenance"],
+];
+
+async function loadFleetDesk() {
+  try {
+    const res = await api("/admin-api/vehicles");
+    state.fleet = res.items || [];
+    const cnt = $("#fleetCount");
+    if (cnt) cnt.textContent = String(state.fleet.length);
+    renderFleetTable();
+  } catch (err) {
+    notify(err.message, true);
+  }
+}
+
+function renderFleetTable() {
+  const wrap = $("#fleetTable");
+  if (!wrap) return;
+  const q = ($("#searchFleet")?.value || "").trim().toLowerCase();
+  const cat = $("#fleetCategoryFilter")?.value || "";
+  const rows = (state.fleet || []).filter((it) => {
+    if (cat && it.category !== cat) return false;
+    if (q) {
+      const hay = `${it.sku} ${it.name_en} ${it.name_ar} ${it.brand} ${it.drivetrain} ${it.specs_en} ${it.category}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!rows.length) {
+    wrap.innerHTML = '<div class="empty">No vehicles match the current filter.</div>';
+    return;
+  }
+
+  wrap.innerHTML = `<table><thead><tr><th>SKU &amp; Vehicle</th><th>Category</th><th>Stock</th><th>Live Status</th><th>Self-Drive</th><th>Daily Rate</th><th>Visible</th><th>Actions</th></tr></thead><tbody>${rows
+    .map((it) => {
+      const rateVal = (Number(it.daily_rate_minor || 0) / 100).toFixed(2);
+      return `<tr>
+        <td>
+          <strong>${esc(it.sku)}</strong> · <span class="customer">${esc(it.name_en)}</span>
+          <span class="subline">${esc(it.brand || "")} · ${it.seats} seats · ${esc(it.transmission)} · ${esc(it.drivetrain)}</span>
+        </td>
+        <td>${esc(VEH_CAT_LABELS[it.category] || it.category)}</td>
+        <td>
+          <div style="display:flex;align-items:center;gap:4px">
+            <input type="number" min="0" max="99" value="${it.quantity_available}" data-veh-avail="${esc(it.id)}" style="width:54px;padding:4px 6px;border:1px solid #cbd5d0"/>
+            <span class="subline" style="display:inline">/ ${it.quantity_total}</span>
+          </div>
+        </td>
+        <td>
+          <select class="inline-select" data-veh-status="${esc(it.id)}">
+            ${VEH_STATUS_LIST.map(([v, lbl]) => `<option value="${v}" ${it.availability_status === v ? "selected" : ""}>${lbl}</option>`).join("")}
+          </select>
+        </td>
+        <td>
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;cursor:pointer">
+            <input type="checkbox" data-veh-sd="${esc(it.id)}" ${it.self_drive_allowed ? "checked" : ""}/> ${it.self_drive_allowed ? "Allowed" : "Driver only"}
+          </label>
+        </td>
+        <td>
+          <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+            <input type="number" step="0.01" min="0" value="${rateVal}" data-veh-rate="${esc(it.id)}" style="width:78px;padding:4px 6px;border:1px solid #cbd5d0"/>
+            <span class="subline" style="display:inline">${esc(it.currency || "LYD")}</span>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer">
+              <input type="checkbox" data-veh-showprice="${esc(it.id)}" ${it.show_price ? "checked" : ""}/> Show
+            </label>
+          </div>
+        </td>
+        <td>
+          <button class="text-btn" data-veh-pub="${esc(it.id)}" data-veh-pubval="${it.is_published ? "1" : "0"}" type="button">
+            <span class="badge ${it.is_published ? "accepted" : "closed"}">${it.is_published ? "Published" : "Hidden"}</span>
+          </button>
+        </td>
+        <td>
+          <button class="text-btn" style="color:#a13524" data-veh-del="${esc(it.id)}" data-veh-name="${esc(it.name_en)}" type="button">Delete</button>
+        </td>
+      </tr>`;
+    })
+    .join("")}</tbody></table>`;
+
+  const patchVeh = async (id, payload, msg) => {
+    try {
+      await api(`/admin-api/vehicles/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+      notify(msg || "Vehicle updated & synced live.");
+      await loadFleetDesk();
+    } catch (err) {
+      notify(err.message, true);
+    }
+  };
+
+  wrap.querySelectorAll("[data-veh-status]").forEach((sel) =>
+    sel.addEventListener("change", () => patchVeh(sel.dataset.vehStatus, { availability_status: sel.value }, "Vehicle availability synced to /mobility!"))
+  );
+  wrap.querySelectorAll("[data-veh-avail]").forEach((inp) =>
+    inp.addEventListener("change", () => patchVeh(inp.dataset.vehAvail, { quantity_available: parseInt(inp.value, 10) || 0 }, "Available units updated!"))
+  );
+  wrap.querySelectorAll("[data-veh-sd]").forEach((cb) =>
+    cb.addEventListener("change", () => patchVeh(cb.dataset.vehSd, { self_drive_allowed: cb.checked }, cb.checked ? "Self-drive enabled for coastal zones." : "Set to SABIL Driver required."))
+  );
+  wrap.querySelectorAll("[data-veh-rate]").forEach((inp) =>
+    inp.addEventListener("change", () => {
+      const minor = Math.round((parseFloat(inp.value) || 0) * 100);
+      patchVeh(inp.dataset.vehRate, { daily_rate_minor: minor }, "Daily rate saved!");
+    })
+  );
+  wrap.querySelectorAll("[data-veh-showprice]").forEach((cb) =>
+    cb.addEventListener("change", () => patchVeh(cb.dataset.vehShowprice, { show_price: cb.checked }, cb.checked ? "Daily rate visible publicly." : "Switched to Quote on request."))
+  );
+  wrap.querySelectorAll("[data-veh-pub]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.vehPubval !== "1";
+      patchVeh(btn.dataset.vehPub, { is_published: next }, next ? "Published on /mobility." : "Hidden from public fleet.");
+    })
+  );
+  wrap.querySelectorAll("[data-veh-del]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      if (!confirm(`Delete "${btn.dataset.vehName}" permanently from fleet?`)) return;
+      try {
+        await api(`/admin-api/vehicles/${btn.dataset.vehDel}`, { method: "DELETE" });
+        notify("Vehicle deleted.");
+        await loadFleetDesk();
+      } catch (err) {
+        notify(err.message, true);
+      }
+    })
+  );
+}
+
+$("#toggleNewVehBtn")?.addEventListener("click", () => $("#newVehPanel")?.classList.toggle("hidden"));
+$("#closeNewVeh")?.addEventListener("click", () => $("#newVehPanel")?.classList.add("hidden"));
+$("#refreshFleet")?.addEventListener("click", loadFleetDesk);
+$("#searchFleet")?.addEventListener("input", renderFleetTable);
+$("#fleetCategoryFilter")?.addEventListener("change", renderFleetTable);
+
+$("#newVehForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#submitNewVeh");
+  btn.disabled = true;
+  try {
+    const rateMinor = Math.round((parseFloat($("#vehRate").value) || 0) * 100);
+    const out = await api("/admin-api/vehicles", {
+      method: "POST",
+      body: JSON.stringify({
+        name_en: $("#vehNameEn").value.trim(),
+        name_ar: $("#vehNameAr").value.trim(),
+        sku: $("#vehSku").value.trim(),
+        category: $("#vehCategory").value,
+        brand: $("#vehBrand").value.trim(),
+        seats: parseInt($("#vehSeats").value, 10) || 5,
+        transmission: $("#vehTrans").value,
+        drivetrain: $("#vehDrive").value.trim() || "4x4",
+        availability_status: $("#vehStatus").value,
+        quantity_total: parseInt($("#vehQtyTotal").value, 10) || 1,
+        quantity_available: parseInt($("#vehQtyAvail").value, 10) || 0,
+        daily_rate_minor: rateMinor,
+        currency: $("#vehCurrency").value,
+        specs_en: $("#vehSpecsEn").value.trim(),
+        specs_ar: $("#vehSpecsAr").value.trim(),
+        show_price: $("#vehShowPrice").checked,
+        self_drive_allowed: $("#vehSelfDrive").checked,
+      }),
+    });
+    notify(`Added ${out.sku} to live Mobility fleet!`);
+    $("#newVehForm").reset();
+    $("#newVehPanel").classList.add("hidden");
+    await loadFleetDesk();
   } catch (err) {
     notify(err.message, true);
   } finally {

@@ -17,6 +17,23 @@
     evisa: [],
     equipment: [],
     eqFilter: "all",
+    fleet: [],
+    fleetFilter: "all",
+  };
+
+  const VEH_CATS = [
+    ["all", "All Vehicles", "جميع المركبات"],
+    ["sedan", "Sedans", "سيدان"],
+    ["suv", "SUVs", "سيارات SUV"],
+    ["expedition_4x4", "Expedition 4×4", "دفع رباعي صحراوي"],
+    ["van_minibus", "Vans & Minibuses", "فان وحافلات"],
+    ["utility_support", "Utility", "دعم ومعدات"],
+  ];
+  const VEH_STATUS_MAP = {
+    available: ["Available", "متوفرة"],
+    limited: ["Limited", "محدودة"],
+    on_trip: ["On Trip", "في رحلة"],
+    maintenance: ["Maintenance", "قيد الصيانة"],
   };
 
   const EQ_CATS = [
@@ -146,6 +163,11 @@
       "Toggle availability or unit counts here — changes sync immediately to the public /media-equipment catalog and Admin Desk.",
       "عدّل حالة التوفر أو عدد الوحدات هنا لتنعكس فوراً في صفحة الإعلام والمعدات ولوحة الإدارة."
     );
+    $("#stFleetHeading").textContent = tr("Mobility Vehicle Fleet Inventory", "أسطول مركبات سبيل للتنقل");
+    $("#stFleetSub").textContent = tr(
+      "Toggle vehicle availability or unit counts here — changes sync immediately to the public /mobility fleet and Admin Desk.",
+      "عدّل حالة المركبات أو عدد الوحدات المتاحة هنا لتنعكس فوراً في صفحة التنقل ولوحة الإدارة."
+    );
 
     if (state.staff) renderWorkspace();
   }
@@ -157,6 +179,7 @@
     $("#paneEnquiries").classList.toggle("hidden", tab !== "enquiries");
     $("#paneEvisa").classList.toggle("hidden", tab !== "evisa");
     $("#paneEquipment").classList.toggle("hidden", tab !== "equipment");
+    $("#paneFleet").classList.toggle("hidden", tab !== "fleet");
   }
 
   function renderProfileHeader() {
@@ -176,10 +199,12 @@
     $("#tabEnquiries").classList.toggle("hidden", !u.canManageEnquiries);
     $("#tabEvisa").classList.toggle("hidden", !u.canManageEvisa);
     $("#tabEquipment").classList.toggle("hidden", !u.canManageEquipment);
+    $("#tabFleet").classList.toggle("hidden", !u.canManageFleet);
     $("#tabJobs").innerHTML = `${tr("My Schedule & Jobs", "جدولي ومهامي")} <span class="st-count" id="cntJobs">${state.jobs.length}</span>`;
     $("#tabEnquiries").innerHTML = `${tr("Division Enquiries", "استفسارات القطاع")} <span class="st-count" id="cntEnq">${state.enquiries.length}</span>`;
     $("#tabEvisa").innerHTML = `${tr("eVisa Desk", "مكتب التأشيرة")} <span class="st-count" id="cntEvisa">${state.evisa.length}</span>`;
     $("#tabEquipment").innerHTML = `${tr("Equipment Stock", "مخزون المعدات")} <span class="st-count" id="cntEq">${state.equipment.length}</span>`;
+    $("#tabFleet").innerHTML = `${tr("Fleet Stock", "أسطول المركبات")} <span class="st-count" id="cntFleet">${state.fleet.length}</span>`;
   }
 
   function renderJobs() {
@@ -585,12 +610,124 @@
     );
   }
 
+  function renderFleet() {
+    const fWrap = $("#stFleetFilters");
+    const wrap = $("#stFleetList");
+    if (!wrap) return;
+
+    const cats = VEH_CATS.filter(([id]) => id === "all" || state.fleet.some((x) => x.category === id));
+    if (fWrap) {
+      fWrap.innerHTML = cats
+        .map(([id, en, ar]) => {
+          const cnt = id === "all" ? state.fleet.length : state.fleet.filter((x) => x.category === id).length;
+          return `<button type="button" class="st-step-btn ${state.fleetFilter === id ? "active" : ""}" data-fl-cat="${id}">${esc(tr(en, ar))} (${cnt})</button>`;
+        })
+        .join("");
+      fWrap.querySelectorAll("[data-fl-cat]").forEach((b) =>
+        b.addEventListener("click", () => {
+          state.fleetFilter = b.dataset.flCat;
+          renderFleet();
+        })
+      );
+    }
+
+    const items = state.fleet.filter((x) => state.fleetFilter === "all" || x.category === state.fleetFilter);
+    if (!items.length) {
+      wrap.innerHTML = `<div class="st-empty">${tr("No vehicles in this category.", "لا توجد مركبات في هذه الفئة.")}</div>`;
+      return;
+    }
+
+    wrap.innerHTML = items
+      .map((it) => {
+        const stPair = VEH_STATUS_MAP[it.availability_status] || [it.availability_status, it.availability_status];
+        return `<article class="st-card">
+          <div class="st-card-head">
+            <div>
+              <div class="st-kicker" dir="ltr">${esc(it.sku)} · ${it.seats} seats · ${esc(it.drivetrain)}</div>
+              <h3>${esc(tr(it.name_en, it.name_ar || it.name_en))}</h3>
+              <p class="st-muted" style="margin:4px 0 0">${esc(tr(it.specs_en, it.specs_ar || it.specs_en))}</p>
+            </div>
+            <span class="st-badge st-badge-${it.availability_status === "available" ? "completed" : it.availability_status === "limited" ? "in_progress" : "cancelled"}">${esc(tr(stPair[0], stPair[1]))}</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px">
+            <div class="st-status-steps">
+              ${Object.entries(VEH_STATUS_MAP)
+                .map(
+                  ([key, [en, ar]]) =>
+                    `<button type="button" class="st-step-btn ${it.availability_status === key ? "active" : ""}" data-st-veh-status="${esc(it.id)}" data-next="${key}">${esc(tr(en, ar))}</button>`
+                )
+                .join("")}
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <span class="st-muted" style="font-size:12px">${tr("Available", "المتاح")}:</span>
+              <button type="button" class="st-step-btn" data-st-veh-qty="${esc(it.id)}" data-delta="-1" style="padding:4px 10px">−</button>
+              <strong style="min-width:34px;text-align:center">${it.quantity_available}/${it.quantity_total}</strong>
+              <button type="button" class="st-step-btn" data-st-veh-qty="${esc(it.id)}" data-delta="1" style="padding:4px 10px">+</button>
+            </div>
+          </div>
+        </article>`;
+      })
+      .join("");
+
+    wrap.querySelectorAll("[data-st-veh-status]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.stVehStatus;
+        const nextStatus = btn.dataset.next;
+        const item = state.fleet.find((x) => x.id === id);
+        if (!item) return;
+        const nextQty = nextStatus === "on_trip" || nextStatus === "maintenance" ? 0 : Math.max(1, item.quantity_available || item.quantity_total || 1);
+        btn.disabled = true;
+        try {
+          const out = await api(`/staff-api/vehicles/${id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ availability_status: nextStatus, quantity_available: nextQty }),
+          });
+          item.availability_status = out.availability_status;
+          item.quantity_available = out.quantity_available;
+          notify(tr("Vehicle status synced live to /mobility!", "تمت مزامنة حالة المركبة مع الموقع فوراً!"));
+          renderFleet();
+        } catch (err) {
+          notify(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      })
+    );
+
+    wrap.querySelectorAll("[data-st-veh-qty]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.stVehQty;
+        const delta = Number(btn.dataset.delta);
+        const item = state.fleet.find((x) => x.id === id);
+        if (!item) return;
+        const nextQty = Math.max(0, Math.min(Number(item.quantity_total) || 99, Number(item.quantity_available) + delta));
+        const nextStatus = nextQty === 0 ? "on_trip" : item.availability_status === "on_trip" || item.availability_status === "maintenance" ? "available" : item.availability_status;
+        btn.disabled = true;
+        try {
+          const out = await api(`/staff-api/vehicles/${id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ availability_status: nextStatus, quantity_available: nextQty }),
+          });
+          item.availability_status = out.availability_status;
+          item.quantity_available = out.quantity_available;
+          notify(tr("Fleet count synced live!", "تم تحديث عدد المركبات المتاحة مباشرة!"));
+          renderFleet();
+        } catch (err) {
+          notify(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      })
+    );
+  }
+
   function renderWorkspace() {
     renderProfileHeader();
     renderJobs();
     if (state.staff?.canManageEnquiries) renderEnquiries();
     if (state.staff?.canManageEvisa) renderEvisa();
     if (state.staff?.canManageEquipment) renderEquipment();
+    if (state.staff?.canManageFleet) renderFleet();
   }
 
   async function loadAllData() {
@@ -600,12 +737,14 @@
     if (state.staff.canManageEnquiries) reqs.push(api("/staff-api/enquiries"));
     if (state.staff.canManageEvisa) reqs.push(api("/staff-api/evisa"));
     if (state.staff.canManageEquipment) reqs.push(api("/staff-api/equipment"));
+    if (state.staff.canManageFleet) reqs.push(api("/staff-api/vehicles"));
     const results = await Promise.all(reqs);
     state.jobs = results[0].items || [];
     let idx = 1;
     state.enquiries = state.staff.canManageEnquiries ? results[idx++].items || [] : [];
     state.evisa = state.staff.canManageEvisa ? results[idx++].items || [] : [];
     state.equipment = state.staff.canManageEquipment ? results[idx++].items || [] : [];
+    state.fleet = state.staff.canManageFleet ? results[idx++].items || [] : [];
     renderWorkspace();
   }
 

@@ -210,6 +210,16 @@ if(u.pathname==='/api/equipment'&&req.method==='GET'){
   }catch(e){console.error(e);return res({error:'Could not load equipment catalog.'},500)}
 }
 
+const VEH_CATS=['sedan','suv','expedition_4x4','van_minibus','utility_support'];
+const VEH_STATUSES=['available','limited','on_trip','maintenance'];
+const staffCanFleet=st=>!!st&&(st.role==='coordinator'||st.role==='driver'||staffDivs(st).includes('all')||staffDivs(st).includes('mobility'));
+if(u.pathname==='/api/vehicles'&&req.method==='GET'){
+  try{
+    const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,seats,transmission,drivetrain,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,self_drive_allowed,sort_order FROM mobility_vehicles WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
+    return res({items:out.results||[]});
+  }catch(e){console.error(e);return res({error:'Could not load vehicle fleet.'},500)}
+}
+
 if(u.pathname.startsWith('/staff-api/')){
   try{
     if(u.pathname==='/staff-api/login'&&req.method==='POST'){
@@ -222,7 +232,7 @@ if(u.pathname.startsWith('/staff-api/')){
       const check=await pbkdf2Hash(password,uRow.password_salt,uRow.password_iterations||100000);
       if(!safeEq(check.hash,uRow.password_hash))return res({error:'Invalid staff credentials.'},401);
       const tok=await issueStaffSession(uRow.id,env);
-      const profile={id:uRow.id,full_name:uRow.full_name,email:uRow.email,phone:uRow.phone,role:uRow.role,divisions:uRow.divisions,availability:uRow.availability,availability_note:uRow.availability_note,canManageEnquiries:staffCanEnquiries(uRow),canManageEvisa:staffCanEvisa(uRow),canManageEquipment:staffCanEquipment(uRow)};
+      const profile={id:uRow.id,full_name:uRow.full_name,email:uRow.email,phone:uRow.phone,role:uRow.role,divisions:uRow.divisions,availability:uRow.availability,availability_note:uRow.availability_note,canManageEnquiries:staffCanEnquiries(uRow),canManageEvisa:staffCanEvisa(uRow),canManageEquipment:staffCanEquipment(uRow),canManageFleet:staffCanFleet(uRow)};
       return res({ok:true,staff:profile},200,{'Set-Cookie':'sabil_staff='+encodeURIComponent(tok)+'; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=604800'});
     }
     if(u.pathname==='/staff-api/logout'&&req.method==='POST'){
@@ -234,7 +244,7 @@ if(u.pathname.startsWith('/staff-api/')){
     if(!staff)return res({error:'Staff sign-in required.'},401);
 
     if(u.pathname==='/staff-api/me'&&req.method==='GET'){
-      return res({staff:{...staff,canManageEnquiries:staffCanEnquiries(staff),canManageEvisa:staffCanEvisa(staff),canManageEquipment:staffCanEquipment(staff)}});
+      return res({staff:{...staff,canManageEnquiries:staffCanEnquiries(staff),canManageEvisa:staffCanEvisa(staff),canManageEquipment:staffCanEquipment(staff),canManageFleet:staffCanFleet(staff)}});
     }
     if(u.pathname==='/staff-api/availability'&&req.method==='PATCH'){
       let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
@@ -364,6 +374,22 @@ if(u.pathname.startsWith('/staff-api/')){
       const st=b.availability_status!==undefined&&EQ_STATUSES.includes(b.availability_status)?b.availability_status:row.availability_status;
       const qtyAvail=b.quantity_available!==undefined?Math.max(0,Math.min(99,parseInt(b.quantity_available,10)||0)):row.quantity_available;
       await env.DB.prepare("UPDATE media_equipment SET availability_status=?,quantity_available=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(st,qtyAvail,row.id).run();
+      return res({ok:true,availability_status:st,quantity_available:qtyAvail});
+    }
+    if(u.pathname==='/staff-api/vehicles'&&req.method==='GET'){
+      if(!staffCanFleet(staff))return res({error:'Role/division does not include fleet inventory access.'},403);
+      const out=await env.DB.prepare("SELECT * FROM mobility_vehicles ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
+      return res({items:out.results||[]});
+    }
+    const svM=u.pathname.match(/^\/staff-api\/vehicles\/([^/]+)$/);
+    if(svM&&req.method==='PATCH'){
+      if(!staffCanFleet(staff))return res({error:'Forbidden.'},403);
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      const row=await env.DB.prepare("SELECT * FROM mobility_vehicles WHERE id=?").bind(svM[1]).first();
+      if(!row)return res({error:'Vehicle not found.'},404);
+      const st=b.availability_status!==undefined&&VEH_STATUSES.includes(b.availability_status)?b.availability_status:row.availability_status;
+      const qtyAvail=b.quantity_available!==undefined?Math.max(0,Math.min(99,parseInt(b.quantity_available,10)||0)):row.quantity_available;
+      await env.DB.prepare("UPDATE mobility_vehicles SET availability_status=?,quantity_available=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(st,qtyAvail,row.id).run();
       return res({ok:true,availability_status:st,quantity_available:qtyAvail});
     }
     return res({error:'Not found'},404);
@@ -669,6 +695,59 @@ if(aeqM&&req.method==='PATCH'){
 }
 if(aeqM&&req.method==='DELETE'){
   await env.DB.prepare("DELETE FROM media_equipment WHERE id=?").bind(aeqM[1]).run();
+  return res({ok:true});
+}
+
+/* ===== ADMIN MOBILITY VEHICLE FLEET ===== */
+if(u.pathname==='/admin-api/vehicles'&&req.method==='GET'){
+  const out=await env.DB.prepare("SELECT * FROM mobility_vehicles ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
+  return res({items:out.results||[]});
+}
+if(u.pathname==='/admin-api/vehicles'&&req.method==='POST'){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  const nameEn=clean(b.name_en,160),nameAr=clean(b.name_ar,160)||nameEn;
+  const cat=VEH_CATS.includes(b.category)?b.category:'suv';
+  const sku=(clean(b.sku,40)||('VEH-'+crypto.randomUUID().slice(0,6))).toUpperCase();
+  if(nameEn.length<2)return res({error:'Vehicle name is required.'},400);
+  const id='veh-'+crypto.randomUUID().slice(0,10);
+  const seats=Math.max(1,Math.min(60,parseInt(b.seats,10)||4));
+  const trans=b.transmission==='manual'?'manual':'automatic';
+  const drive=clean(b.drivetrain,20)||'2WD';
+  const qtyTot=Math.max(1,Math.min(99,parseInt(b.quantity_total,10)||1));
+  const qtyAv=Math.max(0,Math.min(qtyTot,parseInt(b.quantity_available??qtyTot,10)||0));
+  const rate=minorInt(b.daily_rate_minor??0);
+  const cur=CURRENCIES.includes(b.currency)?b.currency:'LYD';
+  const st=VEH_STATUSES.includes(b.availability_status)?b.availability_status:'available';
+  await env.DB.prepare("INSERT INTO mobility_vehicles(id,sku,category,name_en,name_ar,brand,seats,transmission,drivetrain,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,self_drive_allowed,is_published,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,sku,cat,nameEn,nameAr,clean(b.brand,80),seats,trans,drive,clean(b.specs_en,400),clean(b.specs_ar,400),Number.isNaN(rate)?0:rate,cur,b.show_price?1:0,qtyTot,qtyAv,st,b.self_drive_allowed===false?0:1,b.is_published===false?0:1,parseInt(b.sort_order,10)||100).run();
+  return res({ok:true,id,sku},201);
+}
+const avM=u.pathname.match(/^\/admin-api\/vehicles\/([^/]+)$/);
+if(avM&&req.method==='PATCH'){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  const row=await env.DB.prepare("SELECT * FROM mobility_vehicles WHERE id=?").bind(avM[1]).first();
+  if(!row)return res({error:'Vehicle not found.'},404);
+  const nameEn=b.name_en!==undefined?(clean(b.name_en,160)||row.name_en):row.name_en;
+  const nameAr=b.name_ar!==undefined?(clean(b.name_ar,160)||row.name_ar):row.name_ar;
+  const cat=b.category!==undefined&&VEH_CATS.includes(b.category)?b.category:row.category;
+  const brand=b.brand!==undefined?clean(b.brand,80):row.brand;
+  const seats=b.seats!==undefined?Math.max(1,Math.min(60,parseInt(b.seats,10)||row.seats)):row.seats;
+  const trans=b.transmission!==undefined?(b.transmission==='manual'?'manual':'automatic'):row.transmission;
+  const drive=b.drivetrain!==undefined?clean(b.drivetrain,20):row.drivetrain;
+  const specsEn=b.specs_en!==undefined?clean(b.specs_en,400):row.specs_en;
+  const specsAr=b.specs_ar!==undefined?clean(b.specs_ar,400):row.specs_ar;
+  const rate=b.daily_rate_minor!==undefined?minorInt(b.daily_rate_minor):row.daily_rate_minor;
+  const cur=b.currency!==undefined&&CURRENCIES.includes(b.currency)?b.currency:row.currency;
+  const showPrice=b.show_price!==undefined?(b.show_price?1:0):row.show_price;
+  const qtyTot=b.quantity_total!==undefined?Math.max(1,Math.min(99,parseInt(b.quantity_total,10)||1)):row.quantity_total;
+  const qtyAv=b.quantity_available!==undefined?Math.max(0,Math.min(99,parseInt(b.quantity_available,10)||0)):row.quantity_available;
+  const st=b.availability_status!==undefined&&VEH_STATUSES.includes(b.availability_status)?b.availability_status:row.availability_status;
+  const selfDrive=b.self_drive_allowed!==undefined?(b.self_drive_allowed?1:0):row.self_drive_allowed;
+  const pub=b.is_published!==undefined?(b.is_published?1:0):row.is_published;
+  await env.DB.prepare("UPDATE mobility_vehicles SET category=?,name_en=?,name_ar=?,brand=?,seats=?,transmission=?,drivetrain=?,specs_en=?,specs_ar=?,daily_rate_minor=?,currency=?,show_price=?,quantity_total=?,quantity_available=?,availability_status=?,self_drive_allowed=?,is_published=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cat,nameEn,nameAr,brand,seats,trans,drive,specsEn,specsAr,Number.isNaN(rate)?row.daily_rate_minor:rate,cur,showPrice,qtyTot,qtyAv,st,selfDrive,pub,row.id).run();
+  return res({ok:true});
+}
+if(avM&&req.method==='DELETE'){
+  await env.DB.prepare("DELETE FROM mobility_vehicles WHERE id=?").bind(avM[1]).run();
   return res({ok:true});
 }
 
