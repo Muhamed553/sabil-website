@@ -870,6 +870,7 @@ function renderQuotations() {
           ).join("")}</select>
               <button class="btn secondary sm" data-save-q="${esc(item.id)}" type="button">Save</button>
               <button class="text-btn" data-pay-q="${esc(item.id)}" type="button">+ Pay</button>
+              <button class="text-btn" data-pdf-q="${esc(item.id)}" type="button">PDF ↗</button>
             </div></td>
           </tr>`
         )
@@ -897,6 +898,12 @@ function renderQuotations() {
       const item = state.quotations.find((x) => x.id === btn.dataset.payQ);
       showView("payments");
       await openNewPaymentForm({ quotationId: item?.id || "", amountMinor: item?.total_minor || 0, currency: item?.currency || "LYD" });
+    })
+  );
+  $$("[data-pdf-q]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const item = state.quotations.find((x) => x.id === btn.dataset.pdfQ);
+      if (item && window.SabilExport) window.SabilExport.quotation(item, "en");
     })
   );
 }
@@ -975,6 +982,7 @@ function renderBookings() {
           ).join("")}</select>
               <button class="btn secondary sm" data-save-bk="${esc(item.id)}" type="button">Save</button>
               <button class="text-btn" data-pay-bk="${esc(item.id)}" type="button">+ Pay</button>
+              <button class="text-btn" data-pdf-bk="${esc(item.id)}" type="button">PDF ↗</button>
             </div></td>
           </tr>`
         )
@@ -1002,6 +1010,12 @@ function renderBookings() {
       const item = state.bookings.find((x) => x.id === btn.dataset.payBk);
       showView("payments");
       await openNewPaymentForm({ bookingId: item?.id || "", amountMinor: item?.total_minor || 0, currency: item?.currency || "LYD" });
+    })
+  );
+  $$("[data-pdf-bk]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const item = state.bookings.find((x) => x.id === btn.dataset.pdfBk);
+      if (item && window.SabilExport) window.SabilExport.booking(item, "en");
     })
   );
 }
@@ -1089,6 +1103,7 @@ function renderPayments() {
             (s) => `<option value="${s}" ${item.status === s ? "selected" : ""}>${statusLabel(s)}</option>`
           ).join("")}</select>
               <button class="btn secondary sm" data-save-pay="${esc(item.id)}" type="button">Save</button>
+              <button class="text-btn" data-pdf-pay="${esc(item.id)}" type="button">Receipt PDF ↗</button>
             </div></td>
           </tr>`
         )
@@ -1109,6 +1124,12 @@ function renderPayments() {
       } finally {
         btn.disabled = false;
       }
+    })
+  );
+  $$("[data-pdf-pay]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const item = state.payments.find((x) => x.id === btn.dataset.pdfPay);
+      if (item && window.SabilExport) window.SabilExport.payment(item, "en");
     })
   );
 }

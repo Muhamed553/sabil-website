@@ -1226,6 +1226,88 @@
     renderPicker();
   });
 
+  byId("tbExportPdfBtn")?.addEventListener("click", () => {
+    if (!window.SabilExport) return;
+    let cursor = 1;
+    let unescoCount = 0;
+    const stops = state.stops
+      .map((st) => {
+        const s = siteById(st.id);
+        if (!s) return null;
+        if (s.unesco) unescoCount++;
+        const startD = cursor;
+        const endD = cursor + st.days - 1;
+        cursor = endD + 1;
+        const reg = regionById(s.region);
+        const picked = (s.activities || []).filter((a) => st.activities.includes(a.id));
+        return {
+          days: st.days,
+          dayTag_en: startD === endD ? `Day ${startD}` : `Days ${startD}–${endD}`,
+          dayTag_ar: startD === endD ? `اليوم ${startD}` : `الأيام ${startD}–${endD}`,
+          name_en: s.name_en,
+          name_ar: s.name_ar || s.name_en,
+          region_en: reg.name_en,
+          region_ar: reg.name_ar || reg.name_en,
+          unesco: !!s.unesco,
+          activities_en: picked.map((a) => a.title_en),
+          activities_ar: picked.map((a) => a.title_ar || a.title_en),
+        };
+      })
+      .filter(Boolean);
+
+    const R = state.rentals;
+    const vehs = rentalVehicleEntries().map(({ item, qty }) => ({
+      sku: item.sku,
+      qty,
+      name_en: item.name_en,
+      name_ar: item.name_ar || item.name_en,
+    }));
+    const eqs = rentalEquipmentEntries().map(({ item, qty }) => ({
+      sku: item.sku,
+      qty,
+      name_en: item.name_en,
+      name_ar: item.name_ar || item.name_en,
+    }));
+    const zonesEn = SELF_DRIVE_ZONES.filter((z) => R.licensedZones.has(z.id)).map((z) => z.en).join(", ");
+    const zonesAr = SELF_DRIVE_ZONES.filter((z) => R.licensedZones.has(z.id)).map((z) => z.ar).join("، ");
+    const driveSummary =
+      R.driveMode === "with_driver"
+        ? "With Licensed SABIL Driver (All Libya)"
+        : `Self-Drive · Licensed places: ${zonesEn || "Tripoli / Leptis Magna / Sabratha only"}`;
+    const driveSummary_ar =
+      R.driveMode === "with_driver"
+        ? "مع سائق معتمد من سبيل (جميع مناطق ليبيا)"
+        : `قيادة ذاتية · الأماكن المرخّصة: ${zonesAr || "طرابلس / لبدة الكبرى / صبراتة فقط"}`;
+    const eqSummary =
+      R.eqOpMode === "with_operator" ? "With Certified SABIL Operator" : `Without Operator (Dry Hire · ${R.eqLicMode.replace(/_/g, " ")})`;
+    const eqSummary_ar =
+      R.eqOpMode === "with_operator" ? "مع مشغّل معتمد من سبيل" : "بدون مشغّل (مع خيار الترخيص)";
+
+    const addons = [...document.querySelectorAll("#tbAddons input:checked")].map((i) => i.value);
+    window.SabilExport.itinerary(
+      {
+        totalDays: stops.reduce((s, x) => s + x.days, 0),
+        unescoCount,
+        travelers: byId("tbTravelers")?.value || "2",
+        tier: byId("tbTier")?.value || "Signature",
+        startDate: byId("tbStartDate")?.value || "",
+        stops,
+        advisorNotes: buildLogisticsAdvice(),
+        addons,
+        vehicles: vehs,
+        driveSummary,
+        driveSummary_ar,
+        equipment: eqs,
+        eqSummary,
+        eqSummary_ar,
+        clientName: byId("tbName")?.value.trim() || "",
+        clientContact: byId("tbContact")?.value.trim() || "",
+        notes: byId("tbNotes")?.value.trim() || "",
+      },
+      isAr() ? "ar" : "en"
+    );
+  });
+
   byId("tbCopyBtn")?.addEventListener("click", async () => {
     const text = formatItineraryBrief();
     try {

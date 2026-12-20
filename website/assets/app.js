@@ -340,14 +340,44 @@ async function refreshAccount(){
     if(!/sign in/i.test(error.message)) accountNotice(error.message,true);
   }
 }
+function ensureSabilExport(){
+  if(window.SabilExport) return Promise.resolve(window.SabilExport);
+  return new Promise((resolve,reject)=>{
+    const s=document.createElement("script");
+    s.src="/assets/sabil-export.js?v=20261220u";
+    s.onload=()=>resolve(window.SabilExport);
+    s.onerror=()=>reject(new Error("Could not load PDF export module."));
+    document.head.appendChild(s);
+  });
+}
 function addAccountItems(target,items,formatter){
   const node=$(target); if(!node)return; node.replaceChildren();
   if(!items||!items.length){const empty=document.createElement("p");empty.className="account-empty";empty.textContent=t("Nothing to show yet.","لا توجد سجلات بعد.");node.append(empty);return;}
   items.forEach(item=>{
+    const info=formatter(item);
     const entry=document.createElement("div");entry.className="account-entry";
-    const title=document.createElement("strong");title.textContent=formatter(item).title||t("SABIL record","سجل سبيل");
-    const detail=document.createElement("small");detail.textContent=formatter(item).detail||"";
-    entry.append(title,detail);node.append(entry);
+    const row=document.createElement("div");row.style.cssText="display:flex;align-items:flex-start;justify-content:space-between;gap:8px";
+    const textWrap=document.createElement("div");
+    const title=document.createElement("strong");title.textContent=info.title||t("SABIL record","سجل سبيل");
+    const detail=document.createElement("small");detail.textContent=info.detail||"";
+    textWrap.append(title,detail);
+    row.append(textWrap);
+    if(info.exportKind){
+      const pdfBtn=document.createElement("button");
+      pdfBtn.type="button";
+      pdfBtn.className="account-text-button";
+      pdfBtn.style.cssText="white-space:nowrap;font-size:11px;padding:2px 6px";
+      pdfBtn.textContent=t("PDF ↗","PDF ↗");
+      pdfBtn.addEventListener("click",async()=>{
+        try{
+          const exp=await ensureSabilExport();
+          const enriched={...item,full_name:item.full_name||customerProfile?.fullName||"",email:item.email||customerProfile?.email||"",phone:item.phone||[customerProfile?.phoneCountryCode,customerProfile?.phone].filter(Boolean).join(" ")};
+          exp?.[info.exportKind]?.(enriched,document.documentElement.lang==="ar"?"ar":"en");
+        }catch(e){toast(e.message);}
+      });
+      row.append(pdfBtn);
+    }
+    entry.append(row);node.append(entry);
   });
 }
 function money(minor,currency){
@@ -359,9 +389,9 @@ async function loadCustomerDashboard(){
   try{
     const d=await customerRequest("/customer-api/dashboard",{method:"GET",headers:{}});
     addAccountItems("#accountEnquiries",d.enquiries,(x)=>({title:x.subject||t("General enquiry","استفسار عام"),detail:`${x.status||t("Received","تم الاستلام")} · ${x.created_at||""}`}));
-    addAccountItems("#accountQuotations",d.quotations,(x)=>({title:x.quote_number||t("Quotation","عرض سعر"),detail:`${money(x.total_minor,x.currency)} · ${x.status||t("Pending","قيد الانتظار")}`}));
-    addAccountItems("#accountBookings",d.bookings,(x)=>({title:x.booking_number||x.booking_type||t("Booking","حجز"),detail:`${x.start_date||""}${x.end_date?" – "+x.end_date:""} · ${x.status||t("Pending","قيد الانتظار")}`}));
-    addAccountItems("#accountPayments",d.payments,(x)=>({title:money(x.amount_minor,x.currency),detail:`${x.status||t("Payment","دفعة")} · ${x.method||t("Method not specified","الطريقة غير محددة")}`}));
+    addAccountItems("#accountQuotations",d.quotations,(x)=>({title:x.quote_number||t("Quotation","عرض سعر"),detail:`${money(x.total_minor,x.currency)} · ${x.status||t("Pending","قيد الانتظار")}`,exportKind:"quotation"}));
+    addAccountItems("#accountBookings",d.bookings,(x)=>({title:x.booking_number||x.booking_type||t("Booking","حجز"),detail:`${x.start_date||""}${x.end_date?" – "+x.end_date:""} · ${x.status||t("Pending","قيد الانتظار")}`,exportKind:"booking"}));
+    addAccountItems("#accountPayments",d.payments,(x)=>({title:money(x.amount_minor,x.currency),detail:`${x.status||t("Payment","دفعة")} · ${x.method||t("Method not specified","الطريقة غير محددة")}`,exportKind:"payment"}));
   }catch(error){accountNotice(error.message,true);}
 }
 if(profileForm) profileForm.addEventListener("submit",async e=>{
