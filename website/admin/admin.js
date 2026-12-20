@@ -121,7 +121,7 @@ function updateGmailUI(g) {
 }
 
 function showView(name, updateHash = true) {
-  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "payments", "customers"];
+  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "payments", "customers", "team"];
   const target = validViews.includes(name) ? name : "overview";
   state.view = target;
   $$(".view").forEach((v) => v.classList.add("hidden"));
@@ -136,6 +136,7 @@ function showView(name, updateHash = true) {
   if (target === "bookings") loadBookings();
   if (target === "payments") loadPayments();
   if (target === "customers") loadCustomers();
+  if (target === "team") loadTeamDesk();
 }
 
 $$(".nav[data-view]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
@@ -1220,6 +1221,298 @@ $("#logoutButton")?.addEventListener("click", async () => {
   $("#loginScreen").classList.remove("hidden");
   $("#loginError").textContent = "";
   notify("Signed out.");
+});
+
+/* ===== TEAM & DISPATCH MANAGEMENT ===== */
+const ROLE_LABELS = {
+  coordinator: "Coordinator",
+  evisa_officer: "eVisa Officer",
+  guide: "Tour Guide",
+  driver: "Driver / 4×4",
+  field_crew: "Field Crew",
+};
+const AVAIL_LABELS = {
+  available: "Available",
+  on_assignment: "On Assignment",
+  off_duty: "Off Duty",
+};
+const ASGN_STATUS_LIST = ["assigned", "accepted", "in_progress", "completed", "cancelled"];
+
+async function loadTeamDesk() {
+  try {
+    const [stf, asgn, bks] = await Promise.all([
+      api("/admin-api/staff"),
+      api("/admin-api/assignments"),
+      api("/admin-api/bookings"),
+    ]);
+    state.staff = stf.items || [];
+    state.assignments = asgn.items || [];
+    state.bookings = bks.items || [];
+
+    const activeJobs = state.assignments.filter((a) => ["assigned", "accepted", "in_progress"].includes(a.status)).length;
+    const badge = $("#teamActiveCount");
+    if (badge) badge.textContent = activeJobs;
+
+    populateDispatchSelects();
+    renderStaffTable();
+    renderAssignmentsTable();
+  } catch (err) {
+    notify(err.message, true);
+  }
+}
+
+function populateDispatchSelects() {
+  const sSel = $("#asgnStaffId");
+  if (sSel) {
+    const cur = sSel.value;
+    sSel.innerHTML =
+      '<option value="">Select worker…</option>' +
+      (state.staff || [])
+        .filter((u) => u.is_active)
+        .map(
+          (u) =>
+            `<option value="${esc(u.id)}">${esc(u.full_name)} (${esc(ROLE_LABELS[u.role] || u.role)} · ${esc(
+              AVAIL_LABELS[u.availability] || u.availability
+            )})</option>`
+        )
+        .join("");
+    if (cur) sSel.value = cur;
+  }
+  const bSel = $("#asgnBookingId");
+  if (bSel) {
+    const cur = bSel.value;
+    bSel.innerHTML =
+      '<option value="">Optional — standalone job</option>' +
+      (state.bookings || [])
+        .filter((b) => b.status !== "cancelled")
+        .map(
+          (b) =>
+            `<option value="${esc(b.id)}">${esc(b.booking_number)} · ${esc(b.full_name)} (${esc(
+              BOOKING_TYPE_LABELS[b.booking_type] || b.booking_type
+            )} · ${esc(b.status)})</option>`
+        )
+        .join("");
+    if (cur) bSel.value = cur;
+  }
+}
+
+function renderStaffTable() {
+  const wrap = $("#staffTable");
+  if (!wrap) return;
+  const rows = state.staff || [];
+  if (!rows.length) {
+    wrap.innerHTML = '<div class="empty">No worker accounts created yet. Click <strong>+ Add worker</strong> above to create your first /staff/ login.</div>';
+    return;
+  }
+  wrap.innerHTML = `<table><thead><tr><th>Worker</th><th>Role &amp; Divisions</th><th>Live Availability</th><th>Active Jobs</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows
+    .map(
+      (u) => `<tr>
+        <td><span class="customer">${esc(u.full_name)}</span><span class="subline">${esc(u.email)}${u.phone ? " · " + esc(u.phone) : ""}</span></td>
+        <td><strong>${esc(ROLE_LABELS[u.role] || u.role)}</strong><span class="subline">${esc(u.divisions)}</span></td>
+        <td><span class="badge ${u.availability === "available" ? "accepted" : u.availability === "on_assignment" ? "in_review" : "closed"}">${esc(
+        AVAIL_LABELS[u.availability] || u.availability
+      )}</span>${u.availability_note ? `<span class="subline">${esc(u.availability_note)}</span>` : ""}</td>
+        <td><strong>${u.active_assignments || 0}</strong></td>
+        <td><span class="badge ${u.is_active ? "accepted" : "declined"}">${u.is_active ? "Active" : "Disabled"}</span></td>
+        <td>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="text-btn" data-stf-reset="${esc(u.id)}" data-stf-name="${esc(u.full_name)}" type="button">Reset password</button>
+            <button class="text-btn" data-stf-toggle="${esc(u.id)}" data-stf-active="${u.is_active ? "1" : "0"}" type="button">${
+        u.is_active ? "Disable" : "Activate"
+      }</button>
+          </div>
+        </td>
+      </tr>`
+    )
+    .join("")}</tbody></table>`;
+
+  wrap.querySelectorAll("[data-stf-toggle]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const next = btn.dataset.stfActive !== "1";
+      try {
+        await api(`/admin-api/staff/${btn.dataset.stfToggle}`, {
+          method: "PATCH",
+          body: JSON.stringify({ is_active: next }),
+        });
+        notify(next ? "Worker account activated." : "Worker account disabled & sessions revoked.");
+        await loadTeamDesk();
+      } catch (err) {
+        notify(err.message, true);
+      }
+    })
+  );
+
+  wrap.querySelectorAll("[data-stf-reset]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const pw = prompt(`Set a new password (8+ characters) for ${btn.dataset.stfName}:`);
+      if (!pw) return;
+      if (pw.length < 8) {
+        notify("Password must be at least 8 characters.", true);
+        return;
+      }
+      try {
+        await api(`/admin-api/staff/${btn.dataset.stfReset}`, {
+          method: "PATCH",
+          body: JSON.stringify({ password: pw }),
+        });
+        notify(`Password updated for ${btn.dataset.stfName}.`);
+      } catch (err) {
+        notify(err.message, true);
+      }
+    })
+  );
+}
+
+function renderAssignmentsTable() {
+  const wrap = $("#assignmentsTable");
+  if (!wrap) return;
+  const rows = state.assignments || [];
+  if (!rows.length) {
+    wrap.innerHTML = '<div class="empty">No jobs dispatched yet. Click <strong>+ Dispatch job</strong> to assign a trip or booking to a worker.</div>';
+    return;
+  }
+  wrap.innerHTML = `<table><thead><tr><th>Job</th><th>Worker</th><th>Guest &amp; Route</th><th>Checklist</th><th>Status</th><th>Field Log</th></tr></thead><tbody>${rows
+    .map((a) => {
+      const cl = Array.isArray(a.checklist) ? a.checklist : [];
+      const doneCnt = cl.filter((x) => x.done).length;
+      return `<tr>
+        <td><strong>${esc(a.assignment_number)}</strong><span class="subline">${esc(a.title)}</span>${
+        a.booking_number ? `<span class="subline">Linked: ${esc(a.booking_number)} (${esc(a.booking_status || "")})</span>` : ""
+      }</td>
+        <td><span class="customer">${esc(a.staff_name)}</span><span class="subline">${esc(ROLE_LABELS[a.staff_role] || a.staff_role)}</span></td>
+        <td>${esc(a.guest_name || "—")} (${a.guest_count || 1} pax)<span class="subline">${esc(a.route_location || a.pickup_point || "—")} ${
+        a.start_date ? "· " + esc(a.start_date) : ""
+      }</span></td>
+        <td><strong>${doneCnt}/${cl.length}</strong>${a.field_notes ? `<span class="subline">${esc(a.field_notes.slice(0, 60))}</span>` : ""}</td>
+        <td>
+          <select class="inline-select" data-asgn-status="${esc(a.id)}">
+            ${ASGN_STATUS_LIST.map((st) => `<option value="${st}" ${a.status === st ? "selected" : ""}>${statusLabel(st)}</option>`).join("")}
+          </select>
+        </td>
+        <td><button class="text-btn" data-asgn-log="${esc(a.id)}" data-asgn-num="${esc(a.assignment_number)}" type="button">Log (${
+        a.checkin_count || 0
+      })</button></td>
+      </tr>`;
+    })
+    .join("")}</tbody></table>`;
+
+  wrap.querySelectorAll("[data-asgn-status]").forEach((sel) =>
+    sel.addEventListener("change", async () => {
+      try {
+        await api(`/admin-api/assignments/${sel.dataset.asgnStatus}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: sel.value }),
+        });
+        notify("Dispatch status updated & synced.");
+        await loadTeamDesk();
+      } catch (err) {
+        notify(err.message, true);
+      }
+    })
+  );
+
+  wrap.querySelectorAll("[data-asgn-log]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const panel = $("#asgnCheckinsPanel");
+      const title = $("#asgnCheckinsTitle");
+      const body = $("#asgnCheckinsBody");
+      if (!panel || !body) return;
+      title.textContent = `Field check-ins · ${btn.dataset.asgnNum}`;
+      body.innerHTML = '<div class="loading">Loading field check-ins…</div>';
+      panel.classList.remove("hidden");
+      panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      try {
+        const res = await api(`/admin-api/assignments/${btn.dataset.asgnLog}/checkins`);
+        const items = res.items || [];
+        body.innerHTML = items.length
+          ? `<div style="display:grid;gap:10px">${items
+              .map(
+                (c) =>
+                  `<div style="padding:10px 12px;border:1px solid #d4dbd6;background:#fbfcf9"><strong>${esc(
+                    c.staff_name || "SABIL"
+                  )}</strong> <span class="badge">${esc(c.checkin_type)}</span> <span class="subline">${esc(
+                    fmtDate(c.created_at)
+                  )}</span><p style="margin:6px 0 0">${esc(c.message)}</p></div>`
+              )
+              .join("")}</div>`
+          : '<div class="empty">No field check-ins logged yet.</div>';
+      } catch (err) {
+        body.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+      }
+    })
+  );
+}
+
+$("#toggleNewStaffBtn")?.addEventListener("click", () => $("#newStaffPanel")?.classList.toggle("hidden"));
+$("#closeNewStaff")?.addEventListener("click", () => $("#newStaffPanel")?.classList.add("hidden"));
+$("#toggleNewAsgnBtn")?.addEventListener("click", () => $("#newAsgnPanel")?.classList.toggle("hidden"));
+$("#closeNewAsgn")?.addEventListener("click", () => $("#newAsgnPanel")?.classList.add("hidden"));
+$("#closeAsgnCheckins")?.addEventListener("click", () => $("#asgnCheckinsPanel")?.classList.add("hidden"));
+$("#refreshTeam")?.addEventListener("click", loadTeamDesk);
+
+$("#newStaffForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#submitNewStaff");
+  btn.disabled = true;
+  try {
+    await api("/admin-api/staff", {
+      method: "POST",
+      body: JSON.stringify({
+        full_name: $("#stfName").value.trim(),
+        email: $("#stfEmail").value.trim(),
+        phone: $("#stfPhone").value.trim(),
+        role: $("#stfRole").value,
+        divisions: $("#stfDivisions").value,
+        password: $("#stfPassword").value,
+      }),
+    });
+    notify("Worker account created! They can now sign in at /staff/.");
+    $("#newStaffForm").reset();
+    $("#newStaffPanel").classList.add("hidden");
+    await loadTeamDesk();
+  } catch (err) {
+    notify(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("#newAsgnForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#submitNewAsgn");
+  btn.disabled = true;
+  try {
+    const customLines = ($("#asgnChecklist").value || "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const out = await api("/admin-api/assignments", {
+      method: "POST",
+      body: JSON.stringify({
+        staff_id: $("#asgnStaffId").value,
+        booking_id: $("#asgnBookingId").value || null,
+        division: $("#asgnDivision").value,
+        title: $("#asgnTitle").value.trim(),
+        guest_name: $("#asgnGuestName").value.trim() || null,
+        guest_contact: $("#asgnGuestContact").value.trim() || null,
+        guest_count: parseInt($("#asgnGuestCount").value, 10) || 1,
+        pickup_point: $("#asgnPickup").value.trim() || null,
+        route_location: $("#asgnRoute").value.trim() || null,
+        start_date: $("#asgnStart").value || null,
+        end_date: $("#asgnEnd").value || null,
+        brief_notes: $("#asgnBrief").value.trim(),
+        checklist: customLines.length ? customLines : undefined,
+      }),
+    });
+    notify(`Job ${out.assignment_number} dispatched to worker!`);
+    $("#newAsgnForm").reset();
+    $("#newAsgnPanel").classList.add("hidden");
+    await loadTeamDesk();
+  } catch (err) {
+    notify(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 initializeAdmin(true);

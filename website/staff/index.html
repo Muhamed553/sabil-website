@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="robots" content="noindex,nofollow"/>
+<meta name="theme-color" content="#142b35"/>
+<title>SABIL | Staff Operations Portal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<link rel="icon" href="../assets/sabil-icon.png" type="image/png"/>
+<link rel="stylesheet" href="staff.css?v=20261220h"/>
+</head>
+<body>
+<header class="st-topbar">
+  <div class="st-brand">
+    <img src="../assets/sabil-icon.png" alt="SABIL"/>
+    <div>
+      <strong>SABIL <span id="stBrandTag">STAFF PORTAL</span></strong>
+      <small id="stBrandSub">Internal Operations &amp; Field Dispatch</small>
+    </div>
+  </div>
+  <div class="st-top-actions">
+    <button id="stLangBtn" class="st-pill-btn" type="button">العربية</button>
+    <button id="stRefreshBtn" class="st-pill-btn hidden" type="button">Refresh</button>
+    <button id="stLogoutBtn" class="st-pill-btn st-logout hidden" type="button">Sign out</button>
+  </div>
+</header>
+
+<!-- STAFF LOGIN -->
+<main id="stLoginScreen" class="st-login-wrap">
+  <form id="stLoginForm" class="st-login-card">
+    <div class="st-kicker" id="stLoginKicker">SABIL INTERNAL · UNLISTED ACCESS</div>
+    <h1 id="stLoginTitle">Worker Sign In</h1>
+    <p class="st-muted" id="stLoginDesc">Sign in with your SABIL staff account to view assigned trips, update checklists, toggle availability, and sync live updates across the platform.</p>
+    <label>
+      <span id="stLblEmail">Work email</span>
+      <input id="stEmail" type="email" autocomplete="email" required placeholder="name@sabil.ly"/>
+    </label>
+    <label>
+      <span id="stLblPass">Password</span>
+      <input id="stPassword" type="password" autocomplete="current-password" required placeholder="••••••••"/>
+    </label>
+    <button id="stLoginBtn" class="st-btn st-btn-primary" type="submit">Sign in to Staff Portal</button>
+    <p id="stLoginErr" class="st-err" aria-live="polite"></p>
+  </form>
+</main>
+
+<!-- STAFF WORKSPACE -->
+<main id="stWorkspace" class="st-workspace hidden">
+  <section class="st-hero-strip">
+    <div class="st-wrap st-hero-inner">
+      <div>
+        <div class="st-kicker" id="stRoleBadge">STAFF</div>
+        <h1 id="stWelcomeName">—</h1>
+        <p id="stDivInfo" class="st-hero-sub"></p>
+      </div>
+      <div class="st-avail-box">
+        <span class="st-avail-label" id="stAvailHeading">Live availability (syncs to Admin Dispatch)</span>
+        <div class="st-avail-pills" id="stAvailPills">
+          <button data-avail="available" class="st-avail-btn" type="button">Available</button>
+          <button data-avail="on_assignment" class="st-avail-btn" type="button">On Assignment</button>
+          <button data-avail="off_duty" class="st-avail-btn" type="button">Off Duty</button>
+        </div>
+        <div class="st-avail-note-row">
+          <input id="stAvailNote" type="text" maxlength="200" placeholder="Optional status note (e.g. In Tripoli, 4x4 ready)…"/>
+          <button id="stSaveAvailNote" class="st-btn st-btn-sm st-btn-gold" type="button">Save</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <nav class="st-tabs-bar">
+    <div class="st-wrap st-tabs" id="stTabs">
+      <button class="st-tab active" data-tab="jobs" type="button" id="tabJobs">My Schedule &amp; Jobs <span class="st-count" id="cntJobs">0</span></button>
+      <button class="st-tab hidden" data-tab="enquiries" type="button" id="tabEnquiries">Division Enquiries <span class="st-count" id="cntEnq">0</span></button>
+      <button class="st-tab hidden" data-tab="evisa" type="button" id="tabEvisa">eVisa Desk <span class="st-count" id="cntEvisa">0</span></button>
+    </div>
+  </nav>
+
+  <div class="st-wrap st-content">
+    <!-- JOBS & SCHEDULE -->
+    <section id="paneJobs" class="st-pane">
+      <div class="st-pane-head">
+        <h2 id="stJobsHeading">Assigned Trips &amp; Field Tasks</h2>
+        <p class="st-muted" id="stJobsSub">Status toggles, checklists, and field check-ins sync live with SABIL Administration and linked customer bookings.</p>
+      </div>
+      <div id="stJobsList" class="st-cards-grid"></div>
+    </section>
+
+    <!-- DIVISION ENQUIRIES -->
+    <section id="paneEnquiries" class="st-pane hidden">
+      <div class="st-pane-head">
+        <h2 id="stEnqHeading">Division Enquiries Queue</h2>
+        <p class="st-muted" id="stEnqSub">Updates saved here sync immediately to Admin Desk and customer My SABIL accounts.</p>
+      </div>
+      <div id="stEnqList" class="st-cards-grid"></div>
+    </section>
+
+    <!-- EVISA DESK -->
+    <section id="paneEvisa" class="st-pane hidden">
+      <div class="st-pane-head">
+        <h2 id="stEvisaHeading">Libya eVisa Desk</h2>
+        <p class="st-muted" id="stEvisaSub">Status changes and customer updates appear live on the applicant's /evisa timeline.</p>
+      </div>
+      <div id="stEvisaList" class="st-cards-grid"></div>
+    </section>
+  </div>
+</main>
+
+<div id="stToast" class="st-toast" role="status" aria-live="polite"></div>
+<script src="staff.js?v=20261220h"></script>
+</body>
+</html>

@@ -159,6 +159,189 @@ if(u.pathname==='/auth/gmail/start'&&req.method==='GET'){if(!await valid(req,env
 if(u.pathname==='/auth/gmail/callback'&&req.method==='GET'){if(!await valid(req,env))return new Response('Admin session expired. Sign in to the admin dashboard and connect Gmail again.',{status:401});if(u.searchParams.get('error'))return new Response('Google authorization was not completed: '+clean(u.searchParams.get('error'),100),{status:400});const state=u.searchParams.get('state'),row=state?await env.DB.prepare('SELECT created_at FROM gmail_oauth_state WHERE state=?').bind(state).first():null;await env.DB.prepare('DELETE FROM gmail_oauth_state WHERE state=?').bind(state||'').run();if(!row||Date.now()-Date.parse(row.created_at)>600000)return new Response('Authorization state expired. Return to the admin dashboard and try again.',{status:400});const code=u.searchParams.get('code');if(!code)return new Response('Google did not return an authorization code.',{status:400});const form=new URLSearchParams({code,client_id:env.GMAIL_OAUTH_CLIENT_ID,client_secret:env.GMAIL_OAUTH_CLIENT_SECRET,redirect_uri:GMAIL_REDIRECT,grant_type:'authorization_code'});const tr=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form});const td=await tr.json();if(!tr.ok||!td.refresh_token)return new Response('Google did not provide a refresh token. Try connecting again and approve access.',{status:400});const ar=await fetch('https://www.googleapis.com/oauth2/v2/userinfo',{headers:{Authorization:'Bearer '+td.access_token}});const profile=await ar.json();if(!ar.ok||profile.verified_email!==true||String(profile.email||'').toLowerCase()!=='leptisplatform@gmail.com')return new Response('Authorized Google account must be leptisplatform@gmail.com. No token was saved.',{status:403});const encrypted=await encryptGmailToken(td.refresh_token,env);await env.DB.prepare('INSERT INTO gmail_sender_tokens(id,encrypted_refresh_token,sender_email,updated_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET encrypted_refresh_token=excluded.encrypted_refresh_token,sender_email=excluded.sender_email,updated_at=excluded.updated_at').bind(encrypted,profile.email,new Date().toISOString()).run();return Response.redirect(SITE+'/admin/?gmail=connected#mail',302)}
 if(u.pathname==='/visa'||u.pathname==='/evisa')return Response.redirect(SITE+'/evisa.html',302);
 if(u.pathname==='/admin-mail')return Response.redirect(SITE+'/admin/#mail',302);if(u.pathname==='/admin-visa')return Response.redirect(SITE+'/admin/#evisa',302);
+
+/* ===== SABIL WORKERS / STAFF PORTAL API (/staff-api/*) ===== */
+const STAFF_ROLES=['coordinator','guide','driver','field_crew','evisa_officer'];
+const STAFF_AVAIL=['available','on_assignment','off_duty'];
+const ASGN_STATUSES=['assigned','accepted','in_progress','completed','cancelled'];
+const DIV_ALIAS={discovery:'academy',media:'media-equipment',business:'business-solutions',equipment:'media-equipment',business_solutions:'business-solutions'};
+const normDiv=d=>DIV_ALIAS[String(d||'').toLowerCase()]||String(d||'').toLowerCase();
+const staffDivs=st=>String(st?.divisions||'all').split(',').map(x=>normDiv(x.trim())).filter(Boolean);
+const staffCanEnquiries=st=>!!st&&(st.role==='coordinator'||st.role==='evisa_officer');
+const staffCanEvisa=st=>!!st&&(st.role==='evisa_officer'||(st.role==='coordinator'&&(staffDivs(st).includes('all')||staffDivs(st).includes('travel'))));
+const defaultChecklist=(div)=>{
+  const d=normDiv(div);
+  if(d==='mobility')return [{id:'c1',label:'Vehicle & fuel inspected',done:false},{id:'c2',label:'Driver authorization & insurance verified',done:false},{id:'c3',label:'Pickup point & guest contact confirmed',done:false},{id:'c4',label:'Guest drop-off completed',done:false}];
+  if(d==='outdoor')return [{id:'c1',label:'Regional / desert permits verified',done:false},{id:'c2',label:'4x4 recovery, tents & water reserves checked',done:false},{id:'c3',label:'Satellite comms & safety briefing ready',done:false},{id:'c4',label:'Camp & return completed',done:false}];
+  return [{id:'c1',label:'Permits & itinerary confirmed',done:false},{id:'c2',label:'Vehicle / transport & driver ready',done:false},{id:'c3',label:'Hotel / accommodation confirmed',done:false},{id:'c4',label:'Guest meet & pickup completed',done:false}];
+};
+async function staffSession(req,env){
+  const c=req.headers.get('Cookie')||'',m=c.match(/(?:^|; )sabil_staff=([^;]+)/);
+  if(!m)return null;
+  const h=await sha256hex(decodeURIComponent(m[1]));
+  const row=await env.DB.prepare("SELECT u.id,u.full_name,u.email,u.phone,u.role,u.divisions,u.availability,u.availability_note,u.is_active FROM staff_sessions s JOIN staff_users u ON u.id=s.staff_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.is_active=1").bind(h,new Date().toISOString()).first();
+  return row||null;
+}
+async function issueStaffSession(staffId,env){
+  const t=randomToken(),h=await sha256hex(t),id=crypto.randomUUID(),exp=new Date(Date.now()+604800000).toISOString();
+  await env.DB.prepare('INSERT INTO staff_sessions(id,staff_id,token_hash,expires_at) VALUES(?,?,?,?)').bind(id,staffId,h,exp).run();
+  await env.DB.prepare('UPDATE staff_users SET last_login_at=CURRENT_TIMESTAMP WHERE id=?').bind(staffId).run();
+  return t;
+}
+async function syncBookingFromAssignment(env,asgn,newStatus){
+  if(!asgn?.booking_id)return;
+  if(newStatus==='accepted'){
+    await env.DB.prepare("UPDATE bookings SET status='confirmed',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='requested'").bind(asgn.booking_id).run();
+  }else if(newStatus==='in_progress'){
+    await env.DB.prepare("UPDATE bookings SET status='in_progress',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('requested','confirmed')").bind(asgn.booking_id).run();
+  }else if(newStatus==='completed'){
+    await env.DB.prepare("UPDATE bookings SET status='completed',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status!='cancelled'").bind(asgn.booking_id).run();
+  }
+}
+
+if(u.pathname.startsWith('/staff-api/')){
+  try{
+    if(u.pathname==='/staff-api/login'&&req.method==='POST'){
+      if(!await authRate(req,env,'staff_login',20))return res({error:'Too many sign-in attempts. Please wait a few minutes.'},429);
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      const email=clean(b.email,254).toLowerCase(),password=typeof b.password==='string'?b.password:'';
+      if(!email||!password)return res({error:'Email and password are required.'},400);
+      const uRow=await env.DB.prepare('SELECT * FROM staff_users WHERE lower(email)=? LIMIT 1').bind(email).first();
+      if(!uRow||!uRow.is_active)return res({error:'Invalid staff credentials or account disabled.'},401);
+      const check=await pbkdf2Hash(password,uRow.password_salt,uRow.password_iterations||100000);
+      if(!safeEq(check.hash,uRow.password_hash))return res({error:'Invalid staff credentials.'},401);
+      const tok=await issueStaffSession(uRow.id,env);
+      const profile={id:uRow.id,full_name:uRow.full_name,email:uRow.email,phone:uRow.phone,role:uRow.role,divisions:uRow.divisions,availability:uRow.availability,availability_note:uRow.availability_note,canManageEnquiries:staffCanEnquiries(uRow),canManageEvisa:staffCanEvisa(uRow)};
+      return res({ok:true,staff:profile},200,{'Set-Cookie':'sabil_staff='+encodeURIComponent(tok)+'; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=604800'});
+    }
+    if(u.pathname==='/staff-api/logout'&&req.method==='POST'){
+      const c=req.headers.get('Cookie')||'',m=c.match(/(?:^|; )sabil_staff=([^;]+)/);
+      if(m){const h=await sha256hex(decodeURIComponent(m[1]));await env.DB.prepare('UPDATE staff_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE token_hash=?').bind(h).run()}
+      return res({ok:true},200,{'Set-Cookie':'sabil_staff=; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=0'});
+    }
+    const staff=await staffSession(req,env);
+    if(!staff)return res({error:'Staff sign-in required.'},401);
+
+    if(u.pathname==='/staff-api/me'&&req.method==='GET'){
+      return res({staff:{...staff,canManageEnquiries:staffCanEnquiries(staff),canManageEvisa:staffCanEvisa(staff)}});
+    }
+    if(u.pathname==='/staff-api/availability'&&req.method==='PATCH'){
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      const avail=STAFF_AVAIL.includes(b.availability)?b.availability:staff.availability;
+      const note=b.availability_note!==undefined?clean(b.availability_note,300):staff.availability_note;
+      await env.DB.prepare('UPDATE staff_users SET availability=?,availability_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(avail,note,staff.id).run();
+      return res({ok:true,availability:avail,availability_note:note});
+    }
+    if(u.pathname==='/staff-api/assignments'&&req.method==='GET'){
+      const mineRes=await env.DB.prepare("SELECT a.*,b.booking_number,b.status booking_status,e.subject enquiry_subject FROM staff_assignments a LEFT JOIN bookings b ON b.id=a.booking_id LEFT JOIN enquiries e ON e.id=a.enquiry_id WHERE a.staff_id=? ORDER BY CASE a.status WHEN 'in_progress' THEN 1 WHEN 'accepted' THEN 2 WHEN 'assigned' THEN 3 WHEN 'completed' THEN 4 ELSE 5 END, COALESCE(a.start_date,a.created_at) ASC LIMIT 100").bind(staff.id).all();
+      const mine=mineRes.results||[];
+      const ids=mine.map(x=>x.id);
+      let checkinsByAsgn={};
+      if(ids.length){
+        const ckRes=await env.DB.prepare(`SELECT c.*,u.full_name staff_name FROM staff_checkins c LEFT JOIN staff_users u ON u.id=c.staff_id WHERE c.assignment_id IN (${ids.map(()=>'?').join(',')}) ORDER BY c.created_at DESC LIMIT 200`).bind(...ids).all();
+        for(const r of (ckRes.results||[])){(checkinsByAsgn[r.assignment_id]||(checkinsByAsgn[r.assignment_id]=[])).push(r)}
+      }
+      const enriched=mine.map(a=>{let checklist=[];try{checklist=JSON.parse(a.checklist_json||'[]')}catch{}return {...a,checklist,checkins:checkinsByAsgn[a.id]||[]}});
+      return res({items:enriched});
+    }
+    const asgnM=u.pathname.match(/^\/staff-api\/assignments\/([^/]+)(\/checkin)?$/);
+    if(asgnM&&req.method==='PATCH'&&!asgnM[2]){
+      const row=await env.DB.prepare('SELECT * FROM staff_assignments WHERE id=?').bind(asgnM[1]).first();
+      if(!row)return res({error:'Assignment not found.'},404);
+      if(row.staff_id!==staff.id&&staff.role!=='coordinator')return res({error:'Forbidden.'},403);
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      const nextStatus=b.status!==undefined?b.status:row.status;
+      if(!ASGN_STATUSES.includes(nextStatus))return res({error:'Invalid assignment status.'},400);
+      let nextChecklist=row.checklist_json;
+      if(Array.isArray(b.checklist)){
+        const safeList=b.checklist.slice(0,25).map((it,i)=>({id:clean(String(it.id||('c'+(i+1))),40),label:clean(String(it.label||''),180),done:!!it.done})).filter(it=>it.label);
+        nextChecklist=JSON.stringify(safeList);
+      }
+      const nextNotes=b.field_notes!==undefined?clean(b.field_notes,4000):row.field_notes;
+      await env.DB.prepare('UPDATE staff_assignments SET status=?,checklist_json=?,field_notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(nextStatus,nextChecklist,nextNotes,row.id).run();
+      if(nextStatus!==row.status){
+        await syncBookingFromAssignment(env,row,nextStatus);
+        if(nextStatus==='in_progress'){
+          await env.DB.prepare("UPDATE staff_users SET availability='on_assignment',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(staff.id).run();
+        }
+        await env.DB.prepare("INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message) VALUES(?,?,?,'status',?)").bind(crypto.randomUUID(),row.id,staff.id,'Status updated to '+nextStatus.replace(/_/g,' ')).run();
+      }
+      return res({ok:true,status:nextStatus});
+    }
+    if(asgnM&&req.method==='POST'&&asgnM[2]==='/checkin'){
+      const row=await env.DB.prepare('SELECT * FROM staff_assignments WHERE id=?').bind(asgnM[1]).first();
+      if(!row)return res({error:'Assignment not found.'},404);
+      if(row.staff_id!==staff.id&&staff.role!=='coordinator')return res({error:'Forbidden.'},403);
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      const message=clean(b.message,1500),ctype=clean(b.checkin_type,30)||'update';
+      if(!message)return res({error:'Check-in note is required.'},400);
+      const id=crypto.randomUUID();
+      await env.DB.prepare('INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message) VALUES(?,?,?,?,?)').bind(id,row.id,staff.id,ctype,message).run();
+      await env.DB.prepare('UPDATE staff_assignments SET updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
+      return res({ok:true,id},201);
+    }
+    if(u.pathname==='/staff-api/enquiries'&&req.method==='GET'){
+      if(!staffCanEnquiries(staff))return res({error:'Role does not include enquiry access.'},403);
+      const divs=staffDivs(staff);
+      const allAccess=divs.includes('all');
+      const s=clean(u.searchParams.get('status'),30);
+      let out;
+      if(allAccess){
+        out=await env.DB.prepare("SELECT e.id,e.subject,e.message,e.status,e.assigned_to,e.internal_notes,e.division_id,e.created_at,e.updated_at,c.full_name,c.email,c.phone,d.name_en division_name FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id LEFT JOIN divisions d ON d.id=e.division_id WHERE (?='' OR e.status=?) ORDER BY e.created_at DESC LIMIT 120").bind(s,s).all();
+      }else{
+        out=await env.DB.prepare(`SELECT e.id,e.subject,e.message,e.status,e.assigned_to,e.internal_notes,e.division_id,e.created_at,e.updated_at,c.full_name,c.email,c.phone,d.name_en division_name FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id LEFT JOIN divisions d ON d.id=e.division_id WHERE (?='' OR e.status=?) AND (e.division_id IN (${divs.map(()=>'?').join(',')}) OR e.assigned_to=?) ORDER BY e.created_at DESC LIMIT 120`).bind(s,s,...divs,staff.full_name).all();
+      }
+      return res({items:out.results||[]});
+    }
+    const senqM=u.pathname.match(/^\/staff-api\/enquiries\/([^/]+)$/);
+    if(senqM&&req.method==='PATCH'){
+      if(!staffCanEnquiries(staff))return res({error:'Forbidden.'},403);
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      const allowed=['new','in_review','quoted','accepted','declined','closed'];
+      if(!allowed.includes(b.status))return res({error:'Invalid enquiry status.'},400);
+      const existing=await env.DB.prepare('SELECT id,division_id,assigned_to FROM enquiries WHERE id=?').bind(senqM[1]).first();
+      if(!existing)return res({error:'Enquiry not found.'},404);
+      const divs=staffDivs(staff);
+      if(!divs.includes('all')&&existing.division_id&&!divs.includes(normDiv(existing.division_id))&&existing.assigned_to!==staff.full_name)return res({error:'Out of your division scope.'},403);
+      await env.DB.prepare('UPDATE enquiries SET status=?,internal_notes=?,assigned_to=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,clean(b.internal_notes,5000),staff.full_name,existing.id).run();
+      return res({ok:true,status:b.status,assigned_to:staff.full_name});
+    }
+    if(u.pathname==='/staff-api/evisa'&&req.method==='GET'){
+      if(!staffCanEvisa(staff))return res({error:'Role does not include eVisa desk access.'},403);
+      const out=await env.DB.prepare('SELECT a.id,a.application_number,a.nationality,a.country_of_residence,a.travel_purpose,a.intended_arrival_date,a.intended_departure_date,a.entry_point,a.status,a.authority_reference,a.internal_notes,a.created_at,c.full_name,c.email,c.phone FROM evisa_applications a JOIN customers c ON c.id=a.customer_id ORDER BY a.created_at DESC LIMIT 150').all();
+      return res({items:out.results||[]});
+    }
+    const sevM=u.pathname.match(/^\/staff-api\/evisa\/([^/]+)$/);
+    if(sevM&&req.method==='PATCH'){
+      if(!staffCanEvisa(staff))return res({error:'Forbidden.'},403);
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      const allowed=['under_review','documents_required','ready_for_sponsorship','submitted_to_authority','approved','rejected','withdrawn'];
+      if(!allowed.includes(b.status))return res({error:'Invalid eVisa status.'},400);
+      const app=await env.DB.prepare('SELECT a.*,c.full_name,c.email FROM evisa_applications a LEFT JOIN customers c ON c.id=a.customer_id WHERE a.id=?').bind(sevM[1]).first();
+      if(!app)return res({error:'Application not found.'},404);
+      const authorityRef=clean(b.authority_reference,180)||app.authority_reference||null;
+      let submittedAt=clean(b.submitted_to_authority_at,40)||app.submitted_to_authority_at||null;
+      if(b.status==='submitted_to_authority'){
+        if(!authorityRef)return res({error:'Enter the authority reference before marking as submitted to authority.'},400);
+        if(!submittedAt)submittedAt=new Date().toISOString();
+      }
+      const decisionAt=['approved','rejected'].includes(b.status)?new Date().toISOString():null;
+      const msg=clean(b.message,1000)||('Application status updated to '+b.status.replace(/_/g,' ')+'.');
+      await env.DB.prepare('UPDATE evisa_applications SET status=?,internal_notes=?,authority_reference=?,submitted_to_authority_at=?,decision_at=COALESCE(?,decision_at),updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,clean(b.internal_notes,3000),authorityRef,submittedAt,decisionAt,app.id).run();
+      await env.DB.prepare('INSERT INTO evisa_application_events(id,application_id,event_type,old_status,new_status,message,visible_to_customer,created_by) VALUES(?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),app.id,'status_changed',app.status,b.status,msg,b.visible_to_customer===false?0:1,'staff:'+staff.full_name).run();
+      let emailResult=null;
+      if(b.send_email===true&&b.visible_to_customer!==false&&app.email){
+        const prettyStatus=b.status.replace(/_/g,' ').replace(/\b\w/g,ch=>ch.toUpperCase());
+        const subj=`SABIL Libya eVisa Update — ${app.application_number} (${prettyStatus})`;
+        const body=`Hello ${app.full_name||'Applicant'},\n\nThere is an update on your Libya eVisa application.\n\nReference number: ${app.application_number}\nNew status: ${prettyStatus}${authorityRef?'\nAuthority reference: '+authorityRef:''}\n\nUpdate from SABIL:\n${msg}\n\nView your full application timeline at:\n${SITE}/evisa.html\n\nBest regards,\nSABIL Travel & eVisa Desk`;
+        emailResult=await sendGmail(env,app.email,subj,body);
+      }
+      return res({ok:true,status:b.status,email_sent:!!emailResult?.sent,email_error:emailResult&&!emailResult.sent?emailResult.error:null});
+    }
+    return res({error:'Not found'},404);
+  }catch(e){console.error(e);return res({error:'Staff request failed.'},500)}
+}
+
 if(u.pathname.startsWith('/admin-api/')){if(!await valid(req,env))return res({error:'Unauthorized. Please sign in.'},401);try{if(u.pathname==='/admin-api/evisa'&&req.method==='GET'){const out=await env.DB.prepare('SELECT a.id,a.application_number,a.nationality,a.country_of_residence,a.travel_purpose,a.intended_arrival_date,a.intended_departure_date,a.status,a.payment_status,a.created_at,c.full_name,c.email FROM evisa_applications a JOIN customers c ON c.id=a.customer_id ORDER BY a.created_at DESC LIMIT 300').all();return res({items:out.results})}const evm=u.pathname.match(/^\/admin-api\/evisa\/([^/]+)$/);if(evm&&req.method==='GET'){const id=evm[1],app=await env.DB.prepare('SELECT a.*,c.full_name,c.email,c.phone FROM evisa_applications a JOIN customers c ON c.id=a.customer_id WHERE a.id=?').bind(id).first();if(!app)return res({error:'Application not found.'},404);const [events,documents]=await Promise.all([env.DB.prepare('SELECT event_type,old_status,new_status,message,visible_to_customer,created_at FROM evisa_application_events WHERE application_id=? ORDER BY created_at DESC').bind(id).all(),env.DB.prepare('SELECT id,document_type,original_filename,original_filename AS filename,mime_type,byte_size,verification_status,reviewer_note,created_at FROM evisa_document_records WHERE application_id=? ORDER BY created_at DESC').bind(id).all()]);return res({application:app,events:events.results||[],documents:documents.results||[]})}if(evm&&req.method==='PATCH'){let b;try{b=await req.json()}catch{return res({error:'Invalid update.'},400)}const id=evm[1],allowed=['under_review','documents_required','ready_for_sponsorship','submitted_to_authority','approved','rejected','withdrawn'];if(!allowed.includes(b.status))return res({error:'Invalid eVisa status.'},400);const app=await env.DB.prepare('SELECT a.id,a.application_number,a.status,a.authority_reference,a.submitted_to_authority_at,c.full_name,c.email FROM evisa_applications a LEFT JOIN customers c ON c.id=a.customer_id WHERE a.id=?').bind(id).first();if(!app)return res({error:'Application not found.'},404);const authorityRef=clean(b.authority_reference,180)||app.authority_reference||null;let submittedAt=clean(b.submitted_to_authority_at,40)||app.submitted_to_authority_at||null;if(b.status==='submitted_to_authority'){if(!authorityRef||!submittedAt||Number.isNaN(Date.parse(submittedAt)))return res({error:'Enter the official reference and actual submission date/time before marking this as submitted to the authority.'},400);submittedAt=new Date(submittedAt).toISOString()}const decisionAt=['approved','rejected'].includes(b.status)?new Date().toISOString():null;const msg=clean(b.message,1000)||('Application status updated to '+b.status.replace(/_/g,' ')+'.');await env.DB.prepare('UPDATE evisa_applications SET status=?,internal_notes=?,authority_reference=?,submitted_to_authority_at=?,decision_at=COALESCE(?,decision_at),updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,clean(b.internal_notes,3000),authorityRef,submittedAt,decisionAt,id).run();await env.DB.prepare('INSERT INTO evisa_application_events(id,application_id,event_type,old_status,new_status,message,visible_to_customer,created_by) VALUES(?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),id,'status_changed',app.status,b.status,msg,b.visible_to_customer===false?0:1,'admin').run();let emailResult=null;
 if(b.send_email===true&&b.visible_to_customer!==false&&app.email){
   const prettyStatus=b.status.replace(/_/g,' ').replace(/\b\w/g,ch=>ch.toUpperCase());
@@ -298,4 +481,118 @@ if(pm&&req.method==='PATCH'){
   return res({ok:true});
 }
 
-if(u.pathname==='/admin-api/customers'&&req.method==='GET'){const out=await env.DB.prepare('SELECT c.id,c.full_name,c.email,c.phone,c.created_at,COUNT(e.id) enquiry_count FROM customers c LEFT JOIN enquiries e ON e.customer_id=c.id GROUP BY c.id ORDER BY c.created_at DESC LIMIT 300').all();return res({items:out.results})}return res({error:'Not found'},404)}catch(e){console.error(e);return res({error:'Admin request failed.'},500)}}return res({error:'Not found'},404)}};
+if(u.pathname==='/admin-api/customers'&&req.method==='GET'){const out=await env.DB.prepare('SELECT c.id,c.full_name,c.email,c.phone,c.created_at,COUNT(e.id) enquiry_count FROM customers c LEFT JOIN enquiries e ON e.customer_id=c.id GROUP BY c.id ORDER BY c.created_at DESC LIMIT 300').all();return res({items:out.results})}
+
+/* ===== ADMIN TEAM & DISPATCH MANAGEMENT ===== */
+if(u.pathname==='/admin-api/staff'&&req.method==='GET'){
+  const out=await env.DB.prepare("SELECT u.id,u.full_name,u.email,u.phone,u.role,u.divisions,u.availability,u.availability_note,u.is_active,u.last_login_at,u.created_at,(SELECT COUNT(*) FROM staff_assignments a WHERE a.staff_id=u.id AND a.status IN ('assigned','accepted','in_progress')) active_assignments FROM staff_users u ORDER BY u.is_active DESC, u.created_at DESC LIMIT 200").all();
+  return res({items:out.results||[]});
+}
+if(u.pathname==='/admin-api/staff'&&req.method==='POST'){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  const fullName=clean(b.full_name,120),email=clean(b.email,254).toLowerCase(),phone=clean(b.phone,40)||null;
+  const role=STAFF_ROLES.includes(b.role)?b.role:'guide';
+  const divisions=clean(b.divisions,200)||'all';
+  const password=typeof b.password==='string'?b.password:'';
+  if(fullName.length<2)return res({error:'Full name is required.'},400);
+  if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res({error:'Valid staff email is required.'},400);
+  if(password.length<8||password.length>128)return res({error:'Initial password must be at least 8 characters.'},400);
+  const exists=await env.DB.prepare('SELECT id FROM staff_users WHERE lower(email)=? LIMIT 1').bind(email).first();
+  if(exists)return res({error:'A worker with this email already exists.'},409);
+  const id=crypto.randomUUID(),pw=await pbkdf2Hash(password,null,100000);
+  await env.DB.prepare("INSERT INTO staff_users(id,full_name,email,phone,role,divisions,availability,is_active,password_hash,password_salt,password_iterations) VALUES(?,?,?,?,?,?,'available',1,?,?,?)").bind(id,fullName,email,phone,role,divisions,pw.hash,pw.salt,pw.iterations).run();
+  return res({ok:true,id},201);
+}
+const stfM=u.pathname.match(/^\/admin-api\/staff\/([^/]+)$/);
+if(stfM&&req.method==='PATCH'){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  const row=await env.DB.prepare('SELECT * FROM staff_users WHERE id=?').bind(stfM[1]).first();
+  if(!row)return res({error:'Worker not found.'},404);
+  const fullName=b.full_name!==undefined?(clean(b.full_name,120)||row.full_name):row.full_name;
+  const phone=b.phone!==undefined?(clean(b.phone,40)||null):row.phone;
+  const role=b.role!==undefined&&STAFF_ROLES.includes(b.role)?b.role:row.role;
+  const divisions=b.divisions!==undefined?(clean(b.divisions,200)||'all'):row.divisions;
+  const availability=b.availability!==undefined&&STAFF_AVAIL.includes(b.availability)?b.availability:row.availability;
+  const availNote=b.availability_note!==undefined?clean(b.availability_note,300):row.availability_note;
+  const isActive=b.is_active!==undefined?(b.is_active?1:0):row.is_active;
+  if(typeof b.password==='string'&&b.password.length>0){
+    if(b.password.length<8||b.password.length>128)return res({error:'New password must be 8–128 characters.'},400);
+    const pw=await pbkdf2Hash(b.password,null,100000);
+    await env.DB.prepare('UPDATE staff_users SET full_name=?,phone=?,role=?,divisions=?,availability=?,availability_note=?,is_active=?,password_hash=?,password_salt=?,password_iterations=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(fullName,phone,role,divisions,availability,availNote,isActive,pw.hash,pw.salt,pw.iterations,row.id).run();
+    await env.DB.prepare('UPDATE staff_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE staff_id=? AND revoked_at IS NULL').bind(row.id).run();
+  }else{
+    await env.DB.prepare('UPDATE staff_users SET full_name=?,phone=?,role=?,divisions=?,availability=?,availability_note=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(fullName,phone,role,divisions,availability,availNote,isActive,row.id).run();
+    if(!isActive)await env.DB.prepare('UPDATE staff_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE staff_id=? AND revoked_at IS NULL').bind(row.id).run();
+  }
+  return res({ok:true});
+}
+
+if(u.pathname==='/admin-api/assignments'&&req.method==='GET'){
+  const out=await env.DB.prepare("SELECT a.*,u.full_name staff_name,u.role staff_role,u.availability staff_availability,b.booking_number,b.status booking_status,e.subject enquiry_subject,(SELECT COUNT(*) FROM staff_checkins c WHERE c.assignment_id=a.id) checkin_count FROM staff_assignments a JOIN staff_users u ON u.id=a.staff_id LEFT JOIN bookings b ON b.id=a.booking_id LEFT JOIN enquiries e ON e.id=a.enquiry_id ORDER BY a.created_at DESC LIMIT 200").all();
+  const items=(out.results||[]).map(a=>{let checklist=[];try{checklist=JSON.parse(a.checklist_json||'[]')}catch{}return {...a,checklist}});
+  return res({items});
+}
+if(u.pathname==='/admin-api/assignments'&&req.method==='POST'){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  const staffId=clean(b.staff_id,80);
+  if(!staffId)return res({error:'Select a worker to assign.'},400);
+  const w=await env.DB.prepare('SELECT id,full_name FROM staff_users WHERE id=?').bind(staffId).first();
+  if(!w)return res({error:'Worker not found.'},404);
+  const bookingId=clean(b.booking_id,80)||null,enquiryId=clean(b.enquiry_id,80)||null;
+  let guestName=clean(b.guest_name,120)||null,guestContact=clean(b.guest_contact,160)||null;
+  let startDate=clean(b.start_date,20)||null,endDate=clean(b.end_date,20)||null;
+  let division=clean(b.division,40)||'travel';
+  if(bookingId){
+    const bk=await env.DB.prepare('SELECT b.*,c.full_name,c.email,c.phone FROM bookings b JOIN customers c ON c.id=b.customer_id WHERE b.id=?').bind(bookingId).first();
+    if(bk){
+      if(!guestName)guestName=bk.full_name;
+      if(!guestContact)guestContact=bk.phone||bk.email||null;
+      if(!startDate)startDate=bk.start_date;
+      if(!endDate)endDate=bk.end_date;
+      if(!b.division)division=bk.booking_type||'travel';
+    }
+  }else if(enquiryId){
+    const enq=await env.DB.prepare('SELECT e.*,c.full_name,c.email,c.phone FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id WHERE e.id=?').bind(enquiryId).first();
+    if(enq){
+      if(!guestName)guestName=enq.full_name||null;
+      if(!guestContact)guestContact=enq.phone||enq.email||null;
+      if(!b.division&&enq.division_id)division=enq.division_id;
+    }
+  }
+  const title=clean(b.title,180);
+  if(!title)return res({error:'Job / trip title is required.'},400);
+  const guestCount=Math.max(1,Math.min(500,parseInt(b.guest_count,10)||1));
+  const routeLoc=clean(b.route_location,240)||null,pickup=clean(b.pickup_point,180)||null;
+  const briefNotes=clean(b.brief_notes,3000);
+  let checklist=defaultChecklist(division);
+  if(Array.isArray(b.checklist)&&b.checklist.length){
+    checklist=b.checklist.slice(0,25).map((it,i)=>({id:'c'+(i+1),label:clean(typeof it==='string'?it:it.label,180),done:!!(typeof it==='object'&&it.done)})).filter(x=>x.label);
+  }
+  const id=crypto.randomUUID(),num=stampNum('SBL-JOB-');
+  await env.DB.prepare('INSERT INTO staff_assignments(id,assignment_number,staff_id,booking_id,enquiry_id,division,title,guest_name,guest_contact,guest_count,route_location,pickup_point,start_date,end_date,status,checklist_json,brief_notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,\'assigned\',?,?)').bind(id,num,staffId,bookingId,enquiryId,division,title,guestName,guestContact,guestCount,routeLoc,pickup,startDate,endDate,JSON.stringify(checklist),briefNotes).run();
+  await env.DB.prepare("INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message) VALUES(?,?,?,'dispatched',?)").bind(crypto.randomUUID(),id,staffId,'Dispatched by Admin to '+w.full_name).run();
+  return res({ok:true,id,assignment_number:num},201);
+}
+const admAsgnM=u.pathname.match(/^\/admin-api\/assignments\/([^/]+)(\/checkins)?$/);
+if(admAsgnM&&req.method==='GET'&&admAsgnM[2]==='/checkins'){
+  const out=await env.DB.prepare('SELECT c.*,u.full_name staff_name FROM staff_checkins c LEFT JOIN staff_users u ON u.id=c.staff_id WHERE c.assignment_id=? ORDER BY c.created_at DESC LIMIT 100').bind(admAsgnM[1]).all();
+  return res({items:out.results||[]});
+}
+if(admAsgnM&&req.method==='PATCH'&&!admAsgnM[2]){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  const row=await env.DB.prepare('SELECT * FROM staff_assignments WHERE id=?').bind(admAsgnM[1]).first();
+  if(!row)return res({error:'Assignment not found.'},404);
+  const staffId=b.staff_id!==undefined?(clean(b.staff_id,80)||row.staff_id):row.staff_id;
+  const status=b.status!==undefined&&ASGN_STATUSES.includes(b.status)?b.status:row.status;
+  const briefNotes=b.brief_notes!==undefined?clean(b.brief_notes,3000):row.brief_notes;
+  const routeLoc=b.route_location!==undefined?(clean(b.route_location,240)||null):row.route_location;
+  const pickup=b.pickup_point!==undefined?(clean(b.pickup_point,180)||null):row.pickup_point;
+  await env.DB.prepare('UPDATE staff_assignments SET staff_id=?,status=?,brief_notes=?,route_location=?,pickup_point=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(staffId,status,briefNotes,routeLoc,pickup,row.id).run();
+  if(status!==row.status){
+    await syncBookingFromAssignment(env,row,status);
+    await env.DB.prepare("INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message) VALUES(?,?,?,'status',?)").bind(crypto.randomUUID(),row.id,staffId,'Admin updated status to '+status.replace(/_/g,' ')).run();
+  }
+  return res({ok:true});
+}
+
+return res({error:'Not found'},404)}catch(e){console.error(e);return res({error:'Admin request failed.'},500)}}return res({error:'Not found'},404)}};

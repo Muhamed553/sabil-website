@@ -1,0 +1,112 @@
+*{box-sizing:border-box}
+:root{
+  --navy:#142b35;--navy-deep:#0d1f27;--bronze:#b89b5f;--bronze-light:#e6d5ab;
+  --teal:#2b635a;--ivory:#f5f5f0;--card:#ffffff;--ink:#1b2a30;--muted:#5c6c72;--line:#d8dfdb;
+}
+html,body{margin:0;padding:0;background:var(--ivory);color:var(--ink);font-family:"DM Sans","IBM Plex Sans Arabic",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body[dir=rtl]{font-family:"IBM Plex Sans Arabic","DM Sans",system-ui,sans-serif}
+.hidden{display:none !important}
+.st-wrap{max-width:1160px;margin:0 auto;padding:0 20px}
+
+.st-topbar{position:sticky;top:0;z-index:40;background:var(--navy);color:#fff;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid rgba(184,155,95,.3)}
+.st-brand{display:flex;align-items:center;gap:11px}
+.st-brand img{width:34px;height:34px;border-radius:4px;background:#fff;padding:3px}
+.st-brand strong{display:block;font:800 14px Manrope,"IBM Plex Sans Arabic",sans-serif;letter-spacing:.06em;color:#fff}
+.st-brand strong span{color:var(--bronze-light);font-weight:700}
+.st-brand small{display:block;font-size:10.5px;color:#b8c8ca}
+.st-top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.st-pill-btn{border:1px solid rgba(255,255,255,.24);background:rgba(255,255,255,.07);color:#fff;padding:7px 12px;font:700 11.5px inherit;cursor:pointer;transition:.15s}
+.st-pill-btn:hover{background:rgba(255,255,255,.16);border-color:var(--bronze-light)}
+.st-logout{border-color:rgba(230,213,171,.45);color:var(--bronze-light)}
+
+.st-login-wrap{min-height:calc(100vh - 64px);display:grid;place-items:center;padding:28px 16px}
+.st-login-card{width:100%;max-width:430px;background:#fff;border:1px solid var(--line);padding:32px 28px;box-shadow:0 16px 40px rgba(20,43,53,.08);display:grid;gap:14px}
+.st-kicker{font-size:10px;font-weight:800;letter-spacing:.16em;color:var(--bronze);text-transform:uppercase}
+.st-login-card h1{margin:0;font:800 26px Manrope,"IBM Plex Sans Arabic",sans-serif;color:var(--navy)}
+.st-muted{margin:0;font-size:12.5px;line-height:1.65;color:var(--muted)}
+.st-login-card label,.st-field{display:grid;gap:6px;font-size:11.5px;font-weight:700;color:var(--navy)}
+input,select,textarea{width:100%;border:1px solid #cbd4cf;background:#fff;padding:10px 12px;font:500 13px inherit;color:var(--ink);outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--teal)}
+.st-btn{border:0;padding:11px 16px;font:700 12.5px inherit;cursor:pointer;transition:.15s;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.st-btn:disabled{opacity:.55;cursor:not-allowed}
+.st-btn-primary{background:var(--navy);color:#fff}
+.st-btn-primary:hover:not(:disabled){background:#1c3d4b}
+.st-btn-gold{background:var(--bronze);color:#142b35}
+.st-btn-gold:hover:not(:disabled){background:#c9ad72}
+.st-btn-outline{background:#fff;color:var(--navy);border:1px solid #cbd4cf}
+.st-btn-outline:hover:not(:disabled){border-color:var(--navy);background:#f6f8f6}
+.st-btn-sm{padding:8px 12px;font-size:11.5px}
+.st-err{margin:0;font-size:12px;color:#9e2a22;font-weight:600;min-height:16px}
+
+.st-hero-strip{background:linear-gradient(120deg,var(--navy) 0%,#1c3f4c 100%);color:#fff;padding:24px 0}
+.st-hero-inner{display:grid;grid-template-columns:1fr minmax(300px,430px);gap:22px;align-items:center}
+.st-hero-strip h1{margin:6px 0 4px;font:800 clamp(22px,3vw,30px)/1.2 Manrope,"IBM Plex Sans Arabic",sans-serif;color:#fff}
+.st-hero-sub{margin:0;font-size:12.5px;color:#c7d7d9}
+.st-avail-box{background:rgba(13,31,39,.65);border:1px solid rgba(184,155,95,.36);padding:14px 16px;display:grid;gap:10px}
+.st-avail-label{font-size:10.5px;font-weight:700;color:var(--bronze-light);letter-spacing:.04em}
+.st-avail-pills{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.st-avail-btn{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#dce6e8;padding:8px 6px;font:700 11px inherit;cursor:pointer;transition:.15s}
+.st-avail-btn.active[data-avail="available"]{background:#1e6b52;border-color:#42b38c;color:#fff}
+.st-avail-btn.active[data-avail="on_assignment"]{background:var(--bronze);border-color:var(--bronze-light);color:#142b35}
+.st-avail-btn.active[data-avail="off_duty"]{background:#4a585e;border-color:#8c9ba1;color:#fff}
+.st-avail-note-row{display:flex;gap:8px}
+.st-avail-note-row input{background:rgba(255,255,255,.95);padding:8px 10px;font-size:12px}
+
+.st-tabs-bar{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:59px;z-index:30}
+.st-tabs{display:flex;gap:6px;overflow-x:auto;padding-top:8px}
+.st-tab{border:0;border-bottom:3px solid transparent;background:transparent;padding:11px 14px;font:700 12.5px inherit;color:var(--muted);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
+.st-tab:hover{color:var(--navy)}
+.st-tab.active{color:var(--navy);border-bottom-color:var(--bronze)}
+.st-count{background:#eef2ef;color:var(--navy);font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px}
+.st-tab.active .st-count{background:var(--navy);color:var(--bronze-light)}
+
+.st-content{padding-top:24px;padding-bottom:64px}
+.st-pane-head{margin-bottom:18px}
+.st-pane-head h2{margin:0 0 4px;font:800 20px Manrope,"IBM Plex Sans Arabic",sans-serif;color:var(--navy)}
+.st-cards-grid{display:grid;gap:16px}
+.st-empty{background:#fff;border:1px dashed #c8d2cc;padding:34px 20px;text-align:center;color:var(--muted);font-size:13px}
+
+.st-card{background:#fff;border:1px solid var(--line);padding:20px;display:grid;gap:14px;box-shadow:0 4px 16px rgba(20,43,53,.04)}
+.st-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.st-card-head h3{margin:4px 0 2px;font:800 16.5px Manrope,"IBM Plex Sans Arabic",sans-serif;color:var(--navy)}
+.st-meta-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.st-chip{background:#f2f5f2;color:#33464c;font-size:11px;font-weight:600;padding:4px 9px}
+.st-chip-link{background:#eef5f2;color:var(--teal);border:1px solid #c3dcd3}
+.st-badge{display:inline-block;padding:4px 10px;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em}
+.st-badge-assigned,.st-badge-new,.st-badge-submitted_to_sabil{background:#eef2f7;color:#1e456e}
+.st-badge-accepted,.st-badge-in_review,.st-badge-under_review,.st-badge-ready_for_sponsorship{background:#fef5e1;color:#855b0b}
+.st-badge-in_progress,.st-badge-submitted_to_authority,.st-badge-quoted{background:#e4f2ef;color:#17594c}
+.st-badge-completed,.st-badge-approved{background:#e5f4ea;color:#1b6837}
+.st-badge-cancelled,.st-badge-rejected,.st-badge-declined,.st-badge-documents_required{background:#fdeceb;color:#932820}
+
+.st-status-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.st-step-btn{border:1px solid #cbd4cf;background:#fafbf9;color:var(--navy);padding:9px 10px;font:700 11.5px inherit;cursor:pointer;transition:.15s}
+.st-step-btn:hover{border-color:var(--navy)}
+.st-step-btn.active{background:var(--navy);border-color:var(--navy);color:var(--bronze-light)}
+
+.st-section-box{background:#fafbf9;border:1px solid #e4eae6;padding:13px 14px;display:grid;gap:8px}
+.st-section-title{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--navy);display:flex;justify-content:space-between;align-items:center}
+.st-checklist{display:grid;gap:7px}
+.st-check-row{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--ink);cursor:pointer;padding:4px 0}
+.st-check-row input{width:17px;height:17px;accent-color:var(--teal);flex:0 0 auto;cursor:pointer}
+.st-check-row.done span{text-decoration:line-through;color:var(--muted)}
+
+.st-checkin-row{display:flex;gap:8px}
+.st-log-list{display:grid;gap:6px;max-height:170px;overflow-y:auto}
+.st-log-item{font-size:11.5px;background:#fff;border:1px solid #e6ece8;padding:7px 10px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.st-log-item small{color:var(--muted);font-size:10.5px}
+
+.st-inline-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.st-inline-form .st-wide{grid-column:1/-1}
+.st-checkbox-line{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--navy);cursor:pointer}
+.st-checkbox-line input{width:16px;height:16px;accent-color:var(--navy)}
+
+.st-toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%) translateY(90px);background:var(--navy);color:var(--bronze-light);border:1px solid rgba(184,155,95,.5);padding:11px 18px;font:700 12.5px inherit;box-shadow:0 12px 30px rgba(0,0,0,.28);opacity:0;transition:.25s;z-index:90;pointer-events:none}
+.st-toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+
+@media(max-width:780px){
+  .st-hero-inner,.st-inline-form{grid-template-columns:1fr}
+  .st-status-steps{grid-template-columns:1fr}
+  .st-checkin-row,.st-avail-note-row{flex-direction:column}
+  .st-card{padding:16px 14px}
+}
