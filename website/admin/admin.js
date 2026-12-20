@@ -1523,6 +1523,23 @@ function renderStaffTable() {
   );
 }
 
+function buildWaDispatchUrl(phone, text) {
+  const digits = String(phone || "").replace(/[^0-9]/g, "");
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}
+function jobWaBrief(a) {
+  const nav = a.target_lat != null && a.target_lng != null ? `https://www.google.com/maps/dir/?api=1&destination=${a.target_lat},${a.target_lng}` : "";
+  return [
+    `SABIL Dispatch · ${a.assignment_number}`,
+    `Job: ${a.title}`,
+    a.guest_name ? `Guest: ${a.guest_name} (${a.guest_count || 1} pax)` : "",
+    a.pickup_point ? `Pickup: ${a.pickup_point}` : "",
+    a.target_name ? `Route: ${a.origin_name ? a.origin_name + " → " : ""}${a.target_name}` : (a.route_location ? `Route: ${a.route_location}` : ""),
+    a.start_date ? `Date: ${a.start_date}${a.end_date ? " → " + a.end_date : ""}` : "",
+    nav ? `Directions: ${nav}` : "",
+    `Staff Portal: https://sabil-website.pages.dev/staff/`,
+  ].filter(Boolean).join("\n");
+}
 function renderAssignmentsTable() {
   const wrap = $("#assignmentsTable");
   if (!wrap) return;
@@ -1549,9 +1566,11 @@ function renderAssignmentsTable() {
             ${ASGN_STATUS_LIST.map((st) => `<option value="${st}" ${a.status === st ? "selected" : ""}>${statusLabel(st)}</option>`).join("")}
           </select>
         </td>
-        <td><button class="text-btn" data-asgn-log="${esc(a.id)}" data-asgn-num="${esc(a.assignment_number)}" type="button">Log (${
-        a.checkin_count || 0
-      })</button></td>
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <button class="text-btn" data-asgn-log="${esc(a.id)}" data-asgn-num="${esc(a.assignment_number)}" type="button">Log (${a.checkin_count || 0})</button>
+          <button class="text-btn" data-asgn-notify="${esc(a.id)}" type="button" title="Send email dispatch alert">Email</button>
+          <a class="text-btn" href="${esc(buildWaDispatchUrl(a.staff_phone, jobWaBrief(a)))}" target="_blank" rel="noopener">WhatsApp ↗</a>
+        </div></td>
       </tr>`;
     })
     .join("")}</tbody></table>`;
@@ -1567,6 +1586,20 @@ function renderAssignmentsTable() {
         await loadTeamDesk();
       } catch (err) {
         notify(err.message, true);
+      }
+    })
+  );
+
+  wrap.querySelectorAll("[data-asgn-notify]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        await api(`/admin-api/assignments/${btn.dataset.asgnNotify}/notify`, { method: "POST", body: "{}" });
+        notify("Dispatch email alert sent to worker!");
+      } catch (err) {
+        notify(err.message, true);
+      } finally {
+        btn.disabled = false;
       }
     })
   );
@@ -1670,9 +1703,14 @@ $("#newAsgnForm")?.addEventListener("submit", async (e) => {
         end_date: $("#asgnEnd").value || null,
         brief_notes: $("#asgnBrief").value.trim(),
         checklist: customLines.length ? customLines : undefined,
+        notify_worker: $("#asgnNotifyWorker")?.checked !== false,
       }),
     });
-    notify(`Job ${out.assignment_number} dispatched to worker!`);
+    notify(
+      out.email_sent
+        ? `Job ${out.assignment_number} dispatched & emailed to worker!`
+        : `Job ${out.assignment_number} dispatched!${out.email_error ? " (Email skipped: " + out.email_error + ")" : ""}`
+    );
     $("#newAsgnForm").reset();
     $("#newAsgnPanel").classList.add("hidden");
     await loadTeamDesk();
@@ -1772,7 +1810,7 @@ function renderOverviewTeamRadar() {
           hasTarget
             ? `<div class="ov-team-mission">🎯 ${esc(
                 u.mission_origin_name ? `${u.mission_origin_name} → ${u.mission_target_name}` : u.mission_target_name
-              )}${esc(etaLine)}</div>`
+              )}${u.mission_arrived_at ? `<span class="gps-arrived-tag">✓ ARRIVED</span>` : esc(etaLine)}</div>`
             : `<div class="ov-team-sub">${hasPos ? `📍 ${Number(u.last_lat).toFixed(3)}, ${Number(u.last_lng).toFixed(3)}` : "Click to set mission target or pair Traccar"}</div>`
         }
       </button>`;
@@ -2182,8 +2220,8 @@ function renderGpsRoster() {
         ${
           hasTarget
             ? `<div class="gps-mission-pill">
-                🎯 ${esc(u.mission_origin_name ? `${u.mission_origin_name} → ${u.mission_target_name}` : u.mission_target_name)}
-                ${etaLine ? `<small>${esc(etaLine)}</small>` : ""}
+                🎯 ${esc(u.mission_origin_name ? `${u.mission_origin_name} → ${u.mission_target_name}` : u.mission_target_name)}${u.mission_arrived_at ? `<span class="gps-arrived-tag">✓ ARRIVED ${esc(fmtRelTime(u.mission_arrived_at))}</span>` : ""}
+                ${!u.mission_arrived_at && etaLine ? `<small>${esc(etaLine)}</small>` : ""}
               </div>`
             : ""
         }
@@ -2193,6 +2231,7 @@ function renderGpsRoster() {
           <button type="button" class="text-btn" data-gps-mission="${esc(u.id)}">${hasTarget ? "Edit target" : "+ Set target"}</button>
           <button type="button" class="text-btn" data-gps-traccar="${esc(u.id)}">Traccar setup</button>
           ${gmHref ? `<a class="text-btn" href="${gmHref}" target="_blank" rel="noopener">Maps ↗</a>` : ""}
+          <a class="text-btn" href="${esc(buildWaDispatchUrl(u.phone, `SABIL Operations · ${u.full_name}\n` + (hasTarget ? `Target: ${u.mission_origin_name ? u.mission_origin_name + " → " : ""}${u.mission_target_name}\nDirections: https://www.google.com/maps/dir/?api=1&destination=${u.mission_target_lat},${u.mission_target_lng}\n` : "") + `Staff Portal: https://sabil-website.pages.dev/staff/`))}" target="_blank" rel="noopener">WhatsApp ↗</a>
         </div>
       </div>`;
     })
@@ -2246,7 +2285,7 @@ $("#adminMissionForm")?.addEventListener("submit", async (e) => {
   const btn = $("#admMissionSave");
   btn.disabled = true;
   try {
-    await api(`/admin-api/staff/${staffId}/mission`, {
+    const out = await api(`/admin-api/staff/${staffId}/mission`, {
       method: "PATCH",
       body: JSON.stringify({
         origin_name: origWp ? origWp.en : null,
@@ -2255,9 +2294,14 @@ $("#adminMissionForm")?.addEventListener("submit", async (e) => {
         target_name: targWp.en,
         target_lat: targWp.lat,
         target_lng: targWp.lng,
+        notify_worker: $("#admMissionNotify")?.checked !== false,
       }),
     });
-    notify(`Mission target updated to ${targWp.en}!`);
+    notify(
+      out.email_sent
+        ? `Mission target updated to ${targWp.en} & emailed to worker!`
+        : `Mission target updated to ${targWp.en}!`
+    );
     $("#adminMissionDrawer").classList.add("hidden");
     await loadTeamLocations(false);
     focusWorkerOnMap(staffId);

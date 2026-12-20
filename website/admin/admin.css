@@ -228,4 +228,5 @@ footer{padding:20px 0;color:#95a09f;font-size:10px}
 .adm-modal-actions{display:flex;justify-content:flex-end;gap:8px}
 .btn.danger{background:#9e2a22;color:#fff;border-color:#9e2a22}
 .btn.danger:hover{background:#7e201a}
+.gps-arrived-tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:99px;background:#1d8a58;color:#fff;font-size:9.5px;font-weight:800;letter-spacing:.04em}
 

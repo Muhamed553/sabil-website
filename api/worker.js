@@ -185,7 +185,7 @@ async function staffSession(req,env){
   const c=req.headers.get('Cookie')||'',m=c.match(/(?:^|; )sabil_staff=([^;]+)/);
   if(!m)return null;
   const h=await sha256hex(decodeURIComponent(m[1]));
-  const row=await env.DB.prepare("SELECT u.id,u.full_name,u.email,u.phone,u.role,u.divisions,u.availability,u.availability_note,u.is_active,u.gps_token,u.gps_sharing,u.last_lat,u.last_lng,u.last_accuracy,u.last_speed_kmh,u.last_heading,u.last_battery,u.last_gps_source,u.last_gps_at,u.mission_origin_name,u.mission_origin_lat,u.mission_origin_lng,u.mission_target_name,u.mission_target_lat,u.mission_target_lng,u.mission_assignment_id,u.mission_updated_at FROM staff_sessions s JOIN staff_users u ON u.id=s.staff_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.is_active=1").bind(h,new Date().toISOString()).first();
+  const row=await env.DB.prepare("SELECT u.id,u.full_name,u.email,u.phone,u.role,u.divisions,u.availability,u.availability_note,u.is_active,u.gps_token,u.gps_sharing,u.last_lat,u.last_lng,u.last_accuracy,u.last_speed_kmh,u.last_heading,u.last_battery,u.last_gps_source,u.last_gps_at,u.mission_origin_name,u.mission_origin_lat,u.mission_origin_lng,u.mission_target_name,u.mission_target_lat,u.mission_target_lng,u.mission_assignment_id,u.mission_updated_at,u.mission_arrived_at FROM staff_sessions s JOIN staff_users u ON u.id=s.staff_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.is_active=1").bind(h,new Date().toISOString()).first();
   return row||null;
 }
 async function issueStaffSession(staffId,env){
@@ -232,7 +232,63 @@ if(u.pathname==='/api/vehicles'&&req.method==='GET'){
 const makeGpsToken=()=>'sbl_'+crypto.randomUUID().replace(/-/g,'').slice(0,16);
 const parseCoord=(v,min,max)=>{if(v===null||v===undefined||v==='')return null;const n=Number(v);return Number.isFinite(n)&&n>=min&&n<=max?n:null;};
 const parseOptNum=(v,min,max)=>{if(v===null||v===undefined||v==='')return null;const n=Number(v);return Number.isFinite(n)&&n>=min&&n<=max?Math.round(n*10)/10:null;};
-async function recordStaffPing(env,staffId,p){
+const OPS_ALERT_EMAIL='leptisplatform@gmail.com';
+function haversineKm(a1,o1,a2,o2){
+  const R=6371,dLat=(a2-a1)*Math.PI/180,dLng=(o2-o1)*Math.PI/180;
+  const s=Math.sin(dLat/2)**2+Math.cos(a1*Math.PI/180)*Math.cos(a2*Math.PI/180)*Math.sin(dLng/2)**2;
+  return 2*R*Math.atan2(Math.sqrt(s),Math.sqrt(1-s));
+}
+function formatDispatchEmail(w,a){
+  const nav=a.target_lat!=null&&a.target_lng!=null?('https://www.google.com/maps/dir/?api=1&destination='+a.target_lat+','+a.target_lng):'';
+  const routeTxt=a.origin_name&&a.target_name?(a.origin_name+' -> '+a.target_name):(a.route_location||a.target_name||'TBD');
+  const subj='SABIL Dispatch: '+a.assignment_number+' — '+a.title;
+  const body=[
+    'Hello '+w.full_name+' / مرحباً '+w.full_name+'،',
+    '',
+    'A new SABIL operational assignment has been dispatched to you:',
+    'تم إسناد مهمة تشغيلية جديدة إليك من إدارة سبيل:',
+    '',
+    'Job Reference / رقم المهمة: '+a.assignment_number,
+    'Title / العنوان: '+a.title,
+    'Division / القطاع: '+a.division,
+    a.start_date?('Schedule / الموعد: '+a.start_date+(a.end_date?' -> '+a.end_date:'')):'',
+    a.guest_name?('Guest / العميل: '+a.guest_name+' ('+(a.guest_count||1)+' pax)'):'',
+    a.guest_contact?('Guest Contact / التواصل: '+a.guest_contact):'',
+    a.pickup_point?('Pickup / نقطة الالتقاء: '+a.pickup_point):'',
+    'Route / المسار والوجهة: '+routeTxt,
+    nav?('Google Maps Navigation / التوجيه بالخرائط: '+nav):'',
+    a.brief_notes?('
+Operational Brief / تفاصيل المهمة:
+'+a.brief_notes):'',
+    '',
+    'Open Staff Portal to accept & track live GPS / افتح بوابة الفريق للقبول والتتبع:',
+    SITE+'/staff/',
+    '',
+    'SABIL Operations Desk · +218 91 064 0201'
+  ].filter(Boolean).join('
+');
+  return {subj,body};
+}
+function formatMissionEmail(w,oName,tName,tLat,tLng){
+  const nav='https://www.google.com/maps/dir/?api=1&destination='+tLat+','+tLng;
+  const subj='SABIL Mission Target: '+(oName?oName+' -> ':'')+tName;
+  const body=[
+    'Hello '+w.full_name+' / مرحباً '+w.full_name+'،',
+    '',
+    'SABIL Operations updated your live mission destination:',
+    'قامت غرفة عمليات سبيل بتحديث وجهتك الحالية على خريطة التتبع:',
+    '',
+    oName?('Departure / الانطلاق: '+oName):'',
+    'Target Destination / الوجهة المستهدفة: '+tName,
+    'Google Maps Directions / التوجيه بالخرائط: '+nav,
+    '',
+    'Staff Portal / بوابة الفريق: '+SITE+'/staff/',
+    'SABIL Operations Desk · +218 91 064 0201'
+  ].filter(Boolean).join('
+');
+  return {subj,body};
+}
+async function recordStaffPing(env,staffId,p,ctx){
   const lat=parseCoord(p.lat,-90,90),lng=parseCoord(p.lng,-180,180);
   if(lat===null||lng===null)return null;
   const acc=parseOptNum(p.accuracy,0,50000);
@@ -256,7 +312,32 @@ async function recordStaffPing(env,staffId,p){
       await env.DB.prepare("DELETE FROM staff_locations WHERE recorded_at < datetime('now','-30 days')").run();
     }
   }
-  return {lat,lng,accuracy:acc,speed_kmh:spd,heading:hdg,battery:batt,source:src,recorded_at:nowIso};
+  let arrived=false;
+  try{
+    const mu=await env.DB.prepare("SELECT full_name,mission_target_name,mission_target_lat,mission_target_lng,mission_assignment_id,mission_arrived_at FROM staff_users WHERE id=?").bind(staffId).first();
+    if(mu&&mu.mission_target_name&&mu.mission_target_lat!=null&&mu.mission_target_lng!=null&&!mu.mission_arrived_at){
+      const distKm=haversineKm(lat,lng,Number(mu.mission_target_lat),Number(mu.mission_target_lng));
+      if(distKm<=0.65){
+        arrived=true;
+        const distM=Math.round(distKm*1000);
+        await env.DB.prepare("UPDATE staff_users SET mission_arrived_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(nowIso,staffId).run();
+        if(mu.mission_assignment_id){
+          await env.DB.prepare("INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message,lat,lng) VALUES(?,?,?,'arrival',?,?,?)").bind(crypto.randomUUID(),mu.mission_assignment_id,staffId,'Auto-detected GPS arrival at '+mu.mission_target_name+' (within '+distM+'m)',lat,lng).run();
+        }
+        await env.DB.prepare("INSERT INTO admin_audit_log(id,actor,action,target_type,target_id,summary,ip_hash) VALUES(?,'gps','mission_arrived','staff',?,?,'geofence')").bind(crypto.randomUUID(),staffId,mu.full_name+' arrived at '+mu.mission_target_name+' ('+distM+'m)').run();
+        const alertSubj='SABIL GPS Arrival: '+mu.full_name+' reached '+mu.mission_target_name;
+        const alertBody='Automatic Geofence Arrival Alert
+
+Worker: '+mu.full_name+'
+Destination: '+mu.mission_target_name+'
+Distance to pin: '+distM+'m
+Time (UTC): '+nowIso+'
+Live Map: '+SITE+'/admin/#livemap';
+        if(ctx?.waitUntil)ctx.waitUntil(sendGmail(env,OPS_ALERT_EMAIL,alertSubj,alertBody));
+      }
+    }
+  }catch(e){console.error('geofence',e);}
+  return {lat,lng,accuracy:acc,speed_kmh:spd,heading:hdg,battery:batt,source:src,recorded_at:nowIso,arrived};
 }
 
 if(u.pathname==='/gps/traccar'&&(req.method==='GET'||req.method==='POST')){
@@ -284,7 +365,7 @@ if(u.pathname==='/gps/traccar'&&(req.method==='GET'||req.method==='POST')){
     const accuracy=q('accuracy')??q('hdop')??bodyObj.location?.coords?.accuracy;
     let batt=q('batt')??q('battery')??bodyObj.location?.battery?.level;
     if(batt!==undefined&&batt!==null&&batt!==''&&Number(batt)>0&&Number(batt)<=1)batt=Number(batt)*100;
-    const saved=await recordStaffPing(env,w.id,{lat,lng,accuracy,speed_kmh:speedKmh,heading,battery:batt,source:'traccar',assignment_id:w.mission_assignment_id});
+    const saved=await recordStaffPing(env,w.id,{lat,lng,accuracy,speed_kmh:speedKmh,heading,battery:batt,source:'traccar',assignment_id:w.mission_assignment_id},ctx);
     if(!saved)return new Response('Invalid coordinates',{status:400});
     return new Response('OK',{status:200,headers:{'Content-Type':'text/plain; charset=utf-8'}});
   }catch(e){console.error(e);return new Response('Error',{status:500})}
@@ -300,7 +381,7 @@ if(u.pathname==='/gps/owntracks'&&req.method==='POST'){
     const w=await env.DB.prepare("SELECT id,is_active,mission_assignment_id FROM staff_users WHERE gps_token=? LIMIT 1").bind(tok).first();
     if(!w||!w.is_active)return res({error:'Invalid token'},403);
     if(b._type==='location'||(b.lat!==undefined&&b.lon!==undefined)){
-      await recordStaffPing(env,w.id,{lat:b.lat,lng:b.lon??b.lng,accuracy:b.acc,speed_kmh:b.vel,heading:b.cog,battery:b.batt,source:'owntracks',assignment_id:w.mission_assignment_id});
+      await recordStaffPing(env,w.id,{lat:b.lat,lng:b.lon??b.lng,accuracy:b.acc,speed_kmh:b.vel,heading:b.cog,battery:b.batt,source:'owntracks',assignment_id:w.mission_assignment_id},ctx);
     }
     return new Response('[]',{status:200,headers:{'Content-Type':'application/json'}});
   }catch(e){console.error(e);return res({error:'GPS error'},500)}
@@ -347,7 +428,7 @@ if(u.pathname.startsWith('/staff-api/')){
     }
     if(u.pathname==='/staff-api/gps/ping'&&req.method==='POST'){
       let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
-      const saved=await recordStaffPing(env,staff.id,{lat:b.lat,lng:b.lng??b.lon,accuracy:b.accuracy,speed_kmh:b.speed_kmh,heading:b.heading,battery:b.battery,source:'web',assignment_id:b.assignment_id||staff.mission_assignment_id});
+      const saved=await recordStaffPing(env,staff.id,{lat:b.lat,lng:b.lng??b.lon,accuracy:b.accuracy,speed_kmh:b.speed_kmh,heading:b.heading,battery:b.battery,source:'web',assignment_id:b.assignment_id||staff.mission_assignment_id},ctx);
       if(!saved)return res({error:'Valid GPS coordinates are required.'},400);
       return res({ok:true,ping:saved});
     }
@@ -358,14 +439,14 @@ if(u.pathname.startsWith('/staff-api/')){
     if(u.pathname==='/staff-api/mission'&&req.method==='POST'){
       let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
       if(b.clear){
-        await env.DB.prepare('UPDATE staff_users SET mission_origin_name=NULL,mission_origin_lat=NULL,mission_origin_lng=NULL,mission_target_name=NULL,mission_target_lat=NULL,mission_target_lng=NULL,mission_assignment_id=NULL,mission_updated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(staff.id).run();
+        await env.DB.prepare('UPDATE staff_users SET mission_origin_name=NULL,mission_origin_lat=NULL,mission_origin_lng=NULL,mission_target_name=NULL,mission_target_lat=NULL,mission_target_lng=NULL,mission_assignment_id=NULL,mission_arrived_at=NULL,mission_updated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(staff.id).run();
         return res({ok:true,cleared:true});
       }
       const oName=clean(b.origin_name,120)||null,oLat=parseCoord(b.origin_lat,-90,90),oLng=parseCoord(b.origin_lng,-180,180);
       const tName=clean(b.target_name,120)||null,tLat=parseCoord(b.target_lat,-90,90),tLng=parseCoord(b.target_lng,-180,180);
       const asgnId=clean(b.assignment_id,80)||null;
       if(!tName||tLat===null||tLng===null)return res({error:'Select a valid mission destination.'},400);
-      await env.DB.prepare('UPDATE staff_users SET mission_origin_name=?,mission_origin_lat=?,mission_origin_lng=?,mission_target_name=?,mission_target_lat=?,mission_target_lng=?,mission_assignment_id=?,mission_updated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(oName,oLat,oLng,tName,tLat,tLng,asgnId,staff.id).run();
+      await env.DB.prepare('UPDATE staff_users SET mission_origin_name=?,mission_origin_lat=?,mission_origin_lng=?,mission_target_name=?,mission_target_lat=?,mission_target_lng=?,mission_assignment_id=?,mission_arrived_at=NULL,mission_updated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(oName,oLat,oLng,tName,tLat,tLng,asgnId,staff.id).run();
       return res({ok:true,mission:{origin_name:oName,origin_lat:oLat,origin_lng:oLng,target_name:tName,target_lat:tLat,target_lng:tLng,assignment_id:asgnId}});
     }
     if(u.pathname==='/staff-api/assignments'&&req.method==='GET'){
@@ -399,14 +480,19 @@ if(u.pathname.startsWith('/staff-api/')){
         await syncBookingFromAssignment(env,row,nextStatus);
         if(nextStatus==='in_progress'){
           if(row.target_name&&row.target_lat!==null&&row.target_lng!==null){
-            await env.DB.prepare("UPDATE staff_users SET availability='on_assignment',mission_origin_name=?,mission_origin_lat=?,mission_origin_lng=?,mission_target_name=?,mission_target_lat=?,mission_target_lng=?,mission_assignment_id=?,mission_updated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.origin_name||null,row.origin_lat??null,row.origin_lng??null,row.target_name,row.target_lat,row.target_lng,row.id,row.staff_id).run();
+            await env.DB.prepare("UPDATE staff_users SET availability='on_assignment',mission_origin_name=?,mission_origin_lat=?,mission_origin_lng=?,mission_target_name=?,mission_target_lat=?,mission_target_lng=?,mission_assignment_id=?,mission_arrived_at=NULL,mission_updated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.origin_name||null,row.origin_lat??null,row.origin_lng??null,row.target_name,row.target_lat,row.target_lng,row.id,row.staff_id).run();
           }else{
             await env.DB.prepare("UPDATE staff_users SET availability='on_assignment',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.staff_id).run();
           }
         }else if(nextStatus==='completed'||nextStatus==='cancelled'){
-          await env.DB.prepare("UPDATE staff_users SET mission_origin_name=NULL,mission_origin_lat=NULL,mission_origin_lng=NULL,mission_target_name=NULL,mission_target_lat=NULL,mission_target_lng=NULL,mission_assignment_id=NULL,mission_updated_at=CURRENT_TIMESTAMP WHERE id=? AND mission_assignment_id=?").bind(row.staff_id,row.id).run();
+          await env.DB.prepare("UPDATE staff_users SET mission_origin_name=NULL,mission_origin_lat=NULL,mission_origin_lng=NULL,mission_target_name=NULL,mission_target_lat=NULL,mission_target_lng=NULL,mission_assignment_id=NULL,mission_arrived_at=NULL,mission_updated_at=CURRENT_TIMESTAMP WHERE id=? AND mission_assignment_id=?").bind(row.staff_id,row.id).run();
         }
         await env.DB.prepare("INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message) VALUES(?,?,?,'status',?)").bind(crypto.randomUUID(),row.id,staff.id,'Status updated to '+nextStatus.replace(/_/g,' ')).run();
+        if(['accepted','in_progress','completed'].includes(nextStatus)&&ctx?.waitUntil){
+          const stSubj='SABIL Field Update: '+row.assignment_number+' -> '+nextStatus.replace(/_/g,' ').toUpperCase();
+          const stBody='Worker: '+staff.full_name+' ('+staff.role+')\nJob: '+row.assignment_number+' — '+row.title+'\nNew Status: '+nextStatus.replace(/_/g,' ')+'\nRoute: '+(row.route_location||row.target_name||'—')+'\n\nOpen Admin Dispatch: '+SITE+'/admin/#team\nLive Map: '+SITE+'/admin/#livemap';
+          ctx.waitUntil(sendGmail(env,OPS_ALERT_EMAIL,stSubj,stBody));
+        }
       }
       return res({ok:true,status:nextStatus});
     }
@@ -421,7 +507,7 @@ if(u.pathname.startsWith('/staff-api/')){
       const cLat=parseCoord(b.lat,-90,90),cLng=parseCoord(b.lng,-180,180);
       await env.DB.prepare('INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message,lat,lng) VALUES(?,?,?,?,?,?,?)').bind(id,row.id,staff.id,ctype,message,cLat,cLng).run();
       await env.DB.prepare('UPDATE staff_assignments SET updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
-      if(cLat!==null&&cLng!==null){await recordStaffPing(env,staff.id,{lat:cLat,lng:cLng,accuracy:b.accuracy,source:'checkin',assignment_id:row.id});}
+      if(cLat!==null&&cLng!==null){await recordStaffPing(env,staff.id,{lat:cLat,lng:cLng,accuracy:b.accuracy,source:'checkin',assignment_id:row.id},ctx);}
       return res({ok:true,id},201);
     }
     if(u.pathname==='/staff-api/enquiries'&&req.method==='GET'){
@@ -714,7 +800,7 @@ if(stfM&&req.method==='PATCH'){
 
 
 if(u.pathname==='/admin-api/team/locations'&&req.method==='GET'){
-  const out=await env.DB.prepare("SELECT u.id,u.full_name,u.email,u.phone,u.role,u.divisions,u.availability,u.availability_note,u.is_active,u.gps_token,u.gps_sharing,u.last_lat,u.last_lng,u.last_accuracy,u.last_speed_kmh,u.last_heading,u.last_battery,u.last_gps_source,u.last_gps_at,u.mission_origin_name,u.mission_origin_lat,u.mission_origin_lng,u.mission_target_name,u.mission_target_lat,u.mission_target_lng,u.mission_assignment_id,u.mission_updated_at,(SELECT a.title FROM staff_assignments a WHERE a.id=u.mission_assignment_id LIMIT 1) mission_title,(SELECT a.assignment_number FROM staff_assignments a WHERE a.id=u.mission_assignment_id LIMIT 1) mission_number FROM staff_users u WHERE u.is_active=1 ORDER BY CASE WHEN u.last_gps_at IS NOT NULL THEN 0 ELSE 1 END, u.last_gps_at DESC, u.full_name ASC LIMIT 200").all();
+  const out=await env.DB.prepare("SELECT u.id,u.full_name,u.email,u.phone,u.role,u.divisions,u.availability,u.availability_note,u.is_active,u.gps_token,u.gps_sharing,u.last_lat,u.last_lng,u.last_accuracy,u.last_speed_kmh,u.last_heading,u.last_battery,u.last_gps_source,u.last_gps_at,u.mission_origin_name,u.mission_origin_lat,u.mission_origin_lng,u.mission_target_name,u.mission_target_lat,u.mission_target_lng,u.mission_assignment_id,u.mission_updated_at,u.mission_arrived_at,(SELECT a.title FROM staff_assignments a WHERE a.id=u.mission_assignment_id LIMIT 1) mission_title,(SELECT a.assignment_number FROM staff_assignments a WHERE a.id=u.mission_assignment_id LIMIT 1) mission_number FROM staff_users u WHERE u.is_active=1 ORDER BY CASE WHEN u.last_gps_at IS NOT NULL THEN 0 ELSE 1 END, u.last_gps_at DESC, u.full_name ASC LIMIT 200").all();
   return res({items:out.results||[],traccar_url:API_ORIGIN+'/gps/traccar',server_time:new Date().toISOString()});
 }
 const trailM=u.pathname.match(/^\/admin-api\/team\/locations\/([^/]+)\/trail$/);
@@ -727,18 +813,23 @@ if(trailM&&req.method==='GET'){
 const stfMissionM=u.pathname.match(/^\/admin-api\/staff\/([^/]+)\/(mission|gps-token)$/);
 if(stfMissionM&&stfMissionM[2]==='mission'&&req.method==='PATCH'){
   let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
-  const row=await env.DB.prepare('SELECT id FROM staff_users WHERE id=?').bind(stfMissionM[1]).first();
+  const row=await env.DB.prepare('SELECT id,full_name,email,phone FROM staff_users WHERE id=?').bind(stfMissionM[1]).first();
   if(!row)return res({error:'Worker not found.'},404);
   if(b.clear){
-    await env.DB.prepare('UPDATE staff_users SET mission_origin_name=NULL,mission_origin_lat=NULL,mission_origin_lng=NULL,mission_target_name=NULL,mission_target_lat=NULL,mission_target_lng=NULL,mission_assignment_id=NULL,mission_updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
+    await env.DB.prepare('UPDATE staff_users SET mission_origin_name=NULL,mission_origin_lat=NULL,mission_origin_lng=NULL,mission_target_name=NULL,mission_target_lat=NULL,mission_target_lng=NULL,mission_assignment_id=NULL,mission_arrived_at=NULL,mission_updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
     return res({ok:true,cleared:true});
   }
   const oName=clean(b.origin_name,120)||null,oLat=parseCoord(b.origin_lat,-90,90),oLng=parseCoord(b.origin_lng,-180,180);
   const tName=clean(b.target_name,120)||null,tLat=parseCoord(b.target_lat,-90,90),tLng=parseCoord(b.target_lng,-180,180);
   if(!tName||tLat===null||tLng===null)return res({error:'Mission destination name and valid coordinates are required.'},400);
-  await env.DB.prepare('UPDATE staff_users SET mission_origin_name=?,mission_origin_lat=?,mission_origin_lng=?,mission_target_name=?,mission_target_lat=?,mission_target_lng=?,mission_updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(oName,oLat,oLng,tName,tLat,tLng,row.id).run();
+  await env.DB.prepare('UPDATE staff_users SET mission_origin_name=?,mission_origin_lat=?,mission_origin_lng=?,mission_target_name=?,mission_target_lat=?,mission_target_lng=?,mission_arrived_at=NULL,mission_updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(oName,oLat,oLng,tName,tLat,tLng,row.id).run();
   await logAdminAudit(env,req,'mission_updated','staff',row.id,'Set mission target: '+(oName?oName+' -> ':'')+tName);
-  return res({ok:true});
+  let emailRes={sent:false,skipped:true};
+  if(b.notify_worker!==false&&row.email){
+    const m=formatMissionEmail(row,oName,tName,tLat,tLng);
+    emailRes=await sendGmail(env,row.email,m.subj,m.body);
+  }
+  return res({ok:true,email_sent:!!emailRes.sent,email_error:emailRes.sent?null:(emailRes.error||null)});
 }
 if(stfMissionM&&stfMissionM[2]==='gps-token'&&req.method==='POST'){
   const row=await env.DB.prepare('SELECT id FROM staff_users WHERE id=?').bind(stfMissionM[1]).first();
@@ -749,7 +840,7 @@ if(stfMissionM&&stfMissionM[2]==='gps-token'&&req.method==='POST'){
   return res({ok:true,gps_token:nextTok,traccar_url:API_ORIGIN+'/gps/traccar'});
 }
 if(u.pathname==='/admin-api/assignments'&&req.method==='GET'){
-  const out=await env.DB.prepare("SELECT a.*,u.full_name staff_name,u.role staff_role,u.availability staff_availability,b.booking_number,b.status booking_status,e.subject enquiry_subject,(SELECT COUNT(*) FROM staff_checkins c WHERE c.assignment_id=a.id) checkin_count FROM staff_assignments a JOIN staff_users u ON u.id=a.staff_id LEFT JOIN bookings b ON b.id=a.booking_id LEFT JOIN enquiries e ON e.id=a.enquiry_id ORDER BY a.created_at DESC LIMIT 200").all();
+  const out=await env.DB.prepare("SELECT a.*,u.full_name staff_name,u.role staff_role,u.phone staff_phone,u.email staff_email,u.availability staff_availability,b.booking_number,b.status booking_status,e.subject enquiry_subject,(SELECT COUNT(*) FROM staff_checkins c WHERE c.assignment_id=a.id) checkin_count FROM staff_assignments a JOIN staff_users u ON u.id=a.staff_id LEFT JOIN bookings b ON b.id=a.booking_id LEFT JOIN enquiries e ON e.id=a.enquiry_id ORDER BY a.created_at DESC LIMIT 200").all();
   const items=(out.results||[]).map(a=>{let checklist=[];try{checklist=JSON.parse(a.checklist_json||'[]')}catch{}return {...a,checklist}});
   return res({items});
 }
@@ -757,7 +848,7 @@ if(u.pathname==='/admin-api/assignments'&&req.method==='POST'){
   let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
   const staffId=clean(b.staff_id,80);
   if(!staffId)return res({error:'Select a worker to assign.'},400);
-  const w=await env.DB.prepare('SELECT id,full_name FROM staff_users WHERE id=?').bind(staffId).first();
+  const w=await env.DB.prepare('SELECT id,full_name,email,phone FROM staff_users WHERE id=?').bind(staffId).first();
   if(!w)return res({error:'Worker not found.'},404);
   const bookingId=clean(b.booking_id,80)||null,enquiryId=clean(b.enquiry_id,80)||null;
   let guestName=clean(b.guest_name,120)||null,guestContact=clean(b.guest_contact,160)||null;
@@ -794,13 +885,27 @@ if(u.pathname==='/admin-api/assignments'&&req.method==='POST'){
   const id=crypto.randomUUID(),num=stampNum('SBL-JOB-');
   await env.DB.prepare("INSERT INTO staff_assignments(id,assignment_number,staff_id,booking_id,enquiry_id,division,title,guest_name,guest_contact,guest_count,route_location,pickup_point,start_date,end_date,status,checklist_json,brief_notes,origin_name,origin_lat,origin_lng,target_name,target_lat,target_lng) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'assigned',?,?,?,?,?,?,?,?)").bind(id,num,staffId,bookingId,enquiryId,division,title,guestName,guestContact,guestCount,routeLoc||(oName&&tName?oName+' -> '+tName:tName),pickup,startDate,endDate,JSON.stringify(checklist),briefNotes,oName,oLat,oLng,tName,tLat,tLng).run();
   if(tName&&tLat!==null&&tLng!==null){
-    await env.DB.prepare("UPDATE staff_users SET mission_origin_name=?,mission_origin_lat=?,mission_origin_lng=?,mission_target_name=?,mission_target_lat=?,mission_target_lng=?,mission_assignment_id=?,mission_updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(oName,oLat,oLng,tName,tLat,tLng,id,staffId).run();
+    await env.DB.prepare("UPDATE staff_users SET mission_origin_name=?,mission_origin_lat=?,mission_origin_lng=?,mission_target_name=?,mission_target_lat=?,mission_target_lng=?,mission_assignment_id=?,mission_arrived_at=NULL,mission_updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(oName,oLat,oLng,tName,tLat,tLng,id,staffId).run();
   }
   await env.DB.prepare("INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message) VALUES(?,?,?,'dispatched',?)").bind(crypto.randomUUID(),id,staffId,'Dispatched by Admin to '+w.full_name+(tName?' (Target: '+tName+')':'')).run();
   await logAdminAudit(env,req,'assignment_dispatched','assignment',id,'Dispatched '+num+' ('+title+') to '+w.full_name);
-  return res({ok:true,id,assignment_number:num},201);
+  let emailRes={sent:false,skipped:true};
+  if(b.notify_worker!==false&&w.email){
+    const em=formatDispatchEmail(w,{assignment_number:num,title,division,start_date:startDate,end_date:endDate,guest_name:guestName,guest_contact:guestContact,guest_count:guestCount,pickup_point:pickup,route_location:routeLoc,origin_name:oName,target_name:tName,target_lat:tLat,target_lng:tLng,brief_notes:briefNotes});
+    emailRes=await sendGmail(env,w.email,em.subj,em.body);
+  }
+  return res({ok:true,id,assignment_number:num,email_sent:!!emailRes.sent,email_error:emailRes.sent?null:(emailRes.error||null)},201);
 }
-const admAsgnM=u.pathname.match(/^\/admin-api\/assignments\/([^/]+)(\/checkins)?$/);
+const admAsgnM=u.pathname.match(/^\/admin-api\/assignments\/([^/]+)(\/checkins|\/notify)?$/);
+if(admAsgnM&&req.method==='POST'&&admAsgnM[2]==='/notify'){
+  const row=await env.DB.prepare('SELECT a.*,u.full_name,u.email,u.phone FROM staff_assignments a JOIN staff_users u ON u.id=a.staff_id WHERE a.id=?').bind(admAsgnM[1]).first();
+  if(!row)return res({error:'Assignment not found.'},404);
+  if(!row.email)return res({error:'Worker has no email address.'},400);
+  const em=formatDispatchEmail({full_name:row.full_name,email:row.email,phone:row.phone},row);
+  const out=await sendGmail(env,row.email,em.subj,em.body);
+  if(out.sent)await logAdminAudit(env,req,'dispatch_notified','assignment',row.id,'Re-sent dispatch email for '+row.assignment_number+' to '+row.full_name);
+  return res({ok:!!out.sent,email_sent:!!out.sent,error:out.sent?null:(out.error||'Email not sent.')},out.sent?200:502);
+}
 if(admAsgnM&&req.method==='GET'&&admAsgnM[2]==='/checkins'){
   const out=await env.DB.prepare('SELECT c.*,u.full_name staff_name FROM staff_checkins c LEFT JOIN staff_users u ON u.id=c.staff_id WHERE c.assignment_id=? ORDER BY c.created_at DESC LIMIT 100').bind(admAsgnM[1]).all();
   return res({items:out.results||[]});

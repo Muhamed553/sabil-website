@@ -508,6 +508,7 @@
           <div class="field"><label>End date</label><input id="asgnEnd" type="date"></div>
           <div class="field wide"><label>Operational brief &amp; instructions</label><textarea id="asgnBrief" rows="2" placeholder="Permits, vehicle requirements, special guest notes…"></textarea></div>
           <div class="field wide"><label>Custom pre-trip checklist (optional — one item per line; leave blank for smart default)</label><textarea id="asgnChecklist" rows="2" placeholder="Permits verified&#10;4x4 inspected&#10;Hotel confirmed"></textarea></div>
+          <label class="check-inline"><input id="asgnNotifyWorker" type="checkbox" checked><span>Auto-email bilingual dispatch brief &amp; Google Maps destination link to worker</span></label>
           <div class="field wide"><button id="submitNewAsgn" class="btn primary" type="submit">Dispatch to worker</button></div>
         </form>
       </article>
@@ -620,6 +621,7 @@
             <input type="hidden" id="admMissionStaffId">
             <div class="field"><label>Departing from (Origin)</label><select id="admMissionOrigin"></select></div>
             <div class="field"><label>Heading to (Mission Target) *</label><select id="admMissionTarget" required></select></div>
+            <label class="check-inline"><input id="admMissionNotify" type="checkbox" checked><span>Auto-email mission destination &amp; Google Maps directions to worker</span></label>
             <div class="field wide" style="display:flex;gap:10px;flex-wrap:wrap">
               <button type="submit" class="btn primary sm" id="admMissionSave">Save mission target</button>
               <button type="button" class="btn secondary sm" id="admMissionClear">Clear target</button>
@@ -822,6 +824,6 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="../assets/libya-waypoints.js?v=20261220q"></script>
 <script src="../assets/sabil-export.js?v=20261220v"></script>
-<script src="admin.js?v=20261220u"></script>
+<script src="admin.js?v=20261220w"></script>
 </body>
 </html>
