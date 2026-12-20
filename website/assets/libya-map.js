@@ -74,7 +74,7 @@
     sabratha: { full: false, shortEn: "Sabratha", shortAr: "صبراتة", dx: -10, dy: -8, anchor: "end" },
     "jebel-nafusa": { full: true, shortEn: "Jebel Nafusa", shortAr: "جبل نفوسة", dx: -10, dy: 4, anchor: "end" },
     ghadames: { full: true, shortEn: "Ghadames", shortAr: "غدامس", dx: 11, dy: 4, anchor: "start" },
-    gaberoun: { full: true, shortEn: "Ubari / Gaberoun", shortAr: "قبرعون / أوباري", dx: 11, dy: -5, anchor: "start" },
+    gaberoun: { full: true, shortEn: "Ubari / Gaberoun", shortAr: "قبرعون / أوباري", dx: -11, dy: -8, anchor: "end" },
     "um-el-ma": { full: false, shortEn: "Um el Ma", shortAr: "أم الماء", dx: -10, dy: -4, anchor: "end" },
     germa: { full: false, shortEn: "Germa", shortAr: "جرمة", dx: -10, dy: 12, anchor: "end" },
     sebha: { full: true, shortEn: "Sebha", shortAr: "سبها", dx: 11, dy: 4, anchor: "start" },

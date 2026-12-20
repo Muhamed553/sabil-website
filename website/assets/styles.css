@@ -723,7 +723,7 @@ body[dir=rtl] .ds-overview-clickable:hover::after{transform:translate(-2px,-2px)
 .lmap-body{display:grid;grid-template-columns:1.55fr .85fr;gap:18px;align-items:stretch}
 .lmap-mode-route .lmap-body{grid-template-columns:1.35fr .9fr}
 .lmap-canvas-wrap{background:#e6ebe8;border:1px solid #cfd7d2;display:flex;flex-direction:column;overflow:hidden}
-.lmap-svg{width:100%;height:auto;display:block;aspect-ratio:760/660;max-height:540px}
+.lmap-svg{width:100%;height:auto;display:block;aspect-ratio:760/660;max-height:540px;direction:ltr}
 .lmap-mode-route .lmap-svg{max-height:430px}
 
 .lmap-grid{stroke:#142b35;stroke-opacity:.08;stroke-width:.75;stroke-dasharray:3,4}
