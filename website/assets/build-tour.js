@@ -86,11 +86,95 @@
   const siteById = (id) => SITES.find((s) => s.id === id);
   const regionById = (id) => REGIONS.find((r) => r.id === id) || { name_en: id, name_ar: id };
 
+  const VEH_IMAGES = {
+    "veh-camry": "assets/media/fleet/veh-camry.webp",
+    "veh-eclass": "assets/media/fleet/veh-eclass.webp",
+    "veh-sonata": "assets/media/fleet/veh-sonata.webp",
+    "veh-prado": "assets/media/fleet/veh-prado.webp",
+    "veh-fortuner": "assets/media/fleet/veh-fortuner.webp",
+    "veh-tahoe": "assets/media/fleet/veh-tahoe.webp",
+    "veh-rav4": "assets/media/fleet/veh-rav4.webp",
+    "veh-lc300": "assets/media/fleet/veh-lc300.webp",
+    "veh-lc76": "assets/media/fleet/veh-lc76.webp",
+    "veh-patrol": "assets/media/fleet/veh-patrol.webp",
+    "veh-hilux": "assets/media/fleet/veh-hilux.webp",
+    "veh-vclass": "assets/media/fleet/veh-vclass.webp",
+    "veh-hiace": "assets/media/fleet/veh-hiace.webp",
+    "veh-coaster": "assets/media/fleet/veh-coaster.webp",
+    "veh-gearvan": "assets/media/fleet/veh-gearvan.webp",
+    "veh-tender": "assets/media/fleet/veh-tender.webp",
+  };
+  const VEH_FALLBACK = {
+    sedan: "assets/media/fleet/veh-camry.webp",
+    suv: "assets/media/fleet/veh-prado.webp",
+    expedition_4x4: "assets/media/fleet/veh-lc76.webp",
+    van_minibus: "assets/media/fleet/veh-vclass.webp",
+    utility_support: "assets/media/fleet/veh-gearvan.webp",
+  };
+  const getVehImg = (v) => v.image_url || VEH_IMAGES[v.id] || VEH_FALLBACK[v.category] || "assets/media/fleet/veh-prado.webp";
+
+  const VEH_CATS = [
+    ["all", "All", "الكل"],
+    ["sedan", "Sedans", "سيدان"],
+    ["suv", "SUVs", "SUV"],
+    ["expedition_4x4", "Expedition 4×4", "دفع رباعي صحراوي"],
+    ["van_minibus", "Vans & Coaches", "فان وحافلات"],
+    ["utility_support", "Utility", "دعم"],
+  ];
+  const EQ_CATS = [
+    ["all", "All", "الكل"],
+    ["cameras", "Cameras", "الكاميرات"],
+    ["lenses", "Lenses", "العدسات"],
+    ["gimbals", "Gimbals & Grip", "المثبّتات"],
+    ["drones", "Drones", "المسيّرات"],
+    ["lighting", "Lighting", "الإضاءة"],
+    ["audio", "Audio", "الصوت"],
+    ["monitors_power", "Monitors & Power", "الشاشات والطاقة"],
+  ];
+
+  // Strictly ONLY these 3 places offer self-drive driving licensing
+  const SELF_DRIVE_ZONES = [
+    { id: "tripoli", en: "Tripoli", ar: "طرابلس" },
+    { id: "leptis-magna", en: "Leptis Magna", ar: "لبدة الكبرى" },
+    { id: "sabratha", en: "Sabratha", ar: "صبراتة" },
+  ];
+  const PERMITTED_SD_IDS = new Set(SELF_DRIVE_ZONES.map((z) => z.id));
+
+  const DRIVER_LIC_MODES = [
+    { id: "sabil_license", en: "Arrange driving licensing via SABIL", ar: "استصدار ترخيص القيادة عبر سبيل" },
+    { id: "client_license", en: "Client holds valid Libyan / International License (IDP)", ar: "العميل يحمل رخصة ليبية أو دولية سارية" },
+  ];
+
+  const EQ_LIC_MODES = [
+    { id: "sabil_license", en: "Add Equipment Licensing via SABIL", ar: "إضافة ترخيص المعدات عبر سبيل" },
+    { id: "client_license", en: "We already hold a valid equipment license", ar: "لدينا ترخيص تشغيل سارٍ" },
+    { id: "no_license", en: "No licensing needed (private / studio)", ar: "بدون ترخيص إضافي (استخدام خاص)" },
+  ];
+
   const state = {
     activePreset: null,
     regionFilter: "all",
     search: "",
     stops: [], // [{ id, days, activities: [actId, ...] }]
+    rentals: {
+      tab: "vehicles", // "vehicles" | "equipment"
+      loading: true,
+      vehicles: [],
+      equipment: [],
+      vehCat: "all",
+      eqCat: "all",
+      vehSearch: "",
+      eqSearch: "",
+      selectedVehicles: {}, // { [id]: qty }
+      selectedEquipment: {}, // { [id]: qty }
+      driveMode: "with_driver", // "with_driver" | "self_drive"
+      licensedZones: new Set(["tripoli"]),
+      driveLicMode: "sabil_license",
+      driveLicRef: "",
+      eqOpMode: "with_operator", // "with_operator" | "without_operator"
+      eqLicMode: "sabil_license",
+      eqLicRef: "",
+    },
   };
 
   function defaultActivities(siteId) {
@@ -451,6 +535,517 @@
     listEl.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => toggleSite(b.dataset.rm)));
   }
 
+  function rentalVehicleEntries() {
+    return Object.entries(state.rentals.selectedVehicles)
+      .map(([id, qty]) => {
+        const item = state.rentals.vehicles.find((v) => v.id === id);
+        return item && qty > 0 ? { item, qty } : null;
+      })
+      .filter(Boolean);
+  }
+
+  function rentalEquipmentEntries() {
+    return Object.entries(state.rentals.selectedEquipment)
+      .map(([id, qty]) => {
+        const item = state.rentals.equipment.find((e) => e.id === id);
+        return item && qty > 0 ? { item, qty } : null;
+      })
+      .filter(Boolean);
+  }
+
+  function remoteStopsInTour() {
+    return state.stops
+      .map((st) => siteById(st.id))
+      .filter((s) => s && !PERMITTED_SD_IDS.has(s.id));
+  }
+
+  function stepRentalVehicle(id, delta) {
+    const item = state.rentals.vehicles.find((v) => v.id === id);
+    if (!item) return;
+    const maxQty = Math.max(1, Number(item.quantity_available) || Number(item.quantity_total) || 1);
+    const cur = state.rentals.selectedVehicles[id] || 0;
+    const next = cur + delta;
+    if (next <= 0) delete state.rentals.selectedVehicles[id];
+    else state.rentals.selectedVehicles[id] = Math.min(maxQty, next);
+    renderRentalsPanel();
+    renderRentalsSummary();
+  }
+
+  function stepRentalEquipment(id, delta) {
+    const item = state.rentals.equipment.find((e) => e.id === id);
+    if (!item) return;
+    const maxQty = Math.max(1, Number(item.quantity_available) || Number(item.quantity_total) || 1);
+    const cur = state.rentals.selectedEquipment[id] || 0;
+    const next = cur + delta;
+    if (next <= 0) delete state.rentals.selectedEquipment[id];
+    else state.rentals.selectedEquipment[id] = Math.min(maxQty, next);
+    renderRentalsPanel();
+    renderRentalsSummary();
+  }
+
+  function renderRentalsPanel() {
+    const mount = byId("tbRentalsMount");
+    if (!mount) return;
+    const R = state.rentals;
+    const ar = isAr();
+    const vehEntries = rentalVehicleEntries();
+    const eqEntries = rentalEquipmentEntries();
+    const vehUnits = vehEntries.reduce((s, e) => s + e.qty, 0);
+    const eqUnits = eqEntries.reduce((s, e) => s + e.qty, 0);
+    const remoteStops = remoteStopsInTour();
+    const hasChauffeurOnly = vehEntries.some((e) => Number(e.item.self_drive_allowed) === 0);
+    const hasDrone = eqEntries.some((e) => e.item.category === "drones" || Number(e.item.requires_permit) === 1);
+
+    // Sync default licensedZones to include any of Tripoli/Leptis Magna/Sabratha present in tour stops
+    const tourPermitted = state.stops.map((s) => s.id).filter((id) => PERMITTED_SD_IDS.has(id));
+
+    const vq = R.vehSearch.trim().toLowerCase();
+    const vehList = R.vehicles.filter((v) => {
+      if (R.vehCat !== "all" && v.category !== R.vehCat) return false;
+      if (vq) {
+        const hay = `${v.sku} ${v.brand} ${v.name_en} ${v.name_ar} ${v.drivetrain} ${v.specs_en} ${v.specs_ar}`.toLowerCase();
+        if (!hay.includes(vq)) return false;
+      }
+      return true;
+    });
+
+    const eq = R.eqSearch.trim().toLowerCase();
+    const eqList = R.equipment.filter((e) => {
+      if (R.eqCat !== "all" && e.category !== R.eqCat) return false;
+      if (eq) {
+        const hay = `${e.sku} ${e.brand} ${e.name_en} ${e.name_ar} ${e.specs_en} ${e.specs_ar}`.toLowerCase();
+        if (!hay.includes(eq)) return false;
+      }
+      return true;
+    });
+
+    mount.innerHTML = `
+      <div class="tb-panel-head">
+        <div>
+          <div class="section-kicker">${tr("04 / OPTIONAL RENTALS FOR YOUR TRIP", "04 / إيجار المركبات والمعدات لرحلتك (اختياري)")}</div>
+          <h3>${tr("Add Vehicles &amp; Production Equipment to your itinerary", "أضف مركبات التنقل أو معدات التصوير مباشرةً إلى برنامج رحلتك")}</h3>
+          <p class="tbr-sub">${tr("Live availability synced with SABIL Mobility &amp; SABIL Media. Everything you select here is bundled into your single custom tour quotation.", "حالة التوفر محدّثة مباشرة من سبيل للتنقل وسبيل للإعلام، وتُدمج جميع اختياراتك تلقائياً ضمن عرض السعر الموحّد لرحلتك.")}</p>
+        </div>
+        ${
+          vehUnits + eqUnits > 0
+            ? `<button type="button" class="account-text-button" id="tbrClearRentals">${tr("Clear rentals", "إزالة الإيجارات")}</button>`
+            : ""
+        }
+      </div>
+
+      <div class="tbr-mode-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="${R.tab === "vehicles"}" class="tbr-mode-tab ${R.tab === "vehicles" ? "active" : ""}" data-tbr-tab="vehicles">
+          <span>${tr("Vehicle Rentals (Mobility)", "تأجير المركبات (سبيل للتنقل)")}</span>
+          <small>${vehUnits > 0 ? vehUnits : R.vehicles.length}</small>
+        </button>
+        <button type="button" role="tab" aria-selected="${R.tab === "equipment"}" class="tbr-mode-tab ${R.tab === "equipment" ? "active" : ""}" data-tbr-tab="equipment">
+          <span>${tr("Media &amp; Production Gear", "معدات التصوير والإنتاج")}</span>
+          <small>${eqUnits > 0 ? eqUnits : R.equipment.length}</small>
+        </button>
+      </div>
+
+      ${
+        R.loading
+          ? `<div class="dest-empty">${tr("Loading live SABIL fleet &amp; equipment inventory…", "جارٍ تحميل أسطول المركبات ومعدات الإنتاج…")}</div>`
+          : R.tab === "vehicles"
+          ? `
+            <div class="tbr-options-bar">
+              <div class="tbr-opt-label">${tr("Driving option for rented vehicles:", "طريقة قيادة المركبات المستأجرة:")}</div>
+              <div class="tbr-toggle-row" role="radiogroup">
+                <button type="button" role="radio" aria-checked="${R.driveMode === "with_driver"}" class="tbr-toggle-btn ${R.driveMode === "with_driver" ? "active" : ""}" data-tbr-dmode="with_driver">
+                  <strong>${tr("With SABIL Driver", "مع سائق من سبيل")}</strong>
+                  <small>${tr("Licensed chauffeur — covers all Libya including remote &amp; Sahara routes", "سائق معتمد لجميع مناطق ليبيا بما فيها الصحراء والمناطق البعيدة")}</small>
+                </button>
+                <button type="button" role="radio" aria-checked="${R.driveMode === "self_drive"}" class="tbr-toggle-btn ${R.driveMode === "self_drive" ? "active" : ""}" data-tbr-dmode="self_drive">
+                  <strong>${tr("Self-Drive (Operate Yourself)", "قيادة ذاتية (تشغيل العميل)")}</strong>
+                  <small>${tr("Driving licensing available strictly for Tripoli, Leptis Magna &amp; Sabratha", "تراخيص القيادة الذاتية متاحة حصرياً لطرابلس ولبدة الكبرى وصبراتة")}</small>
+                </button>
+              </div>
+
+              ${
+                R.driveMode === "self_drive"
+                  ? `<div class="tbr-license-panel" id="tbrDriveLicenseBox">
+                      <div class="tbr-lic-title">${tr("Self-Drive Driving Licensing by Place (Tripoli · Leptis Magna · Sabratha Only)", "ترخيص القيادة الذاتية حسب المكان (طرابلس · لبدة الكبرى · صبراتة فقط)")}</div>
+                      <p class="tbr-lic-desc">${tr("Select each permitted location where you want self-drive driving licensing. No self-drive licensing is issued for remote areas.", "اختر كل مكان ترغب في ترخيص القيادة الذاتية إليه. لا تُمنح تراخيص قيادة ذاتية للمناطق البعيدة.")}</p>
+                      <div class="tbr-zones-grid">
+                        ${SELF_DRIVE_ZONES.map((z) => {
+                          const on = R.licensedZones.has(z.id);
+                          const inTour = tourPermitted.includes(z.id);
+                          return `<button type="button" aria-pressed="${on}" class="tbr-zone-pill ${on ? "active" : ""}" data-tbr-zone="${z.id}">
+                            <span class="tbr-chk">${on ? "✓" : ""}</span>
+                            <span><strong>${esc(tr(z.en, z.ar))}</strong>${inTour ? ` <em>${tr("(in your tour)", "(ضمن مسارك)")}</em>` : ""}</span>
+                          </button>`;
+                        }).join("")}
+                      </div>
+
+                      <div class="tbr-lic-radios">
+                        ${DRIVER_LIC_MODES.map(
+                          (m) => `<button type="button" role="radio" aria-checked="${R.driveLicMode === m.id}" class="tbr-radio-pill ${R.driveLicMode === m.id ? "active" : ""}" data-tbr-dlic="${m.id}">
+                            <span class="tbr-rdot"></span>
+                            <span>${esc(tr(m.en, m.ar))}</span>
+                          </button>`
+                        ).join("")}
+                      </div>
+
+                      ${
+                        R.driveLicMode === "client_license"
+                          ? `<input type="text" id="tbrDriveLicRef" class="tbr-inline-input" maxlength="140" value="${esc(R.driveLicRef)}" placeholder="${esc(tr("Optional: Libyan license / IDP number & issuing country", "اختياري: رقم الرخصة الليبية أو الدولية وبلد الإصدار"))}"/>`
+                          : ""
+                      }
+
+                      ${
+                        remoteStops.length
+                          ? `<div class="tbr-warn-box">
+                              <div>
+                                <strong>${tr("Remote stops detected in your tour — No Self-Drive Licensing", "تضم رحلتك مناطق بعيدة — لا يتوفر لها ترخيص قيادة ذاتية")}</strong>
+                                <p>${tr(
+                                  `Your itinerary includes ${remoteStops.map((s) => s.name_en).join(", ")}. Self-drive licensing applies strictly to Tripoli, Leptis Magna, and Sabratha; remote/desert legs require a licensed SABIL driver.`,
+                                  `يتضمن مسارك: ${remoteStops.map((s) => s.name_ar).join("، ")}. تراخيص القيادة الذاتية مقتصرة على طرابلس ولبدة الكبرى وصبراتة فقط، وتتطلب الوجهات البعيدة سائقاً معتمداً من سبيل.`
+                                )}</p>
+                              </div>
+                              <button type="button" class="button button-small button-dark" id="tbrSwitchDriver">${tr("Switch to With SABIL Driver", "التحويل إلى «مع سائق سبيل»")}</button>
+                            </div>`
+                          : `<div class="tbr-info-line">${tr("Note: Remote areas outside Tripoli, Leptis Magna, and Sabratha are not eligible for self-drive licensing and require a SABIL driver.", "ملاحظة: المناطق البعيدة خارج طرابلس ولبدة الكبرى وصبراتة لا يشملها ترخيص القيادة الذاتية وتتطلب سائقاً من سبيل.")}</div>`
+                      }
+
+                      ${
+                        hasChauffeurOnly
+                          ? `<div class="tbr-warn-box"><span>${tr("Note: Selected commercial minibuses, coaches, or support trucks require a SABIL driver and cannot be self-driven.", "ملاحظة: الحافلات التجارية أو شاحنات الدعم المختارة تتطلب سائقاً من سبيل ولا تتاح للقيادة الذاتية.")}</span></div>`
+                          : ""
+                      }
+                    </div>`
+                  : ""
+              }
+            </div>
+
+            <div class="tb-picker-controls">
+              <div class="dest-tabs">
+                ${VEH_CATS.map(([id, en, arLbl]) => {
+                  const cnt = id === "all" ? R.vehicles.length : R.vehicles.filter((v) => v.category === id).length;
+                  return `<button type="button" class="dest-tab ${R.vehCat === id ? "active" : ""}" data-tbr-vcat="${id}">${esc(tr(en, arLbl))} (${cnt})</button>`;
+                }).join("")}
+              </div>
+              <input type="search" id="tbrVehSearch" class="dest-search" value="${esc(R.vehSearch)}" placeholder="${esc(tr("Search Prado, Camry, Land Cruiser, Mercedes…", "ابحث: برادو، كامري، لاندكروزر، مرسيدس…"))}"/>
+            </div>
+
+            <div class="tbr-grid">
+              ${vehList
+                .map((v) => {
+                  const qty = R.selectedVehicles[v.id] || 0;
+                  const title = tr(v.name_en, v.name_ar || v.name_en);
+                  const avail = (v.availability_status === "available" || v.availability_status === "limited") && Number(v.quantity_available) > 0;
+                  return `<div class="tbr-card ${qty > 0 ? "is-picked" : ""}">
+                    <div class="tbr-veh-img">
+                      <img src="${esc(getVehImg(v))}" alt="${esc(title)}" loading="lazy"/>
+                      <span class="tbr-sku" dir="ltr">${esc(v.sku)}</span>
+                      <span class="tbr-avail ${avail ? "ok" : "out"}">${avail ? tr(`Avail · ${v.quantity_available}`, `متوفر · ${v.quantity_available}`) : tr("Request dates", "حسب التواريخ")}</span>
+                    </div>
+                    <div class="tbr-card-body">
+                      <h4>${esc(title)}</h4>
+                      <div class="tbr-meta">
+                        <span>${ar ? `${v.seats} مقاعد` : `${v.seats} seats`}</span>
+                        <span dir="ltr">${esc(v.drivetrain)}</span>
+                        <span>${Number(v.self_drive_allowed) === 1 ? tr("Self-drive / Driver", "ذاتية / سائق") : tr("Driver only", "بسائق فقط")}</span>
+                      </div>
+                      <div class="tbr-card-foot">
+                        ${
+                          qty > 0
+                            ? `<div class="mc-stepper mc-stepper-sm">
+                                <button type="button" class="mc-step-btn" data-tbr-vstep="-1" data-id="${esc(v.id)}">−</button>
+                                <span class="mc-step-val">${qty}</span>
+                                <button type="button" class="mc-step-btn" data-tbr-vstep="1" data-id="${esc(v.id)}">+</button>
+                              </div>`
+                            : `<button type="button" class="tbr-add-btn" data-tbr-vstep="1" data-id="${esc(v.id)}">+ ${tr("Add to trip", "أضف للرحلة")}</button>`
+                        }
+                      </div>
+                    </div>
+                  </div>`;
+                })
+                .join("")}
+            </div>`
+          : `
+            <div class="tbr-options-bar">
+              <div class="tbr-opt-label">${tr("Equipment operation mode:", "طريقة تشغيل معدات التصوير:")}</div>
+              <div class="tbr-toggle-row" role="radiogroup">
+                <button type="button" role="radio" aria-checked="${R.eqOpMode === "with_operator"}" class="tbr-toggle-btn ${R.eqOpMode === "with_operator" ? "active" : ""}" data-tbr-eqop="with_operator">
+                  <strong>${tr("With SABIL Operator", "مع مشغّل من سبيل")}</strong>
+                  <small>${tr("Certified camera / gimbal / drone operator included", "مصور أو فني معتمد من سبيل لتشغيل المعدات")}</small>
+                </button>
+                <button type="button" role="radio" aria-checked="${R.eqOpMode === "without_operator"}" class="tbr-toggle-btn ${R.eqOpMode === "without_operator" ? "active" : ""}" data-tbr-eqop="without_operator">
+                  <strong>${tr("Without Operator (Dry Hire)", "بدون مشغّل (معدات فقط)")}</strong>
+                  <small>${tr("Self-operated gear with optional equipment licensing", "تشغيل ذاتي للمعدات مع خيار إضافة الترخيص")}</small>
+                </button>
+              </div>
+
+              ${
+                R.eqOpMode === "without_operator"
+                  ? `<div class="tbr-license-panel" id="tbrEqLicenseBox">
+                      <div class="tbr-lic-title">${tr("Equipment Licensing Option", "خيار ترخيص المعدات")}</div>
+                      <div class="tbr-lic-radios">
+                        ${EQ_LIC_MODES.map(
+                          (m) => `<button type="button" role="radio" aria-checked="${R.eqLicMode === m.id}" class="tbr-radio-pill ${R.eqLicMode === m.id ? "active" : ""}" data-tbr-eqlic="${m.id}">
+                            <span class="tbr-rdot"></span>
+                            <span>${esc(tr(m.en, m.ar))}</span>
+                          </button>`
+                        ).join("")}
+                      </div>
+                      ${
+                        R.eqLicMode === "client_license"
+                          ? `<input type="text" id="tbrEqLicRef" class="tbr-inline-input" maxlength="140" value="${esc(R.eqLicRef)}" placeholder="${esc(tr("Optional: Permit / license reference or issuing body", "اختياري: رقم الترخيص أو الجهة المانحة"))}"/>`
+                          : ""
+                      }
+                    </div>`
+                  : ""
+              }
+
+              ${
+                hasDrone
+                  ? `<div class="tbr-warn-box"><span>${tr("Aerial & Drone Notice: Drones require official flight permissions, insurance, and certified operator verification prior to use in Libya.", "تنبيه التصوير الجوي: تتطلب الطائرات المسيّرة تصاريح طيران رسمية وتأميناً ومشغّلاً معتمداً قبل الاستخدام.")}</span></div>`
+                  : ""
+              }
+            </div>
+
+            <div class="tb-picker-controls">
+              <div class="dest-tabs">
+                ${EQ_CATS.map(([id, en, arLbl]) => {
+                  const cnt = id === "all" ? R.equipment.length : R.equipment.filter((e) => e.category === id).length;
+                  return `<button type="button" class="dest-tab ${R.eqCat === id ? "active" : ""}" data-tbr-ecat="${id}">${esc(tr(en, arLbl))} (${cnt})</button>`;
+                }).join("")}
+              </div>
+              <input type="search" id="tbrEqSearch" class="dest-search" value="${esc(R.eqSearch)}" placeholder="${esc(tr("Search FX6, RS 4 Pro, Inspire 3, Aputure…", "ابحث: FX6، RS 4 Pro، Inspire 3، إضاءة…"))}"/>
+            </div>
+
+            <div class="tbr-grid">
+              ${eqList
+                .map((e) => {
+                  const qty = R.selectedEquipment[e.id] || 0;
+                  const title = tr(e.name_en, e.name_ar || e.name_en);
+                  const avail = (e.availability_status === "available" || e.availability_status === "limited") && Number(e.quantity_available) > 0;
+                  return `<div class="tbr-card tbr-eq-card ${qty > 0 ? "is-picked" : ""}">
+                    <div class="tbr-eq-head">
+                      <span class="mc-sku" dir="ltr">${esc(e.sku)}</span>
+                      <span class="tbr-avail ${avail ? "ok" : "out"}">${avail ? tr(`Avail · ${e.quantity_available}`, `متوفر · ${e.quantity_available}`) : tr("Request dates", "حسب التواريخ")}</span>
+                    </div>
+                    <h4>${esc(title)}</h4>
+                    <p class="tbr-eq-spec">${esc(tr(e.specs_en, e.specs_ar || e.specs_en))}</p>
+                    ${e.requires_permit ? `<div class="tbr-eq-flag">${tr("Permit &amp; certified operator required", "يتطلب تصريحاً ومشغّلاً معتمداً")}</div>` : ""}
+                    <div class="tbr-card-foot">
+                      ${
+                        qty > 0
+                          ? `<div class="mc-stepper mc-stepper-sm">
+                              <button type="button" class="mc-step-btn" data-tbr-estep="-1" data-id="${esc(e.id)}">−</button>
+                              <span class="mc-step-val">${qty}</span>
+                              <button type="button" class="mc-step-btn" data-tbr-estep="1" data-id="${esc(e.id)}">+</button>
+                            </div>`
+                          : `<button type="button" class="tbr-add-btn" data-tbr-estep="1" data-id="${esc(e.id)}">+ ${tr("Add to trip", "أضف للرحلة")}</button>`
+                      }
+                    </div>
+                  </div>`;
+                })
+                .join("")}
+            </div>`
+      }
+    `;
+
+    // Bind events inside Step 04 Rentals panel
+    mount.querySelector("#tbrClearRentals")?.addEventListener("click", () => {
+      R.selectedVehicles = {};
+      R.selectedEquipment = {};
+      renderRentalsPanel();
+      renderRentalsSummary();
+    });
+    mount.querySelectorAll("[data-tbr-tab]").forEach((b) =>
+      b.addEventListener("click", () => {
+        R.tab = b.dataset.tbrTab;
+        renderRentalsPanel();
+      })
+    );
+    mount.querySelectorAll("[data-tbr-dmode]").forEach((b) =>
+      b.addEventListener("click", () => {
+        R.driveMode = b.dataset.tbrDmode;
+        if (R.driveMode === "self_drive" && R.licensedZones.size === 0) R.licensedZones.add("tripoli");
+        renderRentalsPanel();
+        renderRentalsSummary();
+      })
+    );
+    mount.querySelectorAll("[data-tbr-zone]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const z = b.dataset.tbrZone;
+        if (R.licensedZones.has(z)) R.licensedZones.delete(z);
+        else R.licensedZones.add(z);
+        renderRentalsPanel();
+        renderRentalsSummary();
+      })
+    );
+    mount.querySelectorAll("[data-tbr-dlic]").forEach((b) =>
+      b.addEventListener("click", () => {
+        R.driveLicMode = b.dataset.tbrDlic;
+        renderRentalsPanel();
+        renderRentalsSummary();
+      })
+    );
+    mount.querySelector("#tbrDriveLicRef")?.addEventListener("input", (e) => {
+      R.driveLicRef = e.target.value;
+    });
+    mount.querySelector("#tbrSwitchDriver")?.addEventListener("click", () => {
+      R.driveMode = "with_driver";
+      renderRentalsPanel();
+      renderRentalsSummary();
+    });
+    mount.querySelectorAll("[data-tbr-vcat]").forEach((b) =>
+      b.addEventListener("click", () => {
+        R.vehCat = b.dataset.tbrVcat;
+        renderRentalsPanel();
+      })
+    );
+    const vSearch = mount.querySelector("#tbrVehSearch");
+    if (vSearch) {
+      vSearch.addEventListener("input", (e) => {
+        R.vehSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        renderRentalsPanel();
+        const nx = mount.querySelector("#tbrVehSearch");
+        if (nx) {
+          nx.focus();
+          if (typeof pos === "number") nx.setSelectionRange(pos, pos);
+        }
+      });
+    }
+    mount.querySelectorAll("[data-tbr-vstep]").forEach((b) =>
+      b.addEventListener("click", () => stepRentalVehicle(b.dataset.id, Number(b.dataset.tbrVstep)))
+    );
+
+    mount.querySelectorAll("[data-tbr-eqop]").forEach((b) =>
+      b.addEventListener("click", () => {
+        R.eqOpMode = b.dataset.tbrEqop;
+        renderRentalsPanel();
+        renderRentalsSummary();
+      })
+    );
+    mount.querySelectorAll("[data-tbr-eqlic]").forEach((b) =>
+      b.addEventListener("click", () => {
+        R.eqLicMode = b.dataset.tbrEqlic;
+        renderRentalsPanel();
+        renderRentalsSummary();
+      })
+    );
+    mount.querySelector("#tbrEqLicRef")?.addEventListener("input", (e) => {
+      R.eqLicRef = e.target.value;
+    });
+    mount.querySelectorAll("[data-tbr-ecat]").forEach((b) =>
+      b.addEventListener("click", () => {
+        R.eqCat = b.dataset.tbrEcat;
+        renderRentalsPanel();
+      })
+    );
+    const eSearch = mount.querySelector("#tbrEqSearch");
+    if (eSearch) {
+      eSearch.addEventListener("input", (e) => {
+        R.eqSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        renderRentalsPanel();
+        const nx = mount.querySelector("#tbrEqSearch");
+        if (nx) {
+          nx.focus();
+          if (typeof pos === "number") nx.setSelectionRange(pos, pos);
+        }
+      });
+    }
+    mount.querySelectorAll("[data-tbr-estep]").forEach((b) =>
+      b.addEventListener("click", () => stepRentalEquipment(b.dataset.id, Number(b.dataset.tbrEstep)))
+    );
+  }
+
+  function renderRentalsSummary() {
+    const box = byId("tbRentalsSummary");
+    if (!box) return;
+    const veh = rentalVehicleEntries();
+    const eq = rentalEquipmentEntries();
+    if (!veh.length && !eq.length) {
+      box.innerHTML = "";
+      return;
+    }
+    const R = state.rentals;
+    const zLabels = SELF_DRIVE_ZONES.filter((z) => R.licensedZones.has(z.id)).map((z) => tr(z.en, z.ar));
+    const eqLicObj = EQ_LIC_MODES.find((m) => m.id === R.eqLicMode);
+
+    box.innerHTML = `
+      <div class="tbr-sum-box">
+        <div class="tbr-sum-head">
+          <strong>${tr("Added Rentals in This Trip", "الإيجارات المضافة لهذه الرحلة")}</strong>
+          <small>${veh.reduce((s, e) => s + e.qty, 0)} ${tr("veh", "مركبة")} · ${eq.reduce((s, e) => s + e.qty, 0)} ${tr("gear", "معدة")}</small>
+        </div>
+        ${
+          veh.length
+            ? `<div class="tbr-sum-group">
+                <div class="tbr-sum-sub">
+                  ${tr("Vehicles:", "المركبات:")} <b>${R.driveMode === "with_driver" ? tr("With SABIL Driver", "مع سائق سبيل") : tr("Self-Drive", "قيادة ذاتية")}</b>
+                  ${R.driveMode === "self_drive" && zLabels.length ? ` · ${tr("Licensed:", "مرخّصة:")} ${esc(zLabels.join(", "))}` : ""}
+                </div>
+                ${veh
+                  .map(
+                    ({ item, qty }) => `<div class="tbr-sum-row">
+                      <span>${esc(tr(item.name_en, item.name_ar || item.name_en))} <b>×${qty}</b></span>
+                      <button type="button" class="tb-icon-btn tb-remove-btn" data-tbr-rmv="${esc(item.id)}" title="${tr("Remove", "حذف")}">×</button>
+                    </div>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
+        ${
+          eq.length
+            ? `<div class="tbr-sum-group">
+                <div class="tbr-sum-sub">
+                  ${tr("Media Gear:", "معدات الإنتاج:")} <b>${R.eqOpMode === "with_operator" ? tr("With Operator", "مع مشغّل") : tr("Without Operator", "بدون مشغّل")}</b>
+                  ${R.eqOpMode === "without_operator" && eqLicObj ? ` · ${esc(tr(eqLicObj.en, eqLicObj.ar))}` : ""}
+                </div>
+                ${eq
+                  .map(
+                    ({ item, qty }) => `<div class="tbr-sum-row">
+                      <span>${esc(tr(item.name_en, item.name_ar || item.name_en))} <b>×${qty}</b></span>
+                      <button type="button" class="tb-icon-btn tb-remove-btn" data-tbr-rme="${esc(item.id)}" title="${tr("Remove", "حذف")}">×</button>
+                    </div>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
+      </div>
+    `;
+
+    box.querySelectorAll("[data-tbr-rmv]").forEach((b) =>
+      b.addEventListener("click", () => {
+        delete state.rentals.selectedVehicles[b.dataset.tbrRmv];
+        renderRentalsPanel();
+        renderRentalsSummary();
+      })
+    );
+    box.querySelectorAll("[data-tbr-rme]").forEach((b) =>
+      b.addEventListener("click", () => {
+        delete state.rentals.selectedEquipment[b.dataset.tbrRme];
+        renderRentalsPanel();
+        renderRentalsSummary();
+      })
+    );
+  }
+
+  async function loadLiveRentals() {
+    state.rentals.loading = true;
+    renderRentalsPanel();
+    try {
+      const [vr, er] = await Promise.all([
+        fetch(API + "/api/vehicles").then((r) => r.json()).catch(() => ({ items: [] })),
+        fetch(API + "/api/equipment").then((r) => r.json()).catch(() => ({ items: [] })),
+      ]);
+      state.rentals.vehicles = Array.isArray(vr.items) ? vr.items : [];
+      state.rentals.equipment = Array.isArray(er.items) ? er.items : [];
+    } catch {}
+    state.rentals.loading = false;
+    renderRentalsPanel();
+    renderRentalsSummary();
+  }
+
   function formatItineraryBrief() {
     const totalDays = state.stops.reduce((sum, st) => sum + (st.days || 1), 0);
     const startDate = byId("tbStartDate")?.value || "Flexible";
@@ -484,6 +1079,46 @@
       "",
       `Included SABIL services: ${addons.length ? addons.join(", ") : "Standard tour coordination"}`,
     ];
+
+    const R = state.rentals;
+    const veh = rentalVehicleEntries();
+    if (veh.length) {
+      const zLabels = SELF_DRIVE_ZONES.filter((z) => R.licensedZones.has(z.id)).map((z) => z.en);
+      const licObj = DRIVER_LIC_MODES.find((m) => m.id === R.driveLicMode);
+      lines.push(
+        "",
+        "VEHICLE RENTALS (SABIL Mobility):",
+        `Driving option: ${R.driveMode === "with_driver" ? "With SABIL Driver / Chauffeur" : "Self-Drive (Client Operated)"}`
+      );
+      if (R.driveMode === "self_drive") {
+        lines.push(
+          `Permitted self-drive zones licensed (Tripoli/Leptis Magna/Sabratha only): ${zLabels.length ? zLabels.join(", ") : "None selected"}`,
+          `Driving license arrangement: ${licObj ? licObj.en : R.driveLicMode}${R.driveLicMode === "client_license" && R.driveLicRef.trim() ? ` (Ref: ${R.driveLicRef.trim()})` : ""}`
+        );
+      }
+      veh.forEach(({ item, qty }) =>
+        lines.push(`- [${item.sku}] ${item.name_en} (${item.seats} seats, ${item.drivetrain}) × ${qty}`)
+      );
+    }
+
+    const eq = rentalEquipmentEntries();
+    if (eq.length) {
+      const eqLicObj = EQ_LIC_MODES.find((m) => m.id === R.eqLicMode);
+      lines.push(
+        "",
+        "MEDIA & EQUIPMENT RENTALS (SABIL Media):",
+        `Operation mode: ${R.eqOpMode === "with_operator" ? "With SABIL Operator" : "Without Operator (Dry Hire)"}`
+      );
+      if (R.eqOpMode === "without_operator") {
+        lines.push(
+          `Equipment licensing: ${eqLicObj ? eqLicObj.en : R.eqLicMode}${R.eqLicMode === "client_license" && R.eqLicRef.trim() ? ` (Ref: ${R.eqLicRef.trim()})` : ""}`
+        );
+      }
+      eq.forEach(({ item, qty }) =>
+        lines.push(`- [${item.sku}] ${item.name_en} × ${qty}${item.requires_permit ? " [Permit Required]" : ""}`)
+      );
+    }
+
     if (extraNotes) lines.push("", `Additional notes: ${extraNotes}`);
     return lines.join("\n");
   }
@@ -532,6 +1167,8 @@
     renderRegionTabs();
     renderPicker();
     renderSummary();
+    renderRentalsPanel();
+    renderRentalsSummary();
     renderPlaceholders();
     syncRouteMap();
   }
@@ -582,10 +1219,13 @@
 
     const totalDays = state.stops.reduce((sum, st) => sum + (st.days || 1), 0);
     const contact = String(byId("tbContact").value || "").trim();
+    const rentalCount =
+      rentalVehicleEntries().reduce((s, x) => s + x.qty, 0) +
+      rentalEquipmentEntries().reduce((s, x) => s + x.qty, 0);
     const payload = {
       name: String(byId("tbName").value || "").trim(),
       division: "travel",
-      service: `Build a Tour (${totalDays} Days · ${state.stops.length} Sites)`,
+      service: `Build a Tour (${totalDays} Days · ${state.stops.length} Sites${rentalCount ? ` · +${rentalCount} Rentals` : ""})`,
       message: formatItineraryBrief(),
       language: isAr() ? "ar" : "en",
     };
@@ -625,5 +1265,6 @@
 
   loadInitialStops();
   renderAll();
+  loadLiveRentals();
   prefillFromAccount();
 })();
