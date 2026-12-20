@@ -121,7 +121,7 @@
           notes.push(tr("Self-drive rentals are subject to valid driving licence, ID/passport verification, insurance & security deposit confirmation.", "تخضع القيادة الذاتية للتحقق من رخصة القيادة السارية والهوية/الجواز والتأمين والوديعة."));
         }
         if (!notes.length) {
-          notes.push(tr("All drivers, vehicles, routes, and schedules are confirmed individually by SABIL Mobility prior to departure.", "يتم تأكيد المركبات والسائقين والمسارات والمواعيد لكل طلب بشكل فردي قبل موعد الخدمة."));
+          notes.push(tr("All drivers, vehicles, routes, and schedules are confirmed individually by SABIL Mobility prior to departure.", "تُؤكَّد المركبات والسائقون والمسارات والمواعيد لكل طلب على حدة قبل موعد الخدمة."));
         }
         return notes;
       },
@@ -426,9 +426,9 @@
       itemsLabelAr: "1. اختر فئات المعدات ودعم الإنتاج",
       quantifiable: true,
       items: [
-        { id: "camera", cardIdx: 0, tagEn: "CAMERA", tagAr: "كاميرات", nameEn: "Camera / Cinema Body Package", nameAr: "حزمة كاميرا فوتوغرافية / سينمائية", descEn: "Full-frame stills or cinema camera bodies, media cards & batteries.", descAr: "أجسام كاميرات احترافية أو سينمائية مع بطاقات الذاكرة والبطاريات.", metaEn: "Bodies", metaAr: "كاميرات" },
+        { id: "camera", cardIdx: 0, tagEn: "CAMERA", tagAr: "كاميرات", nameEn: "Camera / Cinema Body Package", nameAr: "حزمة كاميرا فوتوغرافية / سينمائية", descEn: "Full-frame stills or cinema camera bodies, media cards & batteries.", descAr: "كاميرات احترافية أو سينمائية مع بطاقات الذاكرة والبطاريات.", metaEn: "Bodies", metaAr: "كاميرات" },
         { id: "lenses", cardIdx: 1, tagEn: "OPTICS", tagAr: "عدسات", nameEn: "Prime & Zoom Lens Kit", nameAr: "مجموعة عدسات برايم وزوم", descEn: "Wide, standard & telephoto lenses for interviews, heritage & documentary.", descAr: "عدسات واسعة وقياسية وتيليفوتو للمقابلات والوثائقيات.", metaEn: "Kits", metaAr: "أطقم" },
-        { id: "lighting", cardIdx: 2, tagEn: "LIGHTING", tagAr: "إضاءة", nameEn: "LED Lighting, Modifiers & Stands", nameAr: "إضاءة LED ومعدلات الضوء والحوامل", descEn: "Bi-color LED fixtures, softboxes, C-stands, reflectors & flags.", descAr: "إضاءة LED وسوفت بوكس وحوامل وعواكس للتصوير الداخلي والخارجي.", metaEn: "Sets", metaAr: "أطقم" },
+        { id: "lighting", cardIdx: 2, tagEn: "LIGHTING", tagAr: "إضاءة", nameEn: "LED Lighting, Modifiers & Stands", nameAr: "إضاءة LED وملحقات تشكيل الضوء والحوامل", descEn: "Bi-color LED fixtures, softboxes, C-stands, reflectors & flags.", descAr: "إضاءة LED وسوفت بوكس وحوامل وعواكس للتصوير الداخلي والخارجي.", metaEn: "Sets", metaAr: "أطقم" },
         { id: "audio", cardIdx: 3, tagEn: "AUDIO", tagAr: "صوت", nameEn: "Field Audio, Boom & Lavaliers", nameAr: "تسجيل صوتي وميكروفونات لاسلكية", descEn: "Multi-track field recorder, wireless lavs, shotgun boom & monitoring.", descAr: "مسجل صوت ميداني وميكروفونات لاسلكية وبوم وسماعات مراقبة.", metaEn: "Sets", metaAr: "أطقم" },
         { id: "grip", cardIdx: 2, tagEn: "GRIP", tagAr: "تثبيت", nameEn: "Tripods, Gimbal & Stabilization", nameAr: "حوامل ثلاثية وغيمبال وتثبيت", descEn: "Fluid-head video tripods, motorized gimbals, sliders & rigging.", descAr: "حوامل برأس هيدروليكي ومانع اهتزاز وسلايدر للتصوير السلس.", metaEn: "Units", metaAr: "وحدات" },
         { id: "fixer", cardIdx: 4, tagEn: "SUPPORT", tagAr: "تنسيق", nameEn: "Local Fixer & Location Coordination", nameAr: "منسق إنتاج محلي واستكشاف مواقع", descEn: "On-ground logistics, location scouting, scheduling & local liaison.", descAr: "لوجستيات ميدانية واستكشاف مواقع وتنسيق محلي لفرق الإنتاج.", metaEn: "Coordinators", metaAr: "منسقون" },
@@ -480,7 +480,7 @@
           notes.push(tr("Filming at UNESCO archaeological sites or in southern Libya requires advance filming permits — share your dates early.", "يتطلب التصوير في مواقع التراث العالمي أو الجنوب الليبي تصاريح تصوير مسبقة — يُرجى إرسال المواعيد مبكراً."));
         }
         if (!notes.length) {
-          notes.push(tr("Exact equipment models, quantities, deposits, and pickup/delivery terms are confirmed individually per production.", "يتم تأكيد طرازات المعدات والكميات والودائع والتسليم لكل مشروع إنتاجي على حدة."));
+          notes.push(tr("Exact equipment models, quantities, deposits, and pickup/delivery terms are confirmed individually per production.", "تُؤكَّد طرازات المعدات والكميات والودائع وترتيبات التسليم لكل مشروع إنتاجي على حدة."));
         }
         return notes;
       },
@@ -688,14 +688,17 @@
     render();
 
     const serviceVal = cfg.resolveService ? cfg.resolveService(state) : cfg.serviceEn;
+    const contactVal = state.contact.trim();
     const payload = {
       name: state.name.trim(),
-      contact: state.contact.trim(),
+      division: divKey,
       service: serviceVal,
       message: buildBriefText(),
       language: isAr() ? "ar" : "en",
       sourcePage: window.location.pathname,
     };
+    if (contactVal.includes("@")) payload.email = contactVal;
+    else payload.phone = contactVal;
 
     try {
       const res = await fetch(`${API_BASE}/api/enquiries`, {
@@ -706,7 +709,7 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || tr("Submission failed. Please try again.", "تعذر إرسال الطلب، يرجى المحاولة مرة أخرى."));
-      state.submittedRef = data.reference || "SBL-ENQ";
+      state.submittedRef = data.reference || data.enquiryId || "SBL-ENQ";
       state.error = "";
       const toast = document.getElementById("toast");
       if (toast) {
@@ -729,6 +732,7 @@
     const modeObj = cfg.modes.find((m) => m.id === state.mode);
     const locs = cfg.locations.filter((l) => state.locations.includes(l.id));
     const advisory = cfg.advise(state);
+    const arCount = window.sabilArCount || ((n, o, t, f) => `${n} ${f}`);
 
     root.innerHTML = `
       <section class="ds-section" id="studio">
@@ -740,8 +744,8 @@
               <p>${esc(tr(cfg.subEn, cfg.subAr))}</p>
             </div>
             <div class="ds-head-badge">
-              <span>${tr("LIVE REQUEST BUILDER", "مُصمّم طلبات مباشر")}</span>
-              <strong>${picked.length} ${tr(picked.length === 1 ? "selected" : "selected", "مختارة")}</strong>
+              <span>${tr("LIVE REQUEST BUILDER", "مخطّط الطلب المباشر")}</span>
+              <strong>${tr(`${picked.length} selected`, arCount(picked.length, "عنصر واحد مختار", "عنصران مختاران", "عناصر مختارة", "عنصراً مختاراً"))}</strong>
             </div>
           </div>
 

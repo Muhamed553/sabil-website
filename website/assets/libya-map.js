@@ -85,7 +85,7 @@
     acacus: { full: true, shortEn: "Acacus", shortAr: "أكاكوس", dx: 11, dy: 12, anchor: "start" },
     "waw-an-namus": { full: true, shortEn: "Waw an Namus", shortAr: "واو الناموس", dx: 11, dy: 4, anchor: "start" },
     benghazi: { full: true, shortEn: "Benghazi", shortAr: "بنغازي", dx: -11, dy: 5, anchor: "end" },
-    ptolemais: { full: false, shortEn: "Ptolemais", shortAr: "بطليموس", dx: -10, dy: -7, anchor: "end" },
+    ptolemais: { full: false, shortEn: "Ptolemais", shortAr: "بطولمايس", dx: -10, dy: -7, anchor: "end" },
     "qasr-libya": { full: false, shortEn: "Qasr Libya", shortAr: "قصر ليبيا", dx: -10, dy: 11, anchor: "end" },
     "jebel-akhdar": { full: false, shortEn: "Jebel Akhdar", shortAr: "الجبل الأخضر", dx: 0, dy: 15, anchor: "middle" },
     cyrene: { full: true, shortEn: "Cyrene", shortAr: "قورينا", dx: 11, dy: 6, anchor: "start" },
@@ -183,7 +183,11 @@
           <p class="lmap-card-sub">${esc(tr(s.subtitle_en, s.subtitle_ar))}</p>
           <p class="lmap-card-desc">${esc(tr(s.summary_en, s.summary_ar))}</p>
           <div class="lmap-card-meta">
-            <span>${s.recommended_days} ${tr(s.recommended_days === 1 ? "day" : "days", s.recommended_days === 1 ? "يوم" : "أيام")}</span>
+            <span>${
+              isAr()
+                ? (window.sabilArCount || ((n, o, t, f) => `${n} ${f}`))(s.recommended_days, "يوم واحد", "يومان", "أيام", "يوماً")
+                : `${s.recommended_days} ${s.recommended_days === 1 ? "day" : "days"}`
+            }</span>
             <span>${esc(tr(s.best_season_en, s.best_season_ar))}</span>
             <span dir="ltr">${esc(s.coords)}</span>
           </div>
@@ -234,7 +238,7 @@
       const seaPt = project(17.2, 33.4);
       const sidraPt = project(17.7, 31.65);
       const regLabels = [
-        { pt: project(13.8, 31.35), en: "TRIPOLITANIA", ar: "طرابلس" },
+        { pt: project(13.8, 31.35), en: "TRIPOLITANIA", ar: "إقليم طرابلس" },
         { pt: project(14.5, 24.4), en: "FEZZAN · LIBYAN SAHARA", ar: "فزان · الصحراء الليبية" },
         { pt: project(22.2, 28.6), en: "CYRENAICA · GREAT SAND SEA", ar: "برقة · بحر الرمال العظيم" },
       ];
@@ -312,15 +316,18 @@
         })
         .join("");
 
+      const arCount = window.sabilArCount || ((n, o, t, f) => `${n} ${f}`);
       const routeStatusBar =
         mode === "route"
           ? `<div class="lmap-route-bar">
               <span>${tr(
-                `${routeStats.pts.length} stops plotted · ~${routeStats.totalKm.toLocaleString()} km total${
+                `${routeStats.pts.length} stop${routeStats.pts.length === 1 ? "" : "s"} plotted · ~${routeStats.totalKm.toLocaleString()} km total${
                   routeStats.flights ? ` · ${routeStats.flights} domestic flight leg${routeStats.flights > 1 ? "s" : ""}` : " · Overland circuit"
                 }`,
-                `${routeStats.pts.length} محطات على الخريطة · قرابة ${routeStats.totalKm.toLocaleString()} كم${
-                  routeStats.flights ? ` · ${routeStats.flights} رحلة طيران داخلي` : " · مسار بري"
+                `${arCount(routeStats.pts.length, "محطة واحدة", "محطتان", "محطات", "محطة")} على الخريطة · قرابة ${routeStats.totalKm.toLocaleString()} كم${
+                  routeStats.flights
+                    ? ` · ${arCount(routeStats.flights, "رحلة طيران داخلي واحدة", "رحلتا طيران داخلي", "رحلات طيران داخلي", "رحلة طيران داخلي")}`
+                    : " · مسار بري"
                 }`
               )}</span>
               <span class="lmap-route-tip">${tr("Click any pin to add or remove a stop", "اضغط على أي معلم لإضافته أو إزالته من مسارك")}</span>

@@ -111,7 +111,7 @@
     if (!items || !items.length) {
       const p = document.createElement("p");
       p.className = "evisa-muted";
-      p.textContent = tr("No eVisa applications submitted yet.", "لم يتم تقديم أي طلبات تأشيرة بعد.");
+      p.textContent = tr("No eVisa applications submitted yet.", "لم تُقدَّم أي طلبات تأشيرة بعد.");
       root.append(p);
       return;
     }
@@ -151,7 +151,7 @@
           return;
         }
         toggle.disabled = true;
-        toggle.textContent = tr("Loading…", "جاري التحميل…");
+        toggle.textContent = tr("Loading…", "جارٍ التحميل…");
         try {
           const detail = await req(`/customer-api/evisa/${encodeURIComponent(item.id)}`);
           timeline.replaceChildren();
@@ -241,8 +241,8 @@
     const btn = byId("evSubmitBtn");
     const orig = btn.innerHTML;
     btn.disabled = true;
-    btn.textContent = tr("Sending…", "جاري الإرسال…");
-    msg.textContent = tr("Submitting your eVisa assistance request to SABIL…", "جاري إرسال طلب التأشيرة إلى سبيل…");
+    btn.textContent = tr("Sending…", "جارٍ الإرسال…");
+    msg.textContent = tr("Submitting your eVisa assistance request to SABIL…", "جارٍ إرسال طلب التأشيرة إلى سبيل…");
     try {
       const payload = Object.fromEntries(new FormData(form).entries());
       const res = await req("/customer-api/evisa", { method: "POST", body: JSON.stringify(payload) });

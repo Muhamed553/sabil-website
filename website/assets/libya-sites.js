@@ -344,7 +344,7 @@ window.SABIL_LIBYA_SITES = [
     gateway_en: "Staged from Ghat (domestic flight / 4x4)",
     gateway_ar: "الانطلاق من غات (رحلة داخلية أو دفع رباعي)",
     access_en: "Dedicated Sahara expedition · 3–5 days recommended",
-    access_ar: "رحلة صحراوية متخصصة · يُنصح بـ 3 إلى 5 أيام",
+    access_ar: "رحلة صحراوية متخصصة · يُنصح بمدة 3 إلى 5 أيام",
     tags: ["unesco", "sahara", "rock-art", "mountain"],
     theme: "desert",
     image: "",

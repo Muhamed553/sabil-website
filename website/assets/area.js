@@ -84,7 +84,7 @@
         },
         {
           name_en: "Ptolemais (Tolmeita) Maritime Ruins",
-          name_ar: "بطليموس (طلميثة) الأثرية الساحلية",
+          name_ar: "بطولمايس (طلميثة) الأثرية الساحلية",
           location_en: "Eastern Coast · Cyrenaica",
           location_ar: "الساحل الشرقي · برقة",
           coords: "32.707° N, 20.952° E",
@@ -684,7 +684,7 @@
           theme: "desert",
           siteId: "wadi-mathendous",
           summary_en: "Life-size prehistoric rock carvings of elephants, giraffes, and crocodiles in a dry desert canyon, paired with the ancient Garamantian capital of Germa.",
-          summary_ar: "نقوش صخرية بالحجم الطبيعي للفيلة والزرافات والتماسيح في وادٍ جاف، إلى جانب جرمة عاصمة مملكة الجرمنتيين القديمة.",
+          summary_ar: "نقوش صخرية بالحجم الطبيعي للفيلة والزرافات والتماسيح في وادٍ جاف، إلى جانب جرمة عاصمة مملكة الجرمنت القديمة.",
           highlights_en: ["Famous Fighting Cats & Elephant engravings", "Garamantian pyramids & mudbrick ruins", "Germa archaeological museum", "Messak escarpment desert tracks"],
           highlights_ar: ["نقوش القطط المتصارعة والفيلة الشهيرة", "أهرامات الحطية وآثار جرمة الطينية", "متحف جرمة الأثري", "مسارات هضبة مساك الصحراوية"],
         },
@@ -764,7 +764,7 @@
         },
         {
           name_en: "Ptolemais (Tolmeita)",
-          name_ar: "بطليموس (طلميثة)",
+          name_ar: "بطولمايس (طلميثة)",
           location_en: "Cyrenaica Coast",
           location_ar: "ساحل برقة",
           coords: "32.707° N, 20.952° E",
@@ -894,9 +894,10 @@
         return s ? tr(s.name_en, s.name_ar) : id;
       })
       .join(" · ");
+    const arCount = window.sabilArCount || ((n, o, t, f) => `${n} ${f}`);
     byId("shortlistTitle").textContent = tr(
       `${shortlist.length} destination${shortlist.length === 1 ? "" : "s"} selected for your tour`,
-      `تم اختيار ${shortlist.length} ${shortlist.length === 1 ? "وجهة" : "وجهات"} لرحلتك`
+      `تم اختيار ${arCount(shortlist.length, "وجهة واحدة", "وجهتين", "وجهات", "وجهة")} لرحلتك`
     );
     byId("shortlistSub").textContent = names;
   }

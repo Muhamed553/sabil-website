@@ -1,6 +1,14 @@
 const $ = (s, root=document) => root.querySelector(s);
 const $$ = (s, root=document) => [...root.querySelectorAll(s)];
 const toast = (message) => { const t=$("#toast"); if(!t)return; t.textContent=message; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),3600); };
+window.sabilArCount = (n, one, two, few, many) => {
+  const num = Math.abs(Number(n) || 0);
+  if (num === 1) return one;
+  if (num === 2) return two;
+  const mod100 = num % 100;
+  if (mod100 >= 3 && mod100 <= 10) return `${num} ${few}`;
+  return `${num} ${many}`;
+};
 const CUSTOMER_API="https://sabil-api.muhamedabufaris.workers.dev";
 const GOOGLE_CLIENT_ID="123589125585-8cppedm3ho0ir599ofk4936q0mahu7b4.apps.googleusercontent.com";
 if($("#year")) $("#year").textContent = new Date().getFullYear();
@@ -25,22 +33,22 @@ const I18N_TEXT={
   "Outdoor":"الأنشطة الخارجية",
   "Media & Equipment":"الإعلام والمعدات",
   "Tripoli, Libya":"طرابلس، ليبيا",
-  "Headquarters · Nationwide service network":"المقر الرئيسي · شبكة خدمات على مستوى البلاد",
+  "Headquarters · Nationwide service network":"المقر الرئيسي · شبكة خدمات تغطي أنحاء ليبيا",
   "Your name":"الاسم الكامل",
   "Email or phone":"البريد الإلكتروني أو رقم الهاتف",
   "I'm interested in":"الخدمة المطلوبة",
   "Tell us a little about your request":"أخبرنا بالمزيد عن طلبك",
-  "Choose a service":"اختر خدمة",
-  "Mobility / Vehicle rental":"التنقل / تأجير المركبات",
-  "Drone-related enquiry":"استفسار متعلق بالطائرات المسيّرة",
-  "Discovery / Workshops & Experiences":"الاستكشاف / الورش والتجارب",
+  "Choose a service":"اختر الخدمة المناسبة",
+  "Mobility / Vehicle rental":"التنقل وتأجير المركبات",
+  "Drone-related enquiry":"استفسار حول الطائرات المسيّرة",
+  "Discovery / Workshops & Experiences":"الاستكشاف والورش والتجارب",
   "Business / Institutional project":"مشروع شركات أو مؤسسات",
   "Other":"أخرى",
-  "Your enquiry is sent securely to the SABIL team. We will review your request and contact you.":"يتم إرسال طلبك بأمان إلى فريق سبيل. سنقوم بمراجعة طلبك والتواصل معك.",
+  "Your enquiry is sent securely to the SABIL team. We will review your request and contact you.":"يُرسل طلبك بأمان إلى فريق سبيل، وسيراجعه المختصون ويتواصلون معك قريباً.",
   "SABIL / CUSTOMER ACCOUNT":"سبيل / حساب العميل",
   "Sign in to view your requests and bookings.":"سجّل الدخول لعرض طلباتك وحجوزاتك.",
-  "Use your Google account to securely access your SABIL activity.":"استخدم حساب Google الخاص بك للوصول بأمان إلى نشاطك في سبيل.",
-  "Email and password registration, and Facebook sign-in, are not available yet.":"التسجيل بالبريد الإلكتروني وكلمة المرور، وتسجيل الدخول عبر فيسبوك، غير متاحين حالياً.",
+  "Use your Google account to securely access your SABIL activity.":"استخدم حساب Google أو بريدك الإلكتروني للوصول الآمن إلى نشاطك في سبيل.",
+  "Sign in with Google or your email and password to manage your SABIL requests.":"يمكنك الدخول عبر Google أو بالبريد الإلكتروني وكلمة المرور لإدارة طلباتك في سبيل.",
   "Edit profile":"تعديل الملف الشخصي",
   "Sign out":"تسجيل الخروج",
   "Complete your profile":"أكمل ملفك الشخصي",
@@ -49,7 +57,7 @@ const I18N_TEXT={
   "Calling code":"رمز الدولة",
   "Phone number":"رقم الهاتف",
   "Save profile":"حفظ الملف الشخصي",
-  "Email and password changes are not available yet.":"تغيير البريد الإلكتروني وكلمة المرور غير متاح حالياً.",
+  "Need to reset your password? Sign out and choose Forgot password? on the sign-in screen.":"لإعادة تعيين كلمة المرور، سجّل الخروج ثم اختر «نسيت كلمة المرور؟» من شاشة الدخول.",
   "Your SABIL activity":"نشاطك في سبيل",
   "Enquiries":"الاستفسارات",
   "Quotations":"عروض الأسعار",
@@ -68,21 +76,21 @@ const I18N_TEXT={
   "SABIL / WHO WE ARE":"سبيل / من نحن",
   "SABIL / CONTACT":"سبيل / تواصل معنا",
   "DISCOVER LIBYA":"اكتشف ليبيا",
-  "SERVICE & COMPLIANCE":"الخدمة والامتثال",
+  "SERVICE & COMPLIANCE":"معايير الخدمة والترخيص",
   "AVAILABILITY & CONFIRMATION":"التوفر والتأكيد",
-  "EQUIPMENT & OPERATING CONDITIONS":"المعدات وشروط التشغيل",
+  "EQUIPMENT & OPERATING CONDITIONS":"المعدات وضوابط التشغيل",
   "01 / RENTAL":"01 / التأجير",
   "02 / WITH DRIVER":"02 / مع سائق",
   "03 / TRANSFERS":"03 / التوصيل",
   "04 / GROUPS":"04 / المجموعات",
   "05 / CORPORATE":"05 / الشركات",
-  "06 / CONNECTED SERVICES":"06 / خدمات مترابطة",
+  "06 / CONNECTED SERVICES":"06 / خدمات متكاملة",
   "01 / HOTELS":"01 / الفنادق",
   "02 / LOCAL STAYS":"02 / الإقامات المحلية",
   "03 / APARTMENTS":"03 / الشقق",
   "04 / GROUPS":"04 / المجموعات",
   "05 / INSTITUTIONS":"05 / المؤسسات",
-  "06 / CONNECTED SUPPORT":"06 / دعم مترابط",
+  "06 / CONNECTED SUPPORT":"06 / دعم متكامل",
   "01 / CAMERA":"01 / الكاميرات",
   "02 / VIDEO & CINEMA":"02 / الفيديو والسينما",
   "03 / LIGHTING":"03 / الإضاءة",
@@ -95,25 +103,25 @@ const I18N_TEXT={
   "& EQUIPMENT":"والمعدات",
   "LIBYA":"ليبيا",
   "SABIL":"سبيل",
-  "08 / CROSS-DIVISION":"08 / عبر القطاعات"
+  "08 / CROSS-DIVISION":"08 / تكامل القطاعات"
 };
 const I18N_PLACEHOLDERS={
   "Full name":"الاسم الكامل",
   "How can we reach you?":"كيف يمكننا التواصل معك؟",
-  "Describe what you need...":"صف ما تحتاج إليه...",
+  "Describe what you need...":"اكتب تفاصيل طلبك...",
   "e.g. Libya":"مثال: ليبيا",
   "Your number":"رقم هاتفك",
   "e.g. United Kingdom":"مثال: المملكة المتحدة",
-  "Hotel, host company, planned cities, or indicate if you need SABIL to arrange hospitality and transport":"الفندق أو الجهة المستضيفة أو المدن المخطط زيارتها، أو أذكر إن كنت ترغب أن تنسق سبيل الإقامة والنقل",
-  "Number of travelers, planned itinerary, or special coordination requests":"عدد المسافرين أو برنامج الرحلة المقترح أو أي طلبات تنسيق خاصة"
+  "Hotel, host company, planned cities, or indicate if you need SABIL to arrange hospitality and transport":"الفندق أو الجهة المستضيفة أو المدن المخطط زيارتها، أو اذكر إن كنت ترغب أن تنسّق سبيل الإقامة والنقل",
+  "Number of travelers, planned itinerary, or special coordination requests":"عدد المسافرين أو برنامج الرحلة المقترح أو أي متطلبات تنسيق خاصة"
 };
 const I18N_TITLES={
   "SABIL | Integrated Services Group":"سبيل | مجموعة الخدمات المتكاملة",
   "SABIL | Our Divisions":"سبيل | قطاعاتنا",
   "SABIL | Discover Libya Destinations":"سبيل | اكتشف وجهات ليبيا",
-  "SABIL | Build Your Libya Tour":"سبيل | صمّم رحلتك إلى ليبيا",
+  "SABIL | Build Your Libya Tour":"سبيل | صمّم رحلتك في ليبيا",
   "SABIL | Libya eVisa Application":"سبيل | طلب التأشيرة الإلكترونية إلى ليبيا",
-  "SABIL | Libya eVisa Assistance":"سبيل | مساعدة التأشيرة الإلكترونية إلى ليبيا",
+  "SABIL | Libya eVisa Assistance":"سبيل | التأشيرة الإلكترونية إلى ليبيا",
   "SABIL | Travel":"سبيل | السفر",
   "SABIL | Mobility":"سبيل | التنقل",
   "SABIL | Hospitality":"سبيل | الضيافة",
@@ -236,7 +244,7 @@ if($("#enquiryForm")) $("#enquiryForm").addEventListener("submit", async e=>{
   const button=form.querySelector('button[type="submit"]');
   const original=button.innerHTML;
   button.disabled=true;
-  button.textContent=t("Sending…","جاري الإرسال…");
+  button.textContent=t("Sending…","جارٍ الإرسال…");
   try {
     const payload=Object.fromEntries(new FormData(form).entries());
     const contact=String(payload.contact||"").trim();
@@ -360,7 +368,7 @@ if(profileForm) profileForm.addEventListener("submit",async e=>{
   e.preventDefault();
   if(!profileForm.reportValidity())return;
   const button=profileForm.querySelector('button[type="submit"]');
-  button.disabled=true;button.textContent=t("Saving…","جاري الحفظ…");
+  button.disabled=true;button.textContent=t("Saving…","جارٍ الحفظ…");
   try{
     const body=Object.fromEntries(new FormData(profileForm).entries());
     await customerRequest("/customer-api/me",{method:"PATCH",body:JSON.stringify(body)});
@@ -385,7 +393,7 @@ function drawGoogleButton(){
   if(!window.google?.accounts?.id||googleButtonDrawn)return;
   $("#googleSignInButton").replaceChildren();
   google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:async response=>{
-    accountNotice(t("Signing in with Google…","جاري تسجيل الدخول عبر Google…"));
+    accountNotice(t("Signing in with Google…","جارٍ تسجيل الدخول عبر Google…"));
     try{
       const result=await customerRequest("/customer-api/google",{method:"POST",body:JSON.stringify({credential:response.credential})});
       await refreshAccount();
@@ -476,7 +484,7 @@ function initEmailAuthUI(){
     if(!f.reportValidity())return;
     const btn=f.querySelector('button[type="submit"]');
     btn.disabled=true;
-    accountNotice(t("Signing in…","جاري تسجيل الدخول…"));
+    accountNotice(t("Signing in…","جارٍ تسجيل الدخول…"));
     try{
       const body=Object.fromEntries(new FormData(f).entries());
       const result=await customerRequest("/customer-api/login",{method:"POST",body:JSON.stringify(body)});
@@ -493,7 +501,7 @@ function initEmailAuthUI(){
     if(!f.reportValidity())return;
     const btn=f.querySelector('button[type="submit"]');
     btn.disabled=true;
-    accountNotice(t("Creating your account…","جاري إنشاء حسابك…"));
+    accountNotice(t("Creating your account…","جارٍ إنشاء حسابك…"));
     try{
       const body=Object.fromEntries(new FormData(f).entries());
       body.language=language;

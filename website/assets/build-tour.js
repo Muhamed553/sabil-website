@@ -17,7 +17,7 @@
       title_en: "Quick Western Classics",
       title_ar: "كلاسيكيات الغرب السريعة",
       meta_en: "4 days · 2 UNESCO sites · Tripoli (MJI)",
-      meta_ar: "4 أيام · موقعان يونسكو · طرابلس (MJI)",
+      meta_ar: "4 أيام · موقعان في اليونسكو · طرابلس (MJI)",
       desc_en: "Ideal first visit: Tripoli's Old Medina plus full-day guided tours to Leptis Magna and coastal Sabratha.",
       desc_ar: "مثالية لأول زيارة: مدينة طرابلس القديمة مع جولتين إلى لبدة الكبرى وصبراتة الساحلية.",
       stops: [
@@ -32,7 +32,7 @@
       title_en: "Western Heritage & Ghadames",
       title_ar: "تراث الغرب وواحة غدامس",
       meta_en: "7 days · 3 UNESCO sites · Coast to Oasis",
-      meta_ar: "7 أيام · 3 مواقع يونسكو · من الساحل للواحة",
+      meta_ar: "7 أيام · 3 مواقع في اليونسكو · من الساحل إلى الواحة",
       desc_en: "Libya's signature one-week circuit: Roman coastal ruins, Jebel Nafusa fortified granaries, and UNESCO Ghadames.",
       desc_ar: "المسار الأسبوعي الأبرز: الآثار الرومانية الساحلية وقصور جبل نفوسة ومدينة غدامس القديمة.",
       stops: [
@@ -278,7 +278,17 @@
         }</button>
           </div>
           <div class="tb-pick-meta">
-            <span>${site.recommended_days} ${tr(site.recommended_days === 1 ? "day rec." : "days rec.", site.recommended_days === 1 ? "يوم مقترح" : "أيام مقترحة")}</span>
+            <span>${
+              isAr()
+                ? (window.sabilArCount || ((n, o, t, f) => `${n} ${f}`))(
+                    site.recommended_days,
+                    "يوم واحد مقترح",
+                    "يومان مقترحان",
+                    "أيام مقترحة",
+                    "يوماً مقترحاً"
+                  )
+                : `${site.recommended_days} ${site.recommended_days === 1 ? "day rec." : "days rec."}`
+            }</span>
             <span>${esc(tr(site.best_season_en, site.best_season_ar))}</span>
           </div>
           ${actsHtml}
@@ -322,7 +332,7 @@
       notes.push(
         tr(
           "Recommended gateway: Benina International Airport (Benghazi – BEN). Eastern Cyrenaica routes are coordinated with regional permits.",
-          "بوابة الوصول الموصى بها: مطار بنينا الدولي (بنغازي – BEN). يتم تنسيق مسارات برقة مع التصاريح الإقليمية."
+          "بوابة الوصول الموصى بها: مطار بنينا الدولي (بنغازي – BEN). تُنسَّق مسارات برقة بالتكامل مع التصاريح الإقليمية."
         )
       );
     } else {
@@ -339,7 +349,7 @@
       notes.push(
         tr(
           "Sahara expedition logistics: 4x4 vehicles, desert camp crew, and October–April travel window recommended for Fezzan & Acacus.",
-          "لوجستيات الصحراء: يتطلب مسار فزان وأكاكوس سيارات دفع رباعي وطاقم تخييم، والأفضل السفر بين أكتوبر وأبريل."
+          "لوجستيات الصحراء: يتطلب مسار فزان وأكاكوس مركبات دفع رباعي وطاقم تخييم، والأفضل السفر بين أكتوبر وأبريل."
         )
       );
     }
@@ -358,11 +368,15 @@
     const totalDays = state.stops.reduce((sum, st) => sum + (st.days || 1), 0);
     const unescoCount = state.stops.filter((st) => siteById(st.id)?.unesco).length;
     const totalActs = state.stops.reduce((sum, st) => sum + (st.activities?.length || 0), 0);
+    const arCount = window.sabilArCount || ((n, o, t, f) => `${n} ${f}`);
 
     const titleEl = byId("tbSummaryTitle");
     if (titleEl) {
       titleEl.textContent = state.stops.length
-        ? tr(`${totalDays}-Day Custom Libya Route`, `برنامج مخصص في ليبيا (${totalDays} أيام)`)
+        ? tr(
+            `${totalDays}-Day Custom Libya Route`,
+            `برنامج مخصص في ليبيا (${arCount(totalDays, "يوم واحد", "يومان", "أيام", "يوماً")})`
+          )
         : tr("Your Libya Route", "مسار رحلتك في ليبيا");
     }
 
@@ -491,7 +505,7 @@
     if (n)
       n.placeholder = tr(
         "Share your passport nationality, preferred month, or any special requests…",
-        "أذكر جنسيتك أو مرونة التواريخ أو أي طلبات خاصة…"
+        "اذكر جنسيتك أو مرونة التواريخ أو أي طلبات خاصة…"
       );
   }
 
@@ -563,7 +577,7 @@
     const btn = byId("tbSubmitBtn");
     const orig = btn.innerHTML;
     btn.disabled = true;
-    btn.textContent = tr("Sending itinerary…", "جاري إرسال المسار…");
+    btn.textContent = tr("Sending itinerary…", "جارٍ إرسال المسار…");
     msgEl.textContent = "";
 
     const totalDays = state.stops.reduce((sum, st) => sum + (st.days || 1), 0);

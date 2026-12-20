@@ -181,11 +181,16 @@
     grid.innerHTML = list
       .map((site) => {
         const saved = state.shortlist.includes(site.id);
-        const daysLabel =
-          site.recommended_days === 1
-            ? tr("1 day", "يوم واحد")
-            : tr(`${site.recommended_days} days`, `${site.recommended_days} أيام`);
+        const arCount = window.sabilArCount || ((n, o, t, f, m) => `${n} ${f}`);
+        const daysLabel = isAr()
+          ? arCount(site.recommended_days, "يوم واحد", "يومان", "أيام", "يوماً")
+          : site.recommended_days === 1
+          ? "1 day"
+          : `${site.recommended_days} days`;
         const actCount = (site.activities || []).length;
+        const actLabel = isAr()
+          ? arCount(actCount, "تجربة واحدة", "تجربتان", "تجارب", "تجربة")
+          : `${actCount} ${actCount === 1 ? "experience" : "experiences"}`;
         return `<article class="site-card ${saved ? "is-saved" : ""}">
           ${cardMediaHtml(site)}
           <div class="site-card-body">
@@ -194,7 +199,7 @@
             <p>${esc(tr(site.summary_en, site.summary_ar))}</p>
             <div class="site-meta-row">
               <span>${esc(daysLabel)}</span>
-              <span>${actCount} ${tr(actCount === 1 ? "experience" : "experiences", actCount === 1 ? "تجربة" : "تجارب")}</span>
+              <span>${esc(actLabel)}</span>
               <span>${esc(tr(site.best_season_en, site.best_season_ar))}</span>
             </div>
             <div class="site-card-actions">
@@ -228,9 +233,16 @@
     const picked = state.shortlist.map((id) => SITES.find((s) => s.id === id)).filter(Boolean);
     const estDays = picked.reduce((sum, s) => sum + (s.recommended_days || 1), 0);
     const names = picked.map((s) => tr(s.name_en, s.name_ar)).join(" · ");
+    const arCount = window.sabilArCount || ((n, o, t, f, m) => `${n} ${f}`);
     byId("shortlistTitle").textContent = tr(
       `${picked.length} ${picked.length === 1 ? "site" : "sites"} shortlisted (~${estDays} days)`,
-      `${picked.length} معالم مختارة لرحلتك (قرابة ${estDays} أيام)`
+      `${arCount(picked.length, "معلم واحد مختار", "معلمان مختاران", "معالم مختارة", "معلماً مختاراً")} لرحلتك (قرابة ${arCount(
+        estDays,
+        "يوم واحد",
+        "يومين",
+        "أيام",
+        "يوماً"
+      )})`
     );
     byId("shortlistSub").textContent = names;
     const reqLink = byId("shortlistRequest");
@@ -284,13 +296,14 @@
         </div>
         <p class="site-modal-summary">${esc(tr(site.summary_en, site.summary_ar))}</p>
         <div class="site-facts-grid">
-          <div><span>${tr("Recommended stay", "المدة المقترحة")}</span><strong>${site.recommended_days} ${tr(
-      site.recommended_days === 1 ? "day" : "days",
-      site.recommended_days === 1 ? "يوم" : "أيام"
-    )}</strong></div>
+          <div><span>${tr("Recommended stay", "المدة المقترحة")}</span><strong>${
+      isAr()
+        ? (window.sabilArCount || ((n, o, t, f) => `${n} ${f}`))(site.recommended_days, "يوم واحد", "يومان", "أيام", "يوماً")
+        : `${site.recommended_days} ${site.recommended_days === 1 ? "day" : "days"}`
+    }</strong></div>
           <div><span>${tr("Best season", "أفضل موسم")}</span><strong>${esc(tr(site.best_season_en, site.best_season_ar))}</strong></div>
           <div><span>${tr("Gateway / access", "بوابة الوصول")}</span><strong>${esc(tr(site.gateway_en, site.gateway_ar))}</strong></div>
-          <div><span>${tr("Coordinates", "الإحداثيات")}</span><strong>${esc(site.coords)}</strong></div>
+          <div><span>${tr("Coordinates", "الإحداثيات")}</span><strong dir="ltr">${esc(site.coords)}</strong></div>
         </div>
         <div class="site-modal-cols">
           <div>
