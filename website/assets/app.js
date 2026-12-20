@@ -390,7 +390,9 @@ function addAccountItems(target,items,formatter){
       actionWrap.append(pdfBtn);
     }
     if(actionWrap.childNodes.length) row.append(actionWrap);
-    entry.append(row);node.append(entry);
+    entry.append(row);
+    if(typeof info.afterRender==="function") info.afterRender(entry);
+    node.append(entry);
   });
 }
 function money(minor,currency){
@@ -398,6 +400,7 @@ function money(minor,currency){
   try{return new Intl.NumberFormat(undefined,{style:"currency",currency:currency||"LYD"}).format(Number(minor)/100);}
   catch{return `${(Number(minor)/100).toFixed(2)} ${currency||""}`;}
 }
+let pendingSlipPrefill=null;
 function renderPaymentSlipUploader(d){
   const host=$("#accountPayments");
   if(!host)return;
@@ -455,15 +458,112 @@ function renderPaymentSlipUploader(d){
       btn.disabled=false;
     }
   });
+  if(pendingSlipPrefill){
+    const pre=pendingSlipPrefill;
+    pendingSlipPrefill=null;
+    form.hidden=false;
+    if(form.elements.link_ref&&pre.bookingId) form.elements.link_ref.value="b:"+pre.bookingId;
+    if(form.elements.amount&&pre.totalMinor>0) form.elements.amount.value=(Number(pre.totalMinor)/100).toFixed(2);
+    if(form.elements.currency&&pre.currency) form.elements.currency.value=pre.currency;
+    const st=form.querySelector("[data-slip-status]");
+    if(st) st.textContent=t(`Booking ${pre.bookingNumber} confirmed! Attach your transfer slip when ready.`,`تم تأكيد الحجز ${pre.bookingNumber}! أرفق إيصال التحويل عند الجاهزية.`);
+    setTimeout(()=>form.scrollIntoView({behavior:"smooth",block:"nearest"}),120);
+  }
   wrap.append(toggleBtn,form);
   host.append(wrap);
+}
+function attachQuoteActions(entry,q){
+  if(q.status!=="sent")return;
+  const bar=document.createElement("div");
+  bar.style.cssText="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center";
+  const accBtn=document.createElement("button");
+  accBtn.type="button";
+  accBtn.className="button button-small button-bronze";
+  accBtn.style.cssText="font-size:11.5px;padding:5px 10px";
+  accBtn.textContent=t("✓ Accept Quote","✓ قبول العرض");
+  const decBtn=document.createElement("button");
+  decBtn.type="button";
+  decBtn.className="account-text-button";
+  decBtn.style.cssText="font-size:11.5px;color:#9b3b30";
+  decBtn.textContent=t("Decline","رفض");
+  const panel=document.createElement("div");
+  panel.hidden=true;
+  panel.style.cssText="width:100%;margin-top:6px;padding:9px;border:1px solid rgba(20,43,53,.14);border-radius:7px;background:#fafaf7;display:grid;gap:7px";
+
+  accBtn.addEventListener("click",()=>{
+    panel.hidden=false;
+    const today=new Date().toISOString().slice(0,10);
+    panel.innerHTML=`
+      <small style="color:#142b35;font-weight:600">${t("Confirm acceptance to auto-create your SABIL booking (dates optional):","تأكيد القبول لإنشاء حجزك تلقائياً لدى سبيل (التواريخ اختيارية):")}</small>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+        <label style="font-size:11px;display:grid;gap:2px"><span>${t("Start date","تاريخ البدء")}</span><input type="date" min="${today}" data-qa-start style="padding:5px;border:1px solid #cbd5d0;border-radius:5px;font-size:12px"></label>
+        <label style="font-size:11px;display:grid;gap:2px"><span>${t("End date","تاريخ الانتهاء")}</span><input type="date" min="${today}" data-qa-end style="padding:5px;border:1px solid #cbd5d0;border-radius:5px;font-size:12px"></label>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;justify-content:flex-end">
+        <button type="button" class="account-text-button" data-qa-cancel>${t("Cancel","إلغاء")}</button>
+        <button type="button" class="button button-small button-dark" data-qa-confirm>${t("Confirm & Book Now","تأكيد وحجز الآن")}</button>
+      </div>
+      <small data-qa-err style="color:#a43d32;font-size:11px"></small>`;
+    panel.querySelector("[data-qa-cancel]").addEventListener("click",()=>{panel.hidden=true;});
+    panel.querySelector("[data-qa-confirm]").addEventListener("click",async ev=>{
+      const btn=ev.currentTarget;
+      const errEl=panel.querySelector("[data-qa-err]");
+      const sd=panel.querySelector("[data-qa-start]").value||null;
+      const ed=panel.querySelector("[data-qa-end]").value||null;
+      if(sd&&ed&&ed<sd){errEl.textContent=t("End date cannot be before start date.","تاريخ الانتهاء يجب أن يكون بعد تاريخ البدء.");return;}
+      btn.disabled=true;btn.textContent=t("Booking…","جارٍ التأكيد…");
+      try{
+        const out=await customerRequest(`/customer-api/quotations/${encodeURIComponent(q.id)}/respond`,{method:"POST",body:JSON.stringify({action:"accept",start_date:sd,end_date:ed})});
+        if(out.booking){
+          pendingSlipPrefill={bookingId:out.booking.id,bookingNumber:out.booking.booking_number,totalMinor:out.booking.total_minor,currency:out.booking.currency};
+          accountNotice(t(`Quote accepted! Booking ${out.booking.booking_number} is now confirmed — you can upload your transfer slip under Payments below.`,`تم قبول العرض! الحجز ${out.booking.booking_number} مؤكد الآن — يمكنك رفع إيصال التحويل في قسم المدفوعات أدناه.`));
+          toast(t(`Booking ${out.booking.booking_number} created!`,`تم إنشاء الحجز ${out.booking.booking_number}!`));
+        }else{
+          toast(t("Quotation accepted!","تم قبول عرض السعر!"));
+        }
+        await loadCustomerDashboard();
+      }catch(err){
+        errEl.textContent=err.message;
+        btn.disabled=false;btn.textContent=t("Confirm & Book Now","تأكيد وحجز الآن");
+      }
+    });
+  });
+
+  decBtn.addEventListener("click",()=>{
+    panel.hidden=false;
+    panel.innerHTML=`
+      <small style="color:#142b35;font-weight:600">${t("Optional note so SABIL can adjust or revise the quote:","ملاحظة اختيارية لمساعدة فريق سبيل على تعديل العرض:")}</small>
+      <input type="text" maxlength="500" data-qd-note placeholder="${t("e.g. Need different dates or budget adjustment","مثلاً: تغيير التواريخ أو تعديل الميزانية")}" style="padding:6px;border:1px solid #cbd5d0;border-radius:5px;font-size:12px">
+      <div style="display:flex;gap:6px;align-items:center;justify-content:flex-end">
+        <button type="button" class="account-text-button" data-qd-cancel>${t("Cancel","إلغاء")}</button>
+        <button type="button" class="button button-small button-dark" style="background:#9b3b30" data-qd-confirm>${t("Decline Quote","تأكيد الرفض")}</button>
+      </div>
+      <small data-qd-err style="color:#a43d32;font-size:11px"></small>`;
+    panel.querySelector("[data-qd-cancel]").addEventListener("click",()=>{panel.hidden=true;});
+    panel.querySelector("[data-qd-confirm]").addEventListener("click",async ev=>{
+      const btn=ev.currentTarget;
+      const errEl=panel.querySelector("[data-qd-err]");
+      btn.disabled=true;btn.textContent=t("Sending…","جارٍ الإرسال…");
+      try{
+        await customerRequest(`/customer-api/quotations/${encodeURIComponent(q.id)}/respond`,{method:"POST",body:JSON.stringify({action:"decline",note:panel.querySelector("[data-qd-note]").value.trim()})});
+        toast(t("Quotation declined. SABIL has been notified.","تم رفض العرض وإبلاغ فريق سبيل."));
+        await loadCustomerDashboard();
+      }catch(err){
+        errEl.textContent=err.message;
+        btn.disabled=false;btn.textContent=t("Decline Quote","تأكيد الرفض");
+      }
+    });
+  });
+
+  bar.append(accBtn,decBtn,panel);
+  entry.append(bar);
 }
 async function loadCustomerDashboard(){
   try{
     const d=await customerRequest("/customer-api/dashboard",{method:"GET",headers:{}});
     addAccountItems("#accountEnquiries",d.enquiries,(x)=>({title:x.subject||t("General enquiry","استفسار عام"),detail:`${x.status||t("Received","تم الاستلام")} · ${x.created_at||""}`}));
-    addAccountItems("#accountQuotations",d.quotations,(x)=>({title:x.quote_number||t("Quotation","عرض سعر"),detail:`${money(x.total_minor,x.currency)} · ${x.status||t("Pending","قيد الانتظار")}`,exportKind:"quotation"}));
-    addAccountItems("#accountBookings",d.bookings,(x)=>({title:x.booking_number||x.booking_type||t("Booking","حجز"),detail:`${x.start_date||""}${x.end_date?" – "+x.end_date:""} · ${x.status||t("Pending","قيد الانتظار")}`,exportKind:"booking"}));
+    addAccountItems("#accountQuotations",d.quotations,(x)=>({title:`${x.quote_number||t("Quotation","عرض سعر")}${x.enquiry_subject?" — "+x.enquiry_subject:""}`,detail:`${money(x.total_minor,x.currency)} · ${x.status||t("Pending","قيد الانتظار")}${x.valid_until?t(" · Valid until "," · صالح حتى ")+x.valid_until:""}`,exportKind:"quotation",afterRender:(entry)=>attachQuoteActions(entry,x)}));
+    addAccountItems("#accountBookings",d.bookings,(x)=>({title:x.booking_number||x.booking_type||t("Booking","حجز"),detail:`${x.start_date||""}${x.end_date?" – "+x.end_date:""}${x.start_date?" · ":""}${x.status||t("Pending","قيد الانتظار")}${x.total_minor?" · "+money(x.total_minor,x.currency):""}`,exportKind:"booking"}));
     addAccountItems("#accountPayments",d.payments,(x)=>({title:money(x.amount_minor,x.currency),detail:`${x.status||t("Payment","دفعة")} · ${x.method||t("Method not specified","الطريقة غير محددة")}${x.reference?" · "+x.reference:""}`,exportKind:"payment",slipUrl:x.receipt_file_id?`${CUSTOMER_API}/customer-api/files/${encodeURIComponent(x.receipt_file_id)}`:null}));
     renderPaymentSlipUploader(d);
   }catch(error){accountNotice(error.message,true);}

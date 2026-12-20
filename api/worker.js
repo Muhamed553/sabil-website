@@ -196,7 +196,72 @@ if(cfileM&&req.method==='GET'){
     return await streamFromGoogleDrive(env,row,reqCors,{isPublic:false});
   }catch(e){console.error('cfile',e);return res({error:clean(e?.message||'Could not load file.',200)},502)}
 }
-if(u.pathname==='/customer-api/dashboard'&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in.'},401);try{const [enquiries,quotations,bookings]=await Promise.all([env.DB.prepare('SELECT id,subject,message,status,created_at,updated_at FROM enquiries WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all(),env.DB.prepare('SELECT q.id,q.quote_number,q.currency,q.subtotal_minor,q.fees_minor,q.total_minor,q.valid_until,q.status,q.terms,q.created_at FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE e.customer_id=? ORDER BY q.created_at DESC LIMIT 100').bind(s.customer_id).all(),env.DB.prepare('SELECT id,booking_number,booking_type,start_date,end_date,status,total_minor,currency,created_at,updated_at FROM bookings WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all()]);const payments=await env.DB.prepare("SELECT p.id,p.amount_minor,p.currency,p.method,p.status,p.reference,p.receipt_file_id,p.received_at,p.created_at FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id LEFT JOIN uploaded_files uf ON uf.id=p.receipt_file_id WHERE b.customer_id=? OR e.customer_id=? OR uf.uploaded_by=? ORDER BY p.created_at DESC LIMIT 100").bind(s.customer_id,s.customer_id,'customer:'+s.customer_id).all();return res({profile:{id:s.customer_id,fullName:s.full_name,email:s.email,country:s.country,phone:s.phone,phoneCountryCode:s.phone_country_code},enquiries:enquiries.results||[],quotations:quotations.results||[],bookings:bookings.results||[],payments:payments.results||[]})}catch(e){console.error(e);return res({error:'Could not load customer dashboard.'},500)}}
+const cqRespM=u.pathname.match(/^\/customer-api\/quotations\/([^/]+)\/respond$/);
+if(cqRespM&&req.method==='POST'){
+  const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+  const action=clean(b.action,20).toLowerCase();
+  if(!['accept','decline'].includes(action))return res({error:'Action must be accept or decline.'},400);
+  try{
+    const q=await env.DB.prepare('SELECT q.*,e.customer_id,e.division_id,e.subject enquiry_subject,e.internal_notes enquiry_notes,c.preferred_language FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id JOIN customers c ON c.id=e.customer_id WHERE q.id=? AND e.customer_id=?').bind(cqRespM[1],s.customer_id).first();
+    if(!q)return res({error:'Quotation not found.'},404);
+    if(action==='accept'){
+      if(q.status==='accepted'){
+        const existingBk=await env.DB.prepare('SELECT id,booking_number,booking_type,start_date,end_date,status,total_minor,currency FROM bookings WHERE enquiry_id=? AND customer_id=? ORDER BY created_at DESC LIMIT 1').bind(q.enquiry_id,s.customer_id).first();
+        return res({ok:true,status:'accepted',alreadyAccepted:true,booking:existingBk||null});
+      }
+      if(q.status!=='sent')return res({error:'Only sent quotations can be accepted.'},409);
+      const todayIso=new Date().toISOString().slice(0,10);
+      if(q.valid_until&&q.valid_until<todayIso)return res({error:'This quotation expired on '+q.valid_until+'. Please contact SABIL for a refreshed quote.'},409);
+      const startDate=clean(b.start_date,10)||null;
+      const endDate=clean(b.end_date,10)||null;
+      if(startDate&&!/^\d{4}-\d{2}-\d{2}$/.test(startDate))return res({error:'Invalid start date format.'},400);
+      if(endDate&&!/^\d{4}-\d{2}-\d{2}$/.test(endDate))return res({error:'Invalid end date format.'},400);
+      if(startDate&&endDate&&endDate<startDate)return res({error:'End date cannot be before start date.'},400);
+      const divMap={'media-equipment':'equipment','business-solutions':'business_solutions',travel:'travel',mobility:'mobility',hospitality:'hospitality',academy:'academy',events:'events',outdoor:'outdoor'};
+      const bkType=divMap[String(q.division_id||'').toLowerCase()]||'travel';
+      await env.DB.prepare("UPDATE quotations SET status='accepted' WHERE id=?").bind(q.id).run();
+      await env.DB.prepare("UPDATE enquiries SET status='accepted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(q.enquiry_id).run();
+      let bk=await env.DB.prepare('SELECT id,booking_number,booking_type,start_date,end_date,status,total_minor,currency FROM bookings WHERE enquiry_id=? AND customer_id=? ORDER BY created_at DESC LIMIT 1').bind(q.enquiry_id,s.customer_id).first();
+      if(!bk){
+        const bkId=crypto.randomUUID();
+        const bkNum='SBL-BK-'+new Date().toISOString().slice(0,10).replace(/-/g,'')+'-'+crypto.randomUUID().slice(0,6).toUpperCase();
+        await env.DB.prepare("INSERT INTO bookings(id,customer_id,enquiry_id,booking_number,booking_type,start_date,end_date,status,total_minor,currency) VALUES(?,?,?,?,?,?,?,'confirmed',?,?)").bind(bkId,s.customer_id,q.enquiry_id,bkNum,bkType,startDate,endDate,q.total_minor,q.currency).run();
+        bk={id:bkId,booking_number:bkNum,booking_type:bkType,start_date:startDate,end_date:endDate,status:'confirmed',total_minor:q.total_minor,currency:q.currency};
+      }
+      const amtStr=(Number(q.total_minor||0)/100).toFixed(2)+' '+(q.currency||'LYD');
+      await env.DB.prepare("INSERT INTO admin_audit_log(id,actor,action,target_type,target_id,summary,ip_hash) VALUES(?,'customer','quote_accepted','quotation',?,?,'portal')").bind(crypto.randomUUID(),q.id,(s.full_name||'Customer')+' accepted '+q.quote_number+' ('+amtStr+') -> auto-created '+bk.booking_number).run();
+      if(ctx?.waitUntil){
+        const opsSubj='SABIL Quote Accepted: '+q.quote_number+' -> '+bk.booking_number;
+        const opsBody='A customer accepted their quotation in 1 click via My SABIL!\n\nCustomer: '+(s.full_name||'—')+' ('+(s.email||'—')+(s.phone?' · '+s.phone:'')+')\nQuotation: '+q.quote_number+'\nAuto-Created Booking: '+bk.booking_number+' ('+bkType+')\nTotal: '+amtStr+(startDate?'\nPreferred dates: '+startDate+(endDate?' to '+endDate:''):'')+'\n\nManage & dispatch in Admin Bookings:\n'+SITE+'/admin/#bookings';
+        ctx.waitUntil(sendGmail(env,'leptisplatform@gmail.com',opsSubj,opsBody));
+        if(s.email){
+          const isAr=q.preferred_language==='ar';
+          const cSubj=isAr?('سبيل — تم تأكيد حجزك ('+bk.booking_number+')'):('SABIL Booking Confirmed — '+bk.booking_number+' (from '+q.quote_number+')');
+          const cBody=isAr
+            ? ('مرحباً '+(s.full_name||'')+'،\n\nشكراً لقبول عرض السعر '+q.quote_number+'. تم إنشاء وتأكيد حجزك تلقائياً لدى مجموعة سبيل:\n\nرقم الحجز: '+bk.booking_number+'\nالإجمالي: '+amtStr+(startDate?'\nالتواريخ: '+startDate+(endDate?' إلى '+endDate:''):'')+'\n\nالخطوة التالية:\nيمكنك رفع إيصال التحويل البنكي مباشرة من قسم المدفوعات داخل حسابك في سبيل (My SABIL)، أو التواصل معنا عبر واتساب: +218 91 064 0201\n\nرابط حسابك: '+SITE+'\n\nمع تحيات فريق سبيل')
+            : ('Hello '+(s.full_name||'Valued Client')+',\n\nThank you for accepting quotation '+q.quote_number+'. Your booking has been created automatically with SABIL Integrated Services Group:\n\nBooking Number: '+bk.booking_number+'\nTotal Amount: '+amtStr+(startDate?'\nScheduled Dates: '+startDate+(endDate?' to '+endDate:''):'')+'\n\nNext Step:\nOpen My SABIL to download your PDF booking confirmation or upload your bank transfer slip under Payments. Need anything right away? WhatsApp us at +218 91 064 0201.\n\nMy SABIL Portal: '+SITE+'\n\nWarm regards,\nSABIL Operations Team');
+          ctx.waitUntil(sendGmail(env,s.email,cSubj,cBody));
+        }
+      }
+      return res({ok:true,status:'accepted',booking:bk},200);
+    }else{
+      if(q.status!=='sent')return res({error:'Only sent quotations can be declined.'},409);
+      const reason=clean(b.note||b.reason,600);
+      await env.DB.prepare("UPDATE quotations SET status='rejected' WHERE id=?").bind(q.id).run();
+      const mergedNotes=reason?((q.enquiry_notes?q.enquiry_notes+'\n':'')+'[Customer declined '+q.quote_number+']: '+reason):q.enquiry_notes;
+      await env.DB.prepare("UPDATE enquiries SET status='declined',internal_notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(mergedNotes||null,q.enquiry_id).run();
+      await env.DB.prepare("INSERT INTO admin_audit_log(id,actor,action,target_type,target_id,summary,ip_hash) VALUES(?,'customer','quote_declined','quotation',?,?,'portal')").bind(crypto.randomUUID(),q.id,(s.full_name||'Customer')+' declined '+q.quote_number+(reason?': '+reason.slice(0,120):'')).run();
+      if(ctx?.waitUntil){
+        const opsSubj='SABIL Quote Declined: '+q.quote_number+' ('+(s.full_name||'Customer')+')';
+        const opsBody='A customer declined quotation '+q.quote_number+' in My SABIL.\n\nCustomer: '+(s.full_name||'—')+' ('+(s.email||'—')+')\nSubject: '+(q.enquiry_subject||'—')+'\nReason / Note: '+(reason||'No reason provided')+'\n\nFollow up or issue a revised quote in Admin:\n'+SITE+'/admin/#quotations';
+        ctx.waitUntil(sendGmail(env,'leptisplatform@gmail.com',opsSubj,opsBody));
+      }
+      return res({ok:true,status:'rejected'},200);
+    }
+  }catch(e){console.error('quote-respond',e);return res({error:'Could not process quotation response.'},500)}
+}
+if(u.pathname==='/customer-api/dashboard'&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in.'},401);try{const [enquiries,quotations,bookings]=await Promise.all([env.DB.prepare('SELECT id,subject,message,status,created_at,updated_at FROM enquiries WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all(),env.DB.prepare('SELECT q.id,q.enquiry_id,q.quote_number,q.currency,q.subtotal_minor,q.fees_minor,q.total_minor,q.valid_until,q.status,q.terms,q.created_at,e.subject enquiry_subject FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE e.customer_id=? ORDER BY q.created_at DESC LIMIT 100').bind(s.customer_id).all(),env.DB.prepare('SELECT id,enquiry_id,booking_number,booking_type,start_date,end_date,status,total_minor,currency,created_at,updated_at FROM bookings WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all()]);const payments=await env.DB.prepare("SELECT p.id,p.amount_minor,p.currency,p.method,p.status,p.reference,p.receipt_file_id,p.received_at,p.created_at FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id LEFT JOIN uploaded_files uf ON uf.id=p.receipt_file_id WHERE b.customer_id=? OR e.customer_id=? OR uf.uploaded_by=? ORDER BY p.created_at DESC LIMIT 100").bind(s.customer_id,s.customer_id,'customer:'+s.customer_id).all();return res({profile:{id:s.customer_id,fullName:s.full_name,email:s.email,country:s.country,phone:s.phone,phoneCountryCode:s.phone_country_code},enquiries:enquiries.results||[],quotations:quotations.results||[],bookings:bookings.results||[],payments:payments.results||[]})}catch(e){console.error(e);return res({error:'Could not load customer dashboard.'},500)}}
 async function logAdminAudit(env,req,action,targetType,targetId,summary){
   try{
     const rawIp=req.headers.get('CF-Connecting-IP')||'unknown';
@@ -812,13 +877,27 @@ if(u.pathname==='/admin-api/quotations'&&req.method==='POST'){
 if(b.send_email===true&&enq.email){
   const fmtAmt=(m)=>(Number(m||0)/100).toFixed(2)+' '+currency;
   const subj='SABIL Quotation '+quoteNumber+(enq.subject?' — '+enq.subject:'');
-  const body='Hello '+(enq.full_name||'Valued Client')+',\n\nPlease find your quotation summary from SABIL Integrated Services Group:\n\nQuotation number: '+quoteNumber+'\nSubtotal: '+fmtAmt(subtotal)+'\nFees: '+fmtAmt(fees)+'\nTotal: '+fmtAmt(total)+(validUntil?'\nValid until: '+validUntil:'')+(terms?'\n\nTerms & inclusions:\n'+terms:'')+'\n\nYou can also view this quotation anytime inside your My SABIL account at:\n'+SITE+'\n\nBest regards,\nSABIL Team';
+  const body='Hello '+(enq.full_name||'Valued Client')+',\n\nPlease find your quotation summary from SABIL Integrated Services Group:\n\nQuotation number: '+quoteNumber+'\nSubtotal: '+fmtAmt(subtotal)+'\nFees: '+fmtAmt(fees)+'\nTotal: '+fmtAmt(total)+(validUntil?'\nValid until: '+validUntil:'')+(terms?'\n\nTerms & inclusions:\n'+terms:'')+'\n\nReady to proceed? Sign in to My SABIL at '+SITE+' to download the branded PDF or click "Accept Quote" in one click to automatically confirm your booking.\n\nWhatsApp Operations: +218 91 064 0201\n\nBest regards,\nSABIL Team';
   emailResult=await sendGmail(env,enq.email,subj,body);
 }
 return res({ok:true,id,quote_number:quoteNumber,total_minor:total,email_sent:!!emailResult?.sent,email_error:emailResult&&!emailResult.sent?emailResult.error:null},201);
 }
-const qm=u.pathname.match(/^\/admin-api\/quotations\/([^/]+)$/);
-if(qm&&req.method==='PATCH'){
+const qm=u.pathname.match(/^\/admin-api\/quotations\/([^/]+)(\/remind)?$/);
+if(qm&&req.method==='POST'&&qm[2]==='/remind'){
+  const row=await env.DB.prepare('SELECT q.*,e.subject enquiry_subject,c.full_name,c.email,c.preferred_language FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id LEFT JOIN customers c ON c.id=e.customer_id WHERE q.id=?').bind(qm[1]).first();
+  if(!row)return res({error:'Quotation not found.'},404);
+  if(!row.email)return res({error:'Customer has no email address.'},400);
+  const fmtAmt=(m)=>(Number(m||0)/100).toFixed(2)+' '+(row.currency||'LYD');
+  const isAr=row.preferred_language==='ar';
+  const subj=isAr?('سبيل — عرض السعر '+row.quote_number+(row.enquiry_subject?' · '+row.enquiry_subject:'')):('SABIL Quotation '+row.quote_number+(row.enquiry_subject?' — '+row.enquiry_subject:''));
+  const body=isAr
+    ? ('مرحباً '+(row.full_name||'')+'،\n\nنود تذكيركم بعرض السعر الصادر من مجموعة سبيل:\n\nرقم العرض: '+row.quote_number+'\nالإجمالي: '+fmtAmt(row.total_minor)+(row.valid_until?'\nصالح حتى: '+row.valid_until:'')+(row.terms?'\n\nالشروط والتفاصيل:\n'+row.terms:'')+'\n\nيمكنكم قبول العرض وتأكيد الحجز بضغطة واحدة من حسابكم في سبيل (My SABIL):\n'+SITE+'\n\nللاستفسار عبر واتساب: +218 91 064 0201\nمع تحيات فريق سبيل')
+    : ('Hello '+(row.full_name||'Valued Client')+',\n\nHere is a friendly reminder of your SABIL quotation:\n\nQuotation number: '+row.quote_number+'\nSubtotal: '+fmtAmt(row.subtotal_minor)+'\nFees: '+fmtAmt(row.fees_minor)+'\nTotal: '+fmtAmt(row.total_minor)+(row.valid_until?'\nValid until: '+row.valid_until:'')+(row.terms?'\n\nTerms & inclusions:\n'+row.terms:'')+'\n\nSign in to My SABIL at '+SITE+' to review the PDF or click "Accept Quote" in one click to confirm your booking automatically.\n\nWhatsApp Operations: +218 91 064 0201\n\nBest regards,\nSABIL Team');
+  const out=await sendGmail(env,row.email,subj,body);
+  if(out.sent)await logAdminAudit(env,req,'quote_reminder_sent','quotation',row.id,'Sent quotation reminder for '+row.quote_number+' to '+row.email);
+  return res({ok:!!out.sent,email_sent:!!out.sent,error:out.sent?null:(out.error||'Email not sent.')},out.sent?200:502);
+}
+if(qm&&req.method==='PATCH'&&!qm[2]){
   let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
   const row=await env.DB.prepare('SELECT * FROM quotations WHERE id=?').bind(qm[1]).first();
   if(!row)return res({error:'Quotation not found.'},404);
@@ -860,10 +939,24 @@ if(u.pathname==='/admin-api/bookings'&&req.method==='POST'){
   await env.DB.prepare('INSERT INTO bookings(id,customer_id,enquiry_id,booking_number,booking_type,start_date,end_date,status,total_minor,currency) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(id,customerId,enquiryId,bookingNumber,bookingType,startDate,endDate,status,total,currency).run();
   return res({ok:true,id,booking_number:bookingNumber},201);
 }
-const bkm=u.pathname.match(/^\/admin-api\/bookings\/([^/]+)$/);
-if(bkm&&req.method==='PATCH'){
+const bkm=u.pathname.match(/^\/admin-api\/bookings\/([^/]+)(\/pre-arrival)?$/);
+if(bkm&&req.method==='POST'&&bkm[2]==='/pre-arrival'){
+  const row=await env.DB.prepare('SELECT b.*,c.full_name,c.email,c.preferred_language FROM bookings b JOIN customers c ON c.id=b.customer_id WHERE b.id=?').bind(bkm[1]).first();
+  if(!row)return res({error:'Booking not found.'},404);
+  if(!row.email)return res({error:'Customer has no email address.'},400);
+  const datesTxt=row.start_date?(row.start_date+(row.end_date?' -> '+row.end_date:'')):'To be confirmed';
+  const isAr=row.preferred_language==='ar';
+  const subj=isAr?('سبيل — دليل ما قبل الوصول إلى ليبيا ('+row.booking_number+')'):('SABIL Libya Pre-Arrival Checklist — '+row.booking_number);
+  const body=isAr
+    ? ('مرحباً '+(row.full_name||'')+'،\n\nيسعدنا الترحيب بكم قريباً في ليبيا! إليكم ملخص ما قبل الوصول لحجزكم رقم '+row.booking_number+':\n\nالتواريخ: '+datesTxt+'\nالقسم: '+row.booking_type+'\n\nقائمة التجهيز السريعة:\n1. جواز السفر (صلاحية 6 أشهر على الأقل) ونسخة مطبوعة من التأشيرة الإلكترونية المعتمدة.\n2. تذكرة العودة وتأكيد الحجز (متاح بصيغة PDF داخل حسابك في سبيل).\n3. يُنصح بحمل ما يعادل 1,000 دولار أمريكي عند الوصول حسب الضوابط.\n4. فريق سبيل للاستقبال والتنقل على تواصل مباشر معكم قبل الهبوط.\n\nدعم عمليات سبيل (واتساب / اتصال): +218 91 064 0201\nبوابة حسابك: '+SITE+'\n\nرحلة آمنة وممتعة،\nفريق سبيل للعمليات')
+    : ('Hello '+(row.full_name||'Valued Guest')+',\n\nWe look forward to welcoming you to Libya! Here is your pre-arrival checklist for booking '+row.booking_number+':\n\nDates: '+datesTxt+'\nService Division: '+row.booking_type+'\n\nQuick Pre-Arrival Checklist:\n1. Passport (valid 6+ months) & a printed copy of your approved Libya eVisa.\n2. Return/onward flight ticket and your SABIL booking confirmation PDF (available in My SABIL).\n3. Carry at least USD 1,000 (or convertible equivalent) per standard arrival guidelines.\n4. Our ground team will confirm your driver/guide details & airport meetup prior to landing.\n\n24/7 SABIL Operations (WhatsApp / Call): +218 91 064 0201\nMy SABIL Account: '+SITE+'\n\nSafe travels,\nSABIL Operations Team');
+  const out=await sendGmail(env,row.email,subj,body);
+  if(out.sent)await logAdminAudit(env,req,'pre_arrival_sent','booking',row.id,'Sent Libya pre-arrival checklist for '+row.booking_number+' to '+row.email);
+  return res({ok:!!out.sent,email_sent:!!out.sent,error:out.sent?null:(out.error||'Email not sent.')},out.sent?200:502);
+}
+if(bkm&&req.method==='PATCH'&&!bkm[2]){
   let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
-  const row=await env.DB.prepare('SELECT * FROM bookings WHERE id=?').bind(bkm[1]).first();
+  const row=await env.DB.prepare('SELECT b.*,c.full_name,c.email,c.preferred_language FROM bookings b LEFT JOIN customers c ON c.id=b.customer_id WHERE b.id=?').bind(bkm[1]).first();
   if(!row)return res({error:'Booking not found.'},404);
   const status=b.status!==undefined?b.status:row.status;
   if(!BK_STATUSES.includes(status))return res({error:'Invalid booking status.'},400);
@@ -875,7 +968,19 @@ if(bkm&&req.method==='PATCH'){
   const endDate=b.end_date!==undefined?(clean(b.end_date,20)||null):row.end_date;
   if(startDate&&endDate&&endDate<startDate)return res({error:'End date cannot be before start date.'},400);
   await env.DB.prepare('UPDATE bookings SET status=?,booking_type=?,start_date=?,end_date=?,total_minor=?,currency=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(status,bookingType,startDate,endDate,total,currency,bkm[1]).run();
-  return res({ok:true});
+  let notified=false;
+  if(status!==row.status&&['confirmed','in_progress','completed'].includes(status)&&row.email&&b.notify_customer!==false){
+    const isAr=row.preferred_language==='ar';
+    const labels={
+      confirmed:[`Booking Confirmed — ${row.booking_number}`,`تأكيد الحجز — ${row.booking_number}`,`Your SABIL booking ${row.booking_number} is officially confirmed! You can download your confirmation PDF or upload payment slips anytime in My SABIL.`,`تم تأكيد حجزك رقم ${row.booking_number} رسمياً لدى سبيل! يمكنك تحميل ملف PDF أو رفع إيصال الدفع في أي وقت من حسابك في سبيل.`],
+      in_progress:[`Your SABIL Service Is Underway — ${row.booking_number}`,`بدأت رحلتك / خدمتك مع سبيل — ${row.booking_number}`,`Your SABIL booking ${row.booking_number} is now in progress. Our operations desk is available anytime on WhatsApp +218 91 064 0201.`,`بدأت خدمتك لحجز رقم ${row.booking_number}. فريق عمليات سبيل متاح لمساعدتك في أي وقت عبر واتساب: +218 91 064 0201.`],
+      completed:[`Thank You for Choosing SABIL — ${row.booking_number}`,`شكراً لاختيارك سبيل — ${row.booking_number}`,`Your booking ${row.booking_number} is complete! Thank you for traveling and working with SABIL Integrated Services Group. Reply to this email or message +218 91 064 0201 with any feedback or future plans in Libya.`,`اكتمل حجزك رقم ${row.booking_number}! نشكرك على ثقتك بمجموعة سبيل للخدمات المتكاملة. يسعدنا استقبال ملاحظاتك أو مساعدتك في رحلتك القادمة في ليبيا.`]
+    }[status];
+    const subj=isAr?labels[1]:labels[0];
+    const body=(isAr?'مرحباً ':'Hello ')+(row.full_name||'')+(isAr?'،\n\n':',\n\n')+(isAr?labels[3]:labels[2])+'\n\n'+SITE+'\nWhatsApp: +218 91 064 0201';
+    if(ctx?.waitUntil){ctx.waitUntil(sendGmail(env,row.email,subj,body));notified=true;}
+  }
+  return res({ok:true,customer_notified:notified});
 }
 
 if(u.pathname==='/admin-api/payments'&&req.method==='GET'){
@@ -900,7 +1005,7 @@ if(u.pathname==='/admin-api/payments'&&req.method==='POST'){
 const pm=u.pathname.match(/^\/admin-api\/payments\/([^/]+)$/);
 if(pm&&req.method==='PATCH'){
   let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
-  const row=await env.DB.prepare('SELECT * FROM payments WHERE id=?').bind(pm[1]).first();
+  const row=await env.DB.prepare("SELECT p.*,b.booking_number,b.status booking_status,q.quote_number,COALESCE(cb.full_name,cq.full_name,cu.full_name) customer_name,COALESCE(cb.email,cq.email,cu.email) customer_email,COALESCE(cb.preferred_language,cq.preferred_language,cu.preferred_language) customer_lang FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN customers cb ON cb.id=b.customer_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id LEFT JOIN customers cq ON cq.id=e.customer_id LEFT JOIN uploaded_files uf ON uf.id=p.receipt_file_id LEFT JOIN customers cu ON 'customer:'||cu.id=uf.uploaded_by WHERE p.id=?").bind(pm[1]).first();
   if(!row)return res({error:'Payment not found.'},404);
   const status=b.status!==undefined?b.status:row.status;
   if(!PAY_STATUSES.includes(status))return res({error:'Invalid payment status.'},400);
@@ -908,7 +1013,25 @@ if(pm&&req.method==='PATCH'){
   const reference=b.reference!==undefined?(clean(b.reference,120)||null):row.reference;
   const receivedAt=b.received_at!==undefined?(clean(b.received_at,40)||null):(status==='verified'&&!row.received_at?new Date().toISOString():row.received_at);
   await env.DB.prepare('UPDATE payments SET status=?,method=?,reference=?,received_at=? WHERE id=?').bind(status,method,reference,receivedAt,pm[1]).run();
-  return res({ok:true});
+  let receiptSent=false,bookingConfirmed=false;
+  if(status==='verified'&&row.status!=='verified'){
+    if(row.booking_id&&row.booking_status==='requested'){
+      await env.DB.prepare("UPDATE bookings SET status='confirmed',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.booking_id).run();
+      bookingConfirmed=true;
+    }
+    const amtStr=(Number(row.amount_minor||0)/100).toFixed(2)+' '+(row.currency||'LYD');
+    await logAdminAudit(env,req,'payment_verified','payment',row.id,'Verified payment '+amtStr+(row.booking_number?' ('+row.booking_number+')':''));
+    if(row.customer_email&&ctx?.waitUntil){
+      const isAr=row.customer_lang==='ar';
+      const subj=isAr?('سبيل — تم تأكيد استلام دفعتك ('+amtStr+')'):('SABIL Payment Receipt Verified — '+amtStr);
+      const body=isAr
+        ? ('مرحباً '+(row.customer_name||'')+'،\n\nنؤكد لكم استلام ومراجعة دفعتكم بنجاح لدى مجموعة سبيل:\n\nالمبلغ: '+amtStr+'\nالمرجع: '+(reference||'—')+(row.booking_number?'\nرقم الحجز: '+row.booking_number:'')+(row.quote_number?'\nعرض السعر: '+row.quote_number:'')+'\n\nيمكنكم تحميل الإيصال الرسمي بصيغة PDF في أي وقت من حسابكم في سبيل (My SABIL):\n'+SITE+'\n\nمع تحيات فريق سبيل')
+        : ('Hello '+(row.customer_name||'Valued Client')+',\n\nYour payment has been verified by SABIL Integrated Services Group:\n\nAmount Verified: '+amtStr+'\nReference: '+(reference||'—')+(row.booking_number?'\nBooking: '+row.booking_number:'')+(row.quote_number?'\nQuotation: '+row.quote_number:'')+'\n\nYou can download your branded PDF receipt anytime inside My SABIL:\n'+SITE+'\n\nBest regards,\nSABIL Finance & Operations');
+      ctx.waitUntil(sendGmail(env,row.customer_email,subj,body));
+      receiptSent=true;
+    }
+  }
+  return res({ok:true,receipt_sent:receiptSent,booking_confirmed:bookingConfirmed});
 }
 
 if(u.pathname==='/admin-api/customers'&&req.method==='GET'){const out=await env.DB.prepare('SELECT c.id,c.full_name,c.email,c.phone,c.created_at,COUNT(e.id) enquiry_count FROM customers c LEFT JOIN enquiries e ON e.customer_id=c.id GROUP BY c.id ORDER BY c.created_at DESC LIMIT 300').all();return res({items:out.results})}

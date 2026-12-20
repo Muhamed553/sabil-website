@@ -894,6 +894,7 @@ function renderQuotations() {
             (s) => `<option value="${s}" ${item.status === s ? "selected" : ""}>${statusLabel(s)}</option>`
           ).join("")}</select>
               <button class="btn secondary sm" data-save-q="${esc(item.id)}" type="button">Save</button>
+              ${item.status === "sent" && item.email ? `<button class="text-btn" data-remind-q="${esc(item.id)}" type="button">Remind ✉</button>` : ""}
               <button class="text-btn" data-pay-q="${esc(item.id)}" type="button">+ Pay</button>
               <button class="text-btn" data-pdf-q="${esc(item.id)}" type="button">PDF ↗</button>
             </div></td>
@@ -915,6 +916,24 @@ function renderQuotations() {
         notify(err.message, true);
       } finally {
         btn.disabled = false;
+      }
+    })
+  );
+  $$("[data-remind-q]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const item = state.quotations.find((x) => x.id === btn.dataset.remindQ);
+      if (!item) return;
+      if (!(await adminConfirm("Send Quotation Reminder", `Send a quotation & 1-click acceptance reminder for ${item.quote_number} to ${item.email}?`, { confirmText: "Send reminder" }))) return;
+      btn.disabled = true;
+      btn.textContent = "Sending…";
+      try {
+        await api(`/admin-api/quotations/${encodeURIComponent(item.id)}/remind`, { method: "POST", body: "{}" });
+        notify(`Reminder email sent to ${item.email}!`);
+      } catch (err) {
+        notify(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Remind ✉";
       }
     })
   );
@@ -1006,6 +1025,7 @@ function renderBookings() {
             (s) => `<option value="${s}" ${item.status === s ? "selected" : ""}>${statusLabel(s)}</option>`
           ).join("")}</select>
               <button class="btn secondary sm" data-save-bk="${esc(item.id)}" type="button">Save</button>
+              ${["requested", "confirmed"].includes(item.status) && item.email ? `<button class="text-btn" data-prep-bk="${esc(item.id)}" type="button">Prep ✉</button>` : ""}
               <button class="text-btn" data-pay-bk="${esc(item.id)}" type="button">+ Pay</button>
               <button class="text-btn" data-pdf-bk="${esc(item.id)}" type="button">PDF ↗</button>
             </div></td>
@@ -1020,13 +1040,31 @@ function renderBookings() {
       const status = $(`[data-bk-status="${CSS.escape(id)}"]`)?.value;
       btn.disabled = true;
       try {
-        await api(`/admin-api/bookings/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
-        notify("Booking updated.");
+        const out = await api(`/admin-api/bookings/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
+        notify(out.customer_notified ? "Booking updated & customer notified by email!" : "Booking updated.");
         await loadBookings();
       } catch (err) {
         notify(err.message, true);
       } finally {
         btn.disabled = false;
+      }
+    })
+  );
+  $$("[data-prep-bk]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const item = state.bookings.find((x) => x.id === btn.dataset.prepBk);
+      if (!item) return;
+      if (!(await adminConfirm("Send Pre-Arrival Checklist", `Email the bilingual Libya Pre-Arrival & Arrival Logistics Checklist for ${item.booking_number} to ${item.email}?`, { confirmText: "Send checklist" }))) return;
+      btn.disabled = true;
+      btn.textContent = "Sending…";
+      try {
+        await api(`/admin-api/bookings/${encodeURIComponent(item.id)}/pre-arrival`, { method: "POST", body: "{}" });
+        notify(`Pre-arrival checklist emailed to ${item.email}!`);
+      } catch (err) {
+        notify(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Prep ✉";
       }
     })
   );
@@ -1142,8 +1180,10 @@ function renderPayments() {
       const status = $(`[data-pay-status="${CSS.escape(id)}"]`)?.value;
       btn.disabled = true;
       try {
-        await api(`/admin-api/payments/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
-        notify("Payment status updated.");
+        const out = await api(`/admin-api/payments/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
+        if (out.receipt_sent && out.booking_confirmed) notify("Payment verified, linked booking confirmed & receipt emailed!");
+        else if (out.receipt_sent) notify("Payment verified & receipt email sent to customer!");
+        else notify("Payment status updated.");
         await loadPayments();
       } catch (err) {
         notify(err.message, true);
