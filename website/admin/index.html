@@ -128,16 +128,16 @@
     <!-- MAIL DESK -->
     <section id="mailView" class="view hidden">
       <div class="page-heading">
-        <div><p class="eyebrow">CUSTOMER COMMUNICATIONS</p><h1>Mail Desk</h1><p class="muted">Manage Gmail delivery and send replies to customer enquiries.</p></div>
+        <div><p class="eyebrow">CUSTOMER COMMUNICATIONS &amp; CLOUD STORAGE</p><h1>Mail Desk &amp; Google Drive</h1><p class="muted">Manage Gmail delivery, customer replies, and Google One Drive file storage (eVisa documents, payment slips &amp; catalog photos).</p></div>
         <div class="heading-actions">
-          <button id="connectGmailBtn" class="btn gold" type="button">Connect Gmail</button>
+          <button id="connectGmailBtn" class="btn gold" type="button">Connect Google (Gmail + Drive)</button>
           <button id="refreshMail" class="btn secondary" type="button">Refresh</button>
         </div>
       </div>
       <article class="panel gmail-bar">
         <div>
-          <span class="eyebrow">GMAIL OAUTH SENDER</span>
-          <div id="gmailStatusText" class="gmail-status-line">Checking Gmail connection…</div>
+          <span class="eyebrow">GOOGLE OAUTH (GMAIL + GOOGLE ONE DRIVE)</span>
+          <div id="gmailStatusText" class="gmail-status-line">Checking Google connection…</div>
         </div>
         <span id="gmailConnectedAt" class="muted"></span>
       </article>
@@ -695,6 +695,7 @@
           </div>
           <div class="field wide"><label>Specs (English)</label><input id="eqSpecsEn" type="text" maxlength="400" placeholder="Key specs, mount, accessories included…"></div>
           <div class="field wide"><label>Specs (Arabic)</label><input id="eqSpecsAr" type="text" maxlength="400" dir="rtl" placeholder="المواصفات الأساسية والملحقات المضمنة…"></div>
+          <div class="field wide"><label>Gear photo (optional — JPG/PNG/WebP, max 5MB, saved to Google Drive)</label><input id="eqPhotoFile" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></div>
           <label class="check-inline"><input id="eqShowPrice" type="checkbox"><span>Show daily rate publicly on website</span></label>
           <label class="check-inline"><input id="eqReqPermit" type="checkbox"><span>Requires official permit (e.g. Drones)</span></label>
           <label class="check-inline"><input id="eqReqOperator" type="checkbox"><span>Requires certified SABIL operator</span></label>
@@ -777,6 +778,7 @@
           </div>
           <div class="field wide"><label>Specs (English)</label><input id="vehSpecsEn" type="text" maxlength="400" placeholder="Key specs, cabin features, route suitability…"></div>
           <div class="field wide"><label>Specs (Arabic)</label><input id="vehSpecsAr" type="text" maxlength="400" dir="rtl" placeholder="المواصفات الأساسية وملاءمة المسار…"></div>
+          <div class="field wide"><label>Vehicle photo (optional — JPG/PNG/WebP, max 5MB, saved to Google Drive)</label><input id="vehPhotoFile" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></div>
           <label class="check-inline"><input id="vehShowPrice" type="checkbox"><span>Show daily rate publicly on website</span></label>
           <label class="check-inline"><input id="vehSelfDrive" type="checkbox" checked><span>Allow self-drive (Tripoli, Leptis Magna &amp; Sabratha licensing)</span></label>
           <div class="field wide"><button id="submitNewVeh" class="btn primary" type="submit">Add vehicle</button></div>
@@ -824,6 +826,6 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="../assets/libya-waypoints.js?v=20261220q"></script>
 <script src="../assets/sabil-export.js?v=20261220v"></script>
-<script src="admin.js?v=20261220w"></script>
+<script src="admin.js?v=20261220x"></script>
 </body>
 </html>

@@ -93,29 +93,42 @@ async function api(path, options = {}) {
   return data;
 }
 
+async function uploadCatalogPhoto(entityType, entityId, file) {
+  if (!file) return null;
+  if (file.size > 5 * 1024 * 1024) throw new Error("Photo must be 5 MB or smaller.");
+  const fd = new FormData();
+  fd.append("entity_type", entityType);
+  if (entityId) fd.append("entity_id", entityId);
+  fd.append("file", file);
+  const r = await fetch(API + "/admin-api/catalog/upload", { method: "POST", credentials: "include", body: fd });
+  const data = await r.json().catch(() => ({ error: "Upload failed." }));
+  if (!r.ok) throw new Error(data.error || "Photo upload failed.");
+  return data;
+}
+
 function updateGmailUI(g) {
   state.gmail = g || { connected: false, senderEmail: null, connectedAt: null };
   const pill = $("#topGmailBadge");
   if (pill) {
     pill.classList.remove("hidden", "connected", "disconnected");
     if (state.gmail.connected) {
-      pill.textContent = "Gmail: " + (state.gmail.senderEmail || "connected");
+      pill.textContent = "Google: " + (state.gmail.senderEmail || "connected");
       pill.classList.add("connected");
     } else {
-      pill.textContent = "Gmail: not connected";
+      pill.textContent = "Google: not connected";
       pill.classList.add("disconnected");
     }
   }
   const statusEl = $("#gmailStatusText");
   if (statusEl) {
     statusEl.textContent = state.gmail.connected
-      ? "Connected as " + state.gmail.senderEmail
-      : "Not connected — connect leptisplatform@gmail.com to send replies.";
+      ? "Connected as " + state.gmail.senderEmail + " (Gmail + Google Drive storage — reconnect once if Drive uploads ask for permission)"
+      : "Not connected — connect leptisplatform@gmail.com to enable Gmail replies & Google One Drive file uploads.";
   }
   const connAt = $("#gmailConnectedAt");
   if (connAt) connAt.textContent = state.gmail.connectedAt ? "Connected: " + fmtDate(state.gmail.connectedAt) : "";
   const btn = $("#connectGmailBtn");
-  if (btn) btn.textContent = state.gmail.connected ? "Reconnect Gmail" : "Connect Gmail";
+  if (btn) btn.textContent = state.gmail.connected ? "Reconnect Google (Gmail + Drive)" : "Connect Google (Gmail + Drive)";
   const statState = $("#statGmailState");
   if (statState) statState.textContent = state.gmail.connected ? "Connected" : "Not set";
   const statEmail = $("#statGmailEmail");
@@ -653,19 +666,31 @@ async function openEvisaItem(id) {
       }
     }
 
+    const driveFiles = d.files || [];
+    const legacyDocs = d.documents || [];
     const docsHtml =
-      d.documents && d.documents.length
-        ? d.documents
-            .map(
+      driveFiles.length || legacyDocs.length
+        ? [
+            ...driveFiles.map(
+              (f) =>
+                `<div class="event-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+                  <div>
+                    <strong>${esc(statusLabel(f.label || "Document"))}</strong> · ${esc(f.original_name || "File")}
+                    <small>${esc(fmtDate(f.created_at))}${f.size_bytes ? " · " + Math.max(1, Math.round(Number(f.size_bytes) / 1024)) + " KB" : ""} · Google Drive Vault</small>
+                  </div>
+                  <a class="btn secondary sm" href="${API}/admin-api/files/${encodeURIComponent(f.id)}" target="_blank" rel="noopener">View / Download ↗</a>
+                </div>`
+            ),
+            ...legacyDocs.map(
               (doc) =>
                 `<div class="event-row"><strong>${esc(doc.document_type || "Document")}</strong> · ${esc(
                   doc.original_filename || doc.filename || "File"
                 )} <span class="status ${esc(doc.verification_status)}">${esc(
                   statusLabel(doc.verification_status || "uploaded")
                 )}</span></div>`
-            )
-            .join("")
-        : '<div class="callout">No passport or personal-photo files are attached yet. Secure document uploads will be enabled once private R2 storage is configured.</div>';
+            ),
+          ].join("")
+        : '<div class="callout">No passport or personal-photo files are attached yet. Applicants can upload documents directly on /evisa.html (stored privately in SABIL Google One Drive).</div>';
 
     const eventsHtml =
       d.events && d.events.length
@@ -1103,6 +1128,7 @@ function renderPayments() {
             (s) => `<option value="${s}" ${item.status === s ? "selected" : ""}>${statusLabel(s)}</option>`
           ).join("")}</select>
               <button class="btn secondary sm" data-save-pay="${esc(item.id)}" type="button">Save</button>
+              ${item.receipt_file_id ? `<a class="text-btn" href="${API}/admin-api/files/${encodeURIComponent(item.receipt_file_id)}" target="_blank" rel="noopener">Slip ↗</a>` : ""}
               <button class="text-btn" data-pdf-pay="${esc(item.id)}" type="button">Receipt PDF ↗</button>
             </div></td>
           </tr>`
@@ -2382,8 +2408,13 @@ function renderEquipmentTable() {
       const rateVal = (Number(it.daily_rate_minor || 0) / 100).toFixed(2);
       return `<tr>
         <td>
-          <strong>${esc(it.sku)}</strong> · <span class="customer">${esc(it.name_en)}</span>
-          <span class="subline">${esc(it.brand || "")}${it.requires_permit ? " · Permit Req" : ""}${it.requires_operator ? " · Operator Req" : ""}</span>
+          <div style="display:flex;align-items:center;gap:8px">
+            ${it.image_url ? `<img src="${esc(it.image_url)}" alt="" style="width:42px;height:30px;object-fit:cover;border-radius:4px;border:1px solid #d7e1dc;flex-shrink:0">` : ""}
+            <div>
+              <strong>${esc(it.sku)}</strong> · <span class="customer">${esc(it.name_en)}</span>
+              <span class="subline">${esc(it.brand || "")}${it.requires_permit ? " · Permit Req" : ""}${it.requires_operator ? " · Operator Req" : ""}</span>
+            </div>
+          </div>
         </td>
         <td>${esc(EQ_CAT_LABELS[it.category] || it.category)}</td>
         <td>
@@ -2412,7 +2443,10 @@ function renderEquipmentTable() {
           </button>
         </td>
         <td>
-          <button class="text-btn" style="color:#a13524" data-eq-del="${esc(it.id)}" data-eq-name="${esc(it.name_en)}" type="button">Delete</button>
+          <div style="display:flex;align-items:center;gap:8px">
+            <button class="text-btn" data-eq-photo="${esc(it.id)}" type="button">${it.image_url ? "Replace photo" : "Photo ↑"}</button>
+            <button class="text-btn" style="color:#a13524" data-eq-del="${esc(it.id)}" data-eq-name="${esc(it.name_en)}" type="button">Delete</button>
+          </div>
         </td>
       </tr>`;
     })
@@ -2447,6 +2481,29 @@ function renderEquipmentTable() {
     btn.addEventListener("click", () => {
       const next = btn.dataset.eqPubval !== "1";
       patchEq(btn.dataset.eqPub, { is_published: next }, next ? "Published on /media-equipment." : "Hidden from public catalog.");
+    })
+  );
+  wrap.querySelectorAll("[data-eq-photo]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.accept = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
+      inp.onchange = async () => {
+        const f = inp.files?.[0];
+        if (!f) return;
+        btn.disabled = true;
+        btn.textContent = "Uploading…";
+        try {
+          await uploadCatalogPhoto("equipment", btn.dataset.eqPhoto, f);
+          notify("Equipment photo uploaded to Google Drive & synced live!");
+          await loadEquipmentDesk();
+        } catch (err) {
+          notify(err.message, true);
+          btn.disabled = false;
+          btn.textContent = "Photo ↑";
+        }
+      };
+      inp.click();
     })
   );
   wrap.querySelectorAll("[data-eq-del]").forEach((btn) =>
@@ -2495,7 +2552,17 @@ $("#newEqForm")?.addEventListener("submit", async (e) => {
         requires_operator: $("#eqReqOperator").checked,
       }),
     });
-    notify(`Added ${out.sku} to live equipment catalog!`);
+    const photoFile = $("#eqPhotoFile")?.files?.[0];
+    if (photoFile && out.id) {
+      try {
+        await uploadCatalogPhoto("equipment", out.id, photoFile);
+        notify(`Added ${out.sku} + photo uploaded to Google Drive!`);
+      } catch (pErr) {
+        notify(`Added ${out.sku}, but photo upload failed: ${pErr.message}`, true);
+      }
+    } else {
+      notify(`Added ${out.sku} to live equipment catalog!`);
+    }
     $("#newEqForm").reset();
     $("#newEqPanel").classList.add("hidden");
     await loadEquipmentDesk();
@@ -2557,8 +2624,13 @@ function renderFleetTable() {
       const rateVal = (Number(it.daily_rate_minor || 0) / 100).toFixed(2);
       return `<tr>
         <td>
-          <strong>${esc(it.sku)}</strong> · <span class="customer">${esc(it.name_en)}</span>
-          <span class="subline">${esc(it.brand || "")} · ${it.seats} seats · ${esc(it.transmission)} · ${esc(it.drivetrain)}</span>
+          <div style="display:flex;align-items:center;gap:8px">
+            ${it.image_url ? `<img src="${esc(it.image_url)}" alt="" style="width:42px;height:30px;object-fit:cover;border-radius:4px;border:1px solid #d7e1dc;flex-shrink:0">` : ""}
+            <div>
+              <strong>${esc(it.sku)}</strong> · <span class="customer">${esc(it.name_en)}</span>
+              <span class="subline">${esc(it.brand || "")} · ${it.seats} seats · ${esc(it.transmission)} · ${esc(it.drivetrain)}</span>
+            </div>
+          </div>
         </td>
         <td>${esc(VEH_CAT_LABELS[it.category] || it.category)}</td>
         <td>
@@ -2592,7 +2664,10 @@ function renderFleetTable() {
           </button>
         </td>
         <td>
-          <button class="text-btn" style="color:#a13524" data-veh-del="${esc(it.id)}" data-veh-name="${esc(it.name_en)}" type="button">Delete</button>
+          <div style="display:flex;align-items:center;gap:8px">
+            <button class="text-btn" data-veh-photo="${esc(it.id)}" type="button">${it.image_url ? "Replace photo" : "Photo ↑"}</button>
+            <button class="text-btn" style="color:#a13524" data-veh-del="${esc(it.id)}" data-veh-name="${esc(it.name_en)}" type="button">Delete</button>
+          </div>
         </td>
       </tr>`;
     })
@@ -2630,6 +2705,29 @@ function renderFleetTable() {
     btn.addEventListener("click", () => {
       const next = btn.dataset.vehPubval !== "1";
       patchVeh(btn.dataset.vehPub, { is_published: next }, next ? "Published on /mobility." : "Hidden from public fleet.");
+    })
+  );
+  wrap.querySelectorAll("[data-veh-photo]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.accept = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
+      inp.onchange = async () => {
+        const f = inp.files?.[0];
+        if (!f) return;
+        btn.disabled = true;
+        btn.textContent = "Uploading…";
+        try {
+          await uploadCatalogPhoto("vehicle", btn.dataset.vehPhoto, f);
+          notify("Vehicle photo uploaded to Google Drive & synced live!");
+          await loadFleetDesk();
+        } catch (err) {
+          notify(err.message, true);
+          btn.disabled = false;
+          btn.textContent = "Photo ↑";
+        }
+      };
+      inp.click();
     })
   );
   wrap.querySelectorAll("[data-veh-del]").forEach((btn) =>
@@ -2680,7 +2778,17 @@ $("#newVehForm")?.addEventListener("submit", async (e) => {
         self_drive_allowed: $("#vehSelfDrive").checked,
       }),
     });
-    notify(`Added ${out.sku} to live Mobility fleet!`);
+    const photoFile = $("#vehPhotoFile")?.files?.[0];
+    if (photoFile && out.id) {
+      try {
+        await uploadCatalogPhoto("vehicle", out.id, photoFile);
+        notify(`Added ${out.sku} + photo uploaded to Google Drive!`);
+      } catch (pErr) {
+        notify(`Added ${out.sku}, but photo upload failed: ${pErr.message}`, true);
+      }
+    } else {
+      notify(`Added ${out.sku} to live Mobility fleet!`);
+    }
     $("#newVehForm").reset();
     $("#newVehPanel").classList.add("hidden");
     await loadFleetDesk();

@@ -517,13 +517,50 @@
               <input type="checkbox" data-ev-mail="${esc(a.id)}"/>
               <span>${tr("Also notify applicant by email via SABIL Gmail", "إرسال إشعار بالبريد الإلكتروني لمقدم الطلب أيضاً")}</span>
             </label>
-            <div class="st-wide">
+            <div class="st-wide" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
               <button class="st-btn st-btn-sm st-btn-gold" data-ev-save="${esc(a.id)}" type="button">${tr("Update eVisa & sync live", "تحديث التأشيرة ومزامنتها")}</button>
+              <button class="st-btn st-btn-sm" data-ev-docs="${esc(a.id)}" type="button">${tr("View uploaded docs", "عرض المستندات المرفقة")}</button>
             </div>
+            <div class="st-wide hidden" data-ev-docs-box="${esc(a.id)}" style="margin-top:6px;padding:10px;border:1px solid #d7e1dc;border-radius:8px;background:#f8faf9;font-size:13px"></div>
           </div>
         </article>`
       )
       .join("");
+
+    wrap.querySelectorAll("[data-ev-docs]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.evDocs;
+        const box = wrap.querySelector(`[data-ev-docs-box="${id}"]`);
+        if (!box) return;
+        if (!box.classList.contains("hidden")) {
+          box.classList.add("hidden");
+          return;
+        }
+        btn.disabled = true;
+        box.classList.remove("hidden");
+        box.innerHTML = `<span class="st-muted">${tr("Loading documents…", "جارٍ تحميل المستندات…")}</span>`;
+        try {
+          const out = await api(`/staff-api/files?entity_id=${encodeURIComponent(id)}`);
+          const files = out.items || [];
+          if (!files.length) {
+            box.innerHTML = `<span class="st-muted">${tr("No passport scans or photos uploaded for this application yet.", "لم يرفع مقدم الطلب أي مستندات لهذا الطلب بعد.")}</span>`;
+          } else {
+            box.innerHTML = files
+              .map(
+                (f) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px dashed #d7e1dc">
+                  <span><strong>${esc((f.label || "Document").replace(/_/g, " "))}</strong> · ${esc(f.original_name)}</span>
+                  <a href="${API}/staff-api/files/${encodeURIComponent(f.id)}" target="_blank" rel="noopener" class="st-btn st-btn-sm">${tr("Open ↗", "فتح ↗")}</a>
+                </div>`
+              )
+              .join("");
+          }
+        } catch (err) {
+          box.innerHTML = `<span style="color:#a13524">${esc(err.message)}</span>`;
+        } finally {
+          btn.disabled = false;
+        }
+      })
+    );
 
     wrap.querySelectorAll("[data-ev-save]").forEach((btn) =>
       btn.addEventListener("click", async () => {

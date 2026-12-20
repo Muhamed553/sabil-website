@@ -104,6 +104,35 @@
     if (dep) dep.min = today;
   }
 
+  async function uploadReq(path, formData) {
+    const res = await fetch(API + path, {
+      method: "POST",
+      credentials: "include",
+      body: formData,
+    });
+    const data = await res.json().catch(() => ({ error: tr("Unexpected server response.", "استجابة غير متوقعة من الخادم.") }));
+    if (!res.ok) throw new Error(data.error || tr("Upload failed.", "تعذر رفع الملف."));
+    return data;
+  }
+
+  const DOC_LABELS = {
+    passport_bio: ["Passport bio page", "صفحة بيانات الجواز"],
+    personal_photo: ["Personal photo", "صورة شخصية"],
+    invitation_letter: ["Invitation / host letter", "خطاب دعوة / استضافة"],
+    hotel_booking: ["Accommodation / flight", "حجز إقامة / طيران"],
+    supporting_document: ["Supporting document", "مستند إضافي"],
+  };
+  const fmtDocLabel = (k) => {
+    const pair = DOC_LABELS[k];
+    return pair ? (isAr() ? pair[1] : pair[0]) : String(k || "").replace(/_/g, " ");
+  };
+  const fmtBytes = (n) => {
+    const num = Number(n || 0);
+    if (!num) return "";
+    if (num < 1024 * 1024) return `${Math.max(1, Math.round(num / 1024))} KB`;
+    return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
   function renderHistory(items) {
     const root = byId("evisaHistoryList");
     if (!root) return;
@@ -139,42 +168,127 @@
       const toggle = document.createElement("button");
       toggle.type = "button";
       toggle.className = "account-text-button";
-      toggle.textContent = tr("View timeline", "عرض السجل");
+      toggle.textContent = tr("View timeline & docs", "السجل والمستندات");
 
       const timeline = document.createElement("div");
       timeline.className = "evisa-timeline hidden";
 
+      async function loadDetailIntoTimeline() {
+        const detail = await req(`/customer-api/evisa/${encodeURIComponent(item.id)}`);
+        timeline.replaceChildren();
+
+        // Uploaded documents section
+        const docsBox = document.createElement("div");
+        docsBox.style.cssText = "margin-bottom:12px;padding:10px 12px;border:1px solid rgba(20,43,53,.12);border-radius:8px;background:rgba(20,43,53,.02)";
+        const docsHead = document.createElement("strong");
+        docsHead.style.cssText = "display:block;font-size:12px;letter-spacing:.04em;margin-bottom:8px;color:#142b35";
+        docsHead.textContent = tr("UPLOADED DOCUMENTS", "المستندات المرفقة");
+        docsBox.append(docsHead);
+
+        const files = detail.files || [];
+        if (!files.length) {
+          const nf = document.createElement("p");
+          nf.className = "evisa-muted";
+          nf.style.margin = "0 0 8px";
+          nf.textContent = tr("No documents uploaded yet. Attach your passport scan or photo below.", "لا توجد مستندات مرفقة بعد. يمكنك رفع نسخة الجواز أو الصورة الشخصية أدناه.");
+          docsBox.append(nf);
+        } else {
+          files.forEach((f) => {
+            const fRow = document.createElement("div");
+            fRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px dashed rgba(20,43,53,.1);font-size:13px";
+            const info = document.createElement("span");
+            info.textContent = `${fmtDocLabel(f.label)} — ${f.original_name}${f.size_bytes ? " (" + fmtBytes(f.size_bytes) + ")" : ""}`;
+            const link = document.createElement("a");
+            link.href = `${API}/customer-api/files/${encodeURIComponent(f.id)}`;
+            link.target = "_blank";
+            link.rel = "noopener";
+            link.className = "account-text-button";
+            link.textContent = tr("View ↗", "عرض ↗");
+            fRow.append(info, link);
+            docsBox.append(fRow);
+          });
+        }
+
+        // Inline upload form
+        const upForm = document.createElement("form");
+        upForm.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px";
+        const typeSel = document.createElement("select");
+        typeSel.style.cssText = "padding:6px 8px;border:1px solid rgba(20,43,53,.2);border-radius:6px;font-size:12px;background:#fff";
+        Object.keys(DOC_LABELS).forEach((k) => {
+          const opt = document.createElement("option");
+          opt.value = k;
+          opt.textContent = fmtDocLabel(k);
+          typeSel.append(opt);
+        });
+        const fileInp = document.createElement("input");
+        fileInp.type = "file";
+        fileInp.accept = ".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf";
+        fileInp.required = true;
+        fileInp.style.cssText = "font-size:12px;max-width:210px";
+        const upBtn = document.createElement("button");
+        upBtn.type = "submit";
+        upBtn.className = "button button-small button-dark";
+        upBtn.textContent = tr("Upload", "رفع المستند");
+        const upStatus = document.createElement("small");
+        upStatus.style.cssText = "width:100%;color:#142b35";
+        upForm.append(typeSel, fileInp, upBtn, upStatus);
+
+        upForm.addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const f = fileInp.files?.[0];
+          if (!f) return;
+          if (f.size > 6 * 1024 * 1024) {
+            upStatus.textContent = tr("File must be 6 MB or smaller.", "يجب ألا يتجاوز حجم الملف 6 ميجابايت.");
+            return;
+          }
+          upBtn.disabled = true;
+          upStatus.textContent = tr("Uploading privately to SABIL vault…", "جارٍ رفع المستند بأمان إلى سبيل…");
+          try {
+            const fd = new FormData();
+            fd.append("doc_type", typeSel.value);
+            fd.append("file", f);
+            await uploadReq(`/customer-api/evisa/${encodeURIComponent(item.id)}/upload`, fd);
+            await loadDetailIntoTimeline();
+          } catch (err) {
+            upStatus.textContent = err.message;
+            upBtn.disabled = false;
+          }
+        });
+        docsBox.append(upForm);
+        timeline.append(docsBox);
+
+        const evs = detail.events || [];
+        if (!evs.length) {
+          const emp = document.createElement("p");
+          emp.className = "evisa-muted";
+          emp.textContent = tr("No status updates yet.", "لا توجد تحديثات بعد.");
+          timeline.append(emp);
+        } else {
+          evs.forEach((ev) => {
+            const eRow = document.createElement("div");
+            eRow.className = "evisa-event";
+            const st = document.createElement("strong");
+            st.textContent = fmtStatus(ev.new_status || ev.event_type);
+            const msg = document.createElement("span");
+            msg.textContent = " — " + (ev.message || "");
+            const dt = document.createElement("small");
+            dt.textContent = ev.created_at || "";
+            eRow.append(st, msg, dt);
+            timeline.append(eRow);
+          });
+        }
+      }
+
       toggle.addEventListener("click", async () => {
         if (!timeline.classList.contains("hidden")) {
           timeline.classList.add("hidden");
-          toggle.textContent = tr("View timeline", "عرض السجل");
+          toggle.textContent = tr("View timeline & docs", "السجل والمستندات");
           return;
         }
         toggle.disabled = true;
         toggle.textContent = tr("Loading…", "جارٍ التحميل…");
         try {
-          const detail = await req(`/customer-api/evisa/${encodeURIComponent(item.id)}`);
-          timeline.replaceChildren();
-          const evs = detail.events || [];
-          if (!evs.length) {
-            const emp = document.createElement("p");
-            emp.className = "evisa-muted";
-            emp.textContent = tr("No status updates yet.", "لا توجد تحديثات بعد.");
-            timeline.append(emp);
-          } else {
-            evs.forEach((ev) => {
-              const eRow = document.createElement("div");
-              eRow.className = "evisa-event";
-              const st = document.createElement("strong");
-              st.textContent = fmtStatus(ev.new_status || ev.event_type);
-              const msg = document.createElement("span");
-              msg.textContent = " — " + (ev.message || "");
-              const dt = document.createElement("small");
-              dt.textContent = ev.created_at || "";
-              eRow.append(st, msg, dt);
-              timeline.append(eRow);
-            });
-          }
+          await loadDetailIntoTimeline();
           timeline.classList.remove("hidden");
           toggle.textContent = tr("Hide timeline", "إخفاء السجل");
         } catch (err) {
@@ -238,18 +352,55 @@
       msg.textContent = tr("Departure date must be after arrival date.", "يجب أن يكون تاريخ المغادرة بعد تاريخ الوصول.");
       return;
     }
+    const passportFile = byId("evPassportFile")?.files?.[0] || null;
+    const photoFile = byId("evPhotoFile")?.files?.[0] || null;
+    if ((passportFile && passportFile.size > 6 * 1024 * 1024) || (photoFile && photoFile.size > 6 * 1024 * 1024)) {
+      msg.textContent = tr("Each uploaded file must be 6 MB or smaller.", "يجب ألا يتجاوز حجم كل ملف مرفق 6 ميجابايت.");
+      return;
+    }
     const btn = byId("evSubmitBtn");
     const orig = btn.innerHTML;
     btn.disabled = true;
     btn.textContent = tr("Sending…", "جارٍ الإرسال…");
     msg.textContent = tr("Submitting your eVisa assistance request to SABIL…", "جارٍ إرسال طلب التأشيرة إلى سبيل…");
     try {
-      const payload = Object.fromEntries(new FormData(form).entries());
+      const payload = {};
+      for (const [k, v] of new FormData(form).entries()) {
+        if (typeof v === "string") payload[k] = v;
+      }
       const res = await req("/customer-api/evisa", { method: "POST", body: JSON.stringify(payload) });
-      msg.textContent = tr(
-        `Application received by SABIL. Reference: ${res.application_number}. Our authorized team will review your details and follow up with next steps.`,
-        `تم استلام طلبك لدى سبيل. الرقم المرجعي: ${res.application_number}. سيراجع فريقنا المعتمد بياناتك ويتواصل معك لاستكمال الإجراءات.`
-      );
+      let uploadErrors = [];
+      const filesToUpload = [
+        passportFile ? ["passport_bio", passportFile] : null,
+        photoFile ? ["personal_photo", photoFile] : null,
+      ].filter(Boolean);
+      if (filesToUpload.length) {
+        msg.textContent = tr(
+          `Application ${res.application_number} saved. Uploading ${filesToUpload.length} document(s) securely…`,
+          `تم تسجيل الطلب ${res.application_number}. جارٍ رفع المستندات المرفقة بأمان…`
+        );
+        for (const [docType, fileObj] of filesToUpload) {
+          try {
+            const fd = new FormData();
+            fd.append("doc_type", docType);
+            fd.append("file", fileObj);
+            await uploadReq(`/customer-api/evisa/${encodeURIComponent(res.id)}/upload`, fd);
+          } catch (uErr) {
+            uploadErrors.push(uErr.message);
+          }
+        }
+      }
+      if (uploadErrors.length) {
+        msg.textContent = tr(
+          `Application received (${res.application_number}), but document upload could not complete yet (${uploadErrors[0]}). You can upload documents anytime from your application timeline below.`,
+          `تم استلام طلبك (${res.application_number})، ولكن تعذر رفع المستند حالياً (${uploadErrors[0]}). يمكنك رفع المستندات لاحقاً من سجل الطلب أدناه.`
+        );
+      } else {
+        msg.textContent = tr(
+          `Application received by SABIL. Reference: ${res.application_number}${filesToUpload.length ? ` (${filesToUpload.length} document(s) uploaded)` : ""}. Our authorized team will review your details and follow up with next steps.`,
+          `تم استلام طلبك لدى سبيل. الرقم المرجعي: ${res.application_number}${filesToUpload.length ? ` (تم رفع ${filesToUpload.length} مستند)` : ""}. سيراجع فريقنا المعتمد بياناتك ويتواصل معك لاستكمال الإجراءات.`
+        );
+      }
       form.reset();
       await syncEvisaSession();
     } catch (err) {

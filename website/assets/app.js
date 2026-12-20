@@ -362,6 +362,18 @@ function addAccountItems(target,items,formatter){
     const detail=document.createElement("small");detail.textContent=info.detail||"";
     textWrap.append(title,detail);
     row.append(textWrap);
+    const actionWrap=document.createElement("div");
+    actionWrap.style.cssText="display:flex;align-items:center;gap:6px;flex-shrink:0";
+    if(info.slipUrl){
+      const slipA=document.createElement("a");
+      slipA.href=info.slipUrl;
+      slipA.target="_blank";
+      slipA.rel="noopener";
+      slipA.className="account-text-button";
+      slipA.style.cssText="white-space:nowrap;font-size:11px;padding:2px 6px";
+      slipA.textContent=t("Slip ↗","إيصال ↗");
+      actionWrap.append(slipA);
+    }
     if(info.exportKind){
       const pdfBtn=document.createElement("button");
       pdfBtn.type="button";
@@ -375,8 +387,9 @@ function addAccountItems(target,items,formatter){
           exp?.[info.exportKind]?.(enriched,document.documentElement.lang==="ar"?"ar":"en");
         }catch(e){toast(e.message);}
       });
-      row.append(pdfBtn);
+      actionWrap.append(pdfBtn);
     }
+    if(actionWrap.childNodes.length) row.append(actionWrap);
     entry.append(row);node.append(entry);
   });
 }
@@ -385,13 +398,74 @@ function money(minor,currency){
   try{return new Intl.NumberFormat(undefined,{style:"currency",currency:currency||"LYD"}).format(Number(minor)/100);}
   catch{return `${(Number(minor)/100).toFixed(2)} ${currency||""}`;}
 }
+function renderPaymentSlipUploader(d){
+  const host=$("#accountPayments");
+  if(!host)return;
+  const wrap=document.createElement("div");
+  wrap.style.cssText="margin-top:10px;padding-top:10px;border-top:1px dashed rgba(20,43,53,.15)";
+  const toggleBtn=document.createElement("button");
+  toggleBtn.type="button";
+  toggleBtn.className="account-text-button";
+  toggleBtn.style.cssText="font-size:12px;font-weight:700";
+  toggleBtn.textContent=t("+ Upload payment slip","+ رفع إيصال تحويل بنكي");
+  const form=document.createElement("form");
+  form.hidden=true;
+  form.style.cssText="display:grid;gap:8px;margin-top:8px;padding:10px;border:1px solid rgba(20,43,53,.14);border-radius:8px;background:#fafaf7";
+  const bOpts=(d.bookings||[]).map(b=>`<option value="b:${b.id}">${b.booking_number||b.booking_type}</option>`).join("");
+  const qOpts=(d.quotations||[]).map(q=>`<option value="q:${q.id}">${q.quote_number||"Quotation"}</option>`).join("");
+  form.innerHTML=`
+    ${(bOpts||qOpts)?`<select name="link_ref" style="padding:7px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px"><option value="">${t("Link to booking / quote (optional)","ربط بحجز أو عرض سعر (اختياري)")}</option>${bOpts}${qOpts}</select>`:""}
+    <div style="display:grid;grid-template-columns:1fr 90px;gap:6px">
+      <input name="amount" type="number" step="0.01" min="0.01" required placeholder="${t("Amount paid","المبلغ المحوّل")}" style="padding:7px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px">
+      <select name="currency" style="padding:7px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px"><option value="LYD">LYD</option><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option></select>
+    </div>
+    <input name="reference" type="text" maxlength="120" placeholder="${t("Bank / transfer reference (optional)","رقم المرجع البنكي (اختياري)")}" style="padding:7px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px">
+    <input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf" required style="font-size:12px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <small data-slip-status style="color:#142b35;font-size:11px"></small>
+      <button type="submit" class="button button-small button-dark">${t("Submit slip","إرسال الإيصال")}</button>
+    </div>`;
+  toggleBtn.addEventListener("click",()=>{form.hidden=!form.hidden;});
+  form.addEventListener("submit",async e=>{
+    e.preventDefault();
+    const f=form.elements.file?.files?.[0];
+    const st=form.querySelector("[data-slip-status]");
+    const btn=form.querySelector('button[type="submit"]');
+    if(!f){return;}
+    if(f.size>6*1024*1024){st.textContent=t("Max file size is 6 MB.","الحد الأقصى 6 ميجابايت.");return;}
+    btn.disabled=true;
+    st.textContent=t("Uploading receipt…","جارٍ رفع الإيصال…");
+    try{
+      const fd=new FormData();
+      fd.append("amount",form.elements.amount.value);
+      fd.append("currency",form.elements.currency.value);
+      fd.append("method","bank_transfer");
+      fd.append("reference",form.elements.reference.value||"");
+      const lr=form.elements.link_ref?.value||"";
+      if(lr.startsWith("b:")) fd.append("booking_id",lr.slice(2));
+      if(lr.startsWith("q:")) fd.append("quotation_id",lr.slice(2));
+      fd.append("file",f);
+      const r=await fetch(CUSTOMER_API+"/customer-api/payments/upload",{method:"POST",credentials:"include",body:fd});
+      const out=await r.json().catch(()=>({error:t("Upload failed.","تعذر رفع الإيصال.")}));
+      if(!r.ok) throw new Error(out.error||t("Upload failed.","تعذر رفع الإيصال."));
+      toast(t("Payment slip submitted for verification.","تم إرسال إيصال الدفع للمراجعة."));
+      await loadCustomerDashboard();
+    }catch(err){
+      st.textContent=err.message;
+      btn.disabled=false;
+    }
+  });
+  wrap.append(toggleBtn,form);
+  host.append(wrap);
+}
 async function loadCustomerDashboard(){
   try{
     const d=await customerRequest("/customer-api/dashboard",{method:"GET",headers:{}});
     addAccountItems("#accountEnquiries",d.enquiries,(x)=>({title:x.subject||t("General enquiry","استفسار عام"),detail:`${x.status||t("Received","تم الاستلام")} · ${x.created_at||""}`}));
     addAccountItems("#accountQuotations",d.quotations,(x)=>({title:x.quote_number||t("Quotation","عرض سعر"),detail:`${money(x.total_minor,x.currency)} · ${x.status||t("Pending","قيد الانتظار")}`,exportKind:"quotation"}));
     addAccountItems("#accountBookings",d.bookings,(x)=>({title:x.booking_number||x.booking_type||t("Booking","حجز"),detail:`${x.start_date||""}${x.end_date?" – "+x.end_date:""} · ${x.status||t("Pending","قيد الانتظار")}`,exportKind:"booking"}));
-    addAccountItems("#accountPayments",d.payments,(x)=>({title:money(x.amount_minor,x.currency),detail:`${x.status||t("Payment","دفعة")} · ${x.method||t("Method not specified","الطريقة غير محددة")}`,exportKind:"payment"}));
+    addAccountItems("#accountPayments",d.payments,(x)=>({title:money(x.amount_minor,x.currency),detail:`${x.status||t("Payment","دفعة")} · ${x.method||t("Method not specified","الطريقة غير محددة")}${x.reference?" · "+x.reference:""}`,exportKind:"payment",slipUrl:x.receipt_file_id?`${CUSTOMER_API}/customer-api/files/${encodeURIComponent(x.receipt_file_id)}`:null}));
+    renderPaymentSlipUploader(d);
   }catch(error){accountNotice(error.message,true);}
 }
 if(profileForm) profileForm.addEventListener("submit",async e=>{

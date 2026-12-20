@@ -168,7 +168,11 @@
             </div>
             <label><span data-ar="تفاصيل الإقامة / الجهة المستضيفة" data-en="Accommodation or host details">Accommodation or host details</span><textarea maxlength="1000" name="accommodation_details" placeholder="Hotel, host company, planned cities, or indicate if you need SABIL to arrange hospitality and transport" rows="3"></textarea></label>
             <label><span data-ar="ملاحظات إضافية عن الرحلة" data-en="Additional visit notes">Additional visit notes</span><textarea maxlength="2000" name="applicant_notes" placeholder="Number of travelers, planned itinerary, or special coordination requests" rows="3"></textarea></label>
-            <div class="evisa-privacy-note" data-ar="لحماية خصوصيتك: يُرجى عدم كتابة رقم جواز السفر أو إرسال صور الجواز في هذا النموذج الأولي. سيُطلب رفع المستندات عبر قناة آمنة مخصصة بعد مراجعة الطلب." data-en="Privacy protection: Please do not enter passport numbers or attach passport scans in this initial form. Secure document submission is provided separately after eligibility review.">Privacy protection: Please do not enter passport numbers or attach passport scans in this initial form. Secure document submission is provided separately after eligibility review.</div>
+            <div class="form-row">
+              <label><span data-ar="نسخة صفحة بيانات الجواز (اختياري — JPG/PNG/PDF، حتى 6MB)" data-en="Passport bio-page scan (optional — JPG/PNG/PDF, max 6MB)">Passport bio-page scan (optional — JPG/PNG/PDF, max 6MB)</span><input accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf" id="evPassportFile" name="passport_file" type="file"/></label>
+              <label><span data-ar="الصورة الشخصية بخلفية بيضاء (اختياري — JPG/PNG، حتى 6MB)" data-en="Personal photo on white background (optional — JPG/PNG, max 6MB)">Personal photo on white background (optional — JPG/PNG, max 6MB)</span><input accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" id="evPhotoFile" name="photo_file" type="file"/></label>
+            </div>
+            <div class="evisa-privacy-note" data-ar="خزينة مستندات خاصة: تُحفظ ملفاتك المرفقة بشكل خاص ومشفّر النقل، ولا يطّلع عليها سوى فريق التأشيرات المعتمد لدى سبيل وحسابك فقط. يمكنك أيضاً رفع أو استكمال المستندات لاحقاً من سجل الطلب أدناه." data-en="Private document vault: Attached files are stored privately and accessible only to SABIL's authorized eVisa officers and your own account. You can also upload or add documents later from your application timeline below.">Private document vault: Attached files are stored privately and accessible only to SABIL's authorized eVisa officers and your own account. You can also upload or add documents later from your application timeline below.</div>
             <label class="evisa-confirm"><input id="evEligibilityConfirm" required="" type="checkbox"/><span data-ar="أقرّ بأن جواز سفري ساري المفعول لأكثر من 6 أشهر وخالٍ من الأختام الإسرائيلية، وأفوّض سبيل بمراجعة طلبي وتنسيق الكفالة والتقديم لدى الجهات الليبية المختصة." data-en="I confirm my passport has at least 6 months validity with no Israeli endorsements, and I authorize SABIL to review my application, coordinate sponsorship, and file with the Libyan authorities.">I confirm my passport has at least 6 months validity with no Israeli endorsements, and I authorize SABIL to review my application, coordinate sponsorship, and file with the Libyan authorities.</span></label>
             <button class="button button-bronze" data-ar="إرسال طلب التأشيرة إلى سبيل" data-en="Submit application to SABIL" id="evSubmitBtn" type="submit">Submit application to SABIL</button>
             <p aria-live="polite" class="form-note" id="evFormMsg" role="status"></p>
@@ -255,6 +259,6 @@
 </section>
 <div class="toast" id="toast" role="status"></div>
 <script async="" defer="" src="https://accounts.google.com/gsi/client"></script>
-<script src="assets/app.js?v=20261220u"></script>
-<script src="assets/evisa.js?v=20261220h"></script>
+<script src="assets/app.js?v=20261220x"></script>
+<script src="assets/evisa.js?v=20261220x"></script>
 </body></html>

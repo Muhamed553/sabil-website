@@ -125,7 +125,78 @@ if(s.email&&ctx?.waitUntil){
   const body='Hello '+(s.full_name||'Applicant')+',\n\nWe have received your Libya eVisa assistance request.\n\nReference number: '+number+'\nPassport nationality: '+n+'\nCountry of residence: '+r+'\nPurpose: '+p+'\nIntended travel dates: '+a+' to '+d+'\nEntry port: '+(clean(b.entry_point,120)||'To be advised')+'\n\nOur authorized SABIL team will review your travel details, coordinate sponsorship, and follow up with you on next steps before official filing.\n\nTrack your application status anytime at:\n'+SITE+'/evisa.html\n\nBest regards,\nSABIL Travel & eVisa Desk';
   ctx.waitUntil(sendGmail(env,s.email,subj,body));
 }
-return res({ok:true,id,application_number:number,status:'submitted_to_sabil'},201)}if(u.pathname==='/customer-api/evisa'&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);const out=await env.DB.prepare('SELECT id,application_number,nationality,country_of_residence,travel_purpose,intended_arrival_date,intended_departure_date,status,payment_status,created_at,updated_at FROM evisa_applications WHERE customer_id=? ORDER BY created_at DESC').bind(s.customer_id).all();return res({items:out.results})}if(u.pathname.startsWith('/customer-api/evisa/')&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);const id=u.pathname.split('/').pop(),app=await env.DB.prepare('SELECT id,application_number,nationality,country_of_residence,travel_purpose,intended_arrival_date,intended_departure_date,entry_point,accommodation_details,applicant_notes,status,payment_status,created_at,updated_at FROM evisa_applications WHERE id=? AND customer_id=?').bind(id,s.customer_id).first();if(!app)return res({error:'Application not found.'},404);const ev=await env.DB.prepare('SELECT event_type,old_status,new_status,message,created_at FROM evisa_application_events WHERE application_id=? AND visible_to_customer=1 ORDER BY created_at DESC').bind(id).all();return res({application:app,events:ev.results})}if(u.pathname==='/customer-api/dashboard'&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in.'},401);try{const [enquiries,quotations,bookings]=await Promise.all([env.DB.prepare('SELECT id,subject,message,status,created_at,updated_at FROM enquiries WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all(),env.DB.prepare('SELECT q.id,q.quote_number,q.currency,q.subtotal_minor,q.fees_minor,q.total_minor,q.valid_until,q.status,q.terms,q.created_at FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE e.customer_id=? ORDER BY q.created_at DESC LIMIT 100').bind(s.customer_id).all(),env.DB.prepare('SELECT id,booking_number,booking_type,start_date,end_date,status,total_minor,currency,created_at,updated_at FROM bookings WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all()]);const payments=await env.DB.prepare("SELECT p.id,p.amount_minor,p.currency,p.method,p.status,p.reference,p.received_at,p.created_at FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id WHERE b.customer_id=? OR e.customer_id=? ORDER BY p.created_at DESC LIMIT 100").bind(s.customer_id,s.customer_id).all();return res({profile:{id:s.customer_id,fullName:s.full_name,email:s.email,country:s.country,phone:s.phone,phoneCountryCode:s.phone_country_code},enquiries:enquiries.results||[],quotations:quotations.results||[],bookings:bookings.results||[],payments:payments.results||[]})}catch(e){console.error(e);return res({error:'Could not load customer dashboard.'},500)}}
+return res({ok:true,id,application_number:number,status:'submitted_to_sabil'},201)}
+if(u.pathname==='/customer-api/evisa'&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);const out=await env.DB.prepare('SELECT id,application_number,nationality,country_of_residence,travel_purpose,intended_arrival_date,intended_departure_date,status,payment_status,created_at,updated_at FROM evisa_applications WHERE customer_id=? ORDER BY created_at DESC').bind(s.customer_id).all();return res({items:out.results})}
+const cevUpM=u.pathname.match(/^\/customer-api\/evisa\/([^/]+)\/upload$/);
+if(cevUpM&&req.method==='POST'){
+  const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);
+  try{
+    const app=await env.DB.prepare('SELECT id,application_number FROM evisa_applications WHERE id=? AND customer_id=?').bind(cevUpM[1],s.customer_id).first();
+    if(!app)return res({error:'Application not found.'},404);
+    const up=await parseUploadFile(req,{allowedMimes:ALLOWED_UPLOAD_MIMES,maxBytes:6*1024*1024});
+    const docType=clean(String(up.fd.get('doc_type')||'supporting_document'),40)||'supporting_document';
+    const allowedDocs=new Set(['passport_bio','personal_photo','invitation_letter','hotel_booking','supporting_document']);
+    const label=allowedDocs.has(docType)?docType:'supporting_document';
+    const driveName=app.application_number+'_'+label+'_'+up.safeName;
+    const saved=await uploadToGoogleDrive(env,{bytes:up.bytes,driveName,mimeType:up.mimeType,folderKey:'evisa'});
+    const fileId=crypto.randomUUID();
+    const nowIso=new Date().toISOString();
+    await env.DB.prepare('INSERT INTO uploaded_files(id,drive_file_id,folder_key,entity_type,entity_id,label,original_name,mime_type,size_bytes,is_public,uploaded_by) VALUES(?,?,?,?,?,?,?,?,?,0,?)').bind(fileId,saved.driveFileId,'evisa','evisa',app.id,label,up.originalName,up.mimeType,saved.size,'customer:'+s.customer_id).run();
+    await env.DB.prepare("INSERT INTO evisa_application_events(id,application_id,event_type,new_status,message,visible_to_customer,created_by) VALUES(?,?,'document_uploaded',NULL,?,1,?)").bind(crypto.randomUUID(),app.id,'Uploaded '+label.replace(/_/g,' ')+': '+up.originalName,s.customer_id).run();
+    return res({ok:true,file:{id:fileId,label,original_name:up.originalName,mime_type:up.mimeType,size_bytes:saved.size,created_at:nowIso}},201);
+  }catch(e){console.error('evisa-upload',e);return res({error:clean(e?.message||'Could not upload document.',260)},e?.status||502)}
+}
+const cevGetM=u.pathname.match(/^\/customer-api\/evisa\/([^/]+)$/);
+if(cevGetM&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);const id=cevGetM[1],app=await env.DB.prepare('SELECT id,application_number,nationality,country_of_residence,travel_purpose,intended_arrival_date,intended_departure_date,entry_point,accommodation_details,applicant_notes,status,payment_status,created_at,updated_at FROM evisa_applications WHERE id=? AND customer_id=?').bind(id,s.customer_id).first();if(!app)return res({error:'Application not found.'},404);const [ev,files]=await Promise.all([env.DB.prepare('SELECT event_type,old_status,new_status,message,created_at FROM evisa_application_events WHERE application_id=? AND visible_to_customer=1 ORDER BY created_at DESC').bind(id).all(),env.DB.prepare("SELECT id,label,original_name,mime_type,size_bytes,created_at FROM uploaded_files WHERE entity_type='evisa' AND entity_id=? ORDER BY created_at DESC").bind(id).all()]);return res({application:app,events:ev.results||[],files:files.results||[]})}
+if(u.pathname==='/customer-api/payments/upload'&&req.method==='POST'){
+  const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);
+  try{
+    const up=await parseUploadFile(req,{allowedMimes:ALLOWED_UPLOAD_MIMES,maxBytes:6*1024*1024});
+    const amtNum=Number(up.fd.get('amount'));
+    const amountMinor=Math.round(amtNum*100);
+    if(!Number.isFinite(amountMinor)||amountMinor<=0)return res({error:'Please enter a valid payment amount greater than zero.'},400);
+    const curRaw=clean(String(up.fd.get('currency')||'LYD'),8).toUpperCase();
+    const currency=['LYD','USD','EUR','GBP'].includes(curRaw)?curRaw:'LYD';
+    const methRaw=clean(String(up.fd.get('method')||'bank_transfer'),24);
+    const method=['cash','bank_transfer','online','other'].includes(methRaw)?methRaw:'bank_transfer';
+    const reference=clean(String(up.fd.get('reference')||''),120)||('SLIP-'+new Date().toISOString().slice(0,10).replace(/-/g,''));
+    let bookingId=clean(String(up.fd.get('booking_id')||''),80)||null;
+    let quotationId=clean(String(up.fd.get('quotation_id')||''),80)||null;
+    if(bookingId){const bk=await env.DB.prepare('SELECT id FROM bookings WHERE id=? AND customer_id=?').bind(bookingId,s.customer_id).first();if(!bk)bookingId=null;}
+    if(quotationId){const qt=await env.DB.prepare('SELECT q.id FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE q.id=? AND e.customer_id=?').bind(quotationId,s.customer_id).first();if(!qt)quotationId=null;}
+    const payId=crypto.randomUUID(),fileId=crypto.randomUUID();
+    const driveName='PAY_'+new Date().toISOString().slice(0,10).replace(/-/g,'')+'_'+payId.slice(0,6).toUpperCase()+'_'+up.safeName;
+    const saved=await uploadToGoogleDrive(env,{bytes:up.bytes,driveName,mimeType:up.mimeType,folderKey:'payments'});
+    await env.DB.prepare('INSERT INTO uploaded_files(id,drive_file_id,folder_key,entity_type,entity_id,label,original_name,mime_type,size_bytes,is_public,uploaded_by) VALUES(?,?,?,?,?,?,?,?,?,0,?)').bind(fileId,saved.driveFileId,'payments','payment',payId,'payment_slip',up.originalName,up.mimeType,saved.size,'customer:'+s.customer_id).run();
+    await env.DB.prepare("INSERT INTO payments(id,booking_id,quotation_id,amount_minor,currency,method,status,reference,receipt_file_id) VALUES(?,?,?,?,?,?,'submitted',?,?)").bind(payId,bookingId,quotationId,amountMinor,currency,method,reference,fileId).run();
+    if(ctx?.waitUntil){
+      const subj='SABIL Payment Slip Uploaded — '+(amountMinor/100).toFixed(2)+' '+currency+' ('+(s.full_name||'Customer')+')';
+      const body='A customer uploaded a payment transfer slip via My SABIL.\n\nCustomer: '+(s.full_name||'—')+' ('+(s.email||'—')+')\nAmount: '+(amountMinor/100).toFixed(2)+' '+currency+'\nMethod: '+method+'\nReference: '+reference+'\nFile: '+up.originalName+'\n\nReview and verify in Admin Payments:\n'+SITE+'/admin/#payments';
+      ctx.waitUntil(sendGmail(env,'leptisplatform@gmail.com',subj,body));
+    }
+    return res({ok:true,id:payId,receipt_file_id:fileId,status:'submitted'},201);
+  }catch(e){console.error('pay-upload',e);return res({error:clean(e?.message||'Could not upload payment receipt.',260)},e?.status||502)}
+}
+const cfileM=u.pathname.match(/^\/customer-api\/files\/([^/]+)$/);
+if(cfileM&&req.method==='GET'){
+  const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);
+  try{
+    const row=await env.DB.prepare('SELECT * FROM uploaded_files WHERE id=? LIMIT 1').bind(cfileM[1]).first();
+    if(!row)return res({error:'File not found.'},404);
+    let allowed=row.uploaded_by==='customer:'+s.customer_id;
+    if(!allowed&&row.entity_type==='evisa'&&row.entity_id){
+      const ev=await env.DB.prepare('SELECT id FROM evisa_applications WHERE id=? AND customer_id=?').bind(row.entity_id,s.customer_id).first();
+      if(ev)allowed=true;
+    }
+    if(!allowed&&row.entity_type==='payment'&&row.entity_id){
+      const py=await env.DB.prepare('SELECT p.id FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id WHERE p.id=? AND (b.customer_id=? OR e.customer_id=?)').bind(row.entity_id,s.customer_id,s.customer_id).first();
+      if(py)allowed=true;
+    }
+    if(!allowed)return res({error:'Forbidden.'},403);
+    return await streamFromGoogleDrive(env,row,reqCors,{isPublic:false});
+  }catch(e){console.error('cfile',e);return res({error:clean(e?.message||'Could not load file.',200)},502)}
+}
+if(u.pathname==='/customer-api/dashboard'&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in.'},401);try{const [enquiries,quotations,bookings]=await Promise.all([env.DB.prepare('SELECT id,subject,message,status,created_at,updated_at FROM enquiries WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all(),env.DB.prepare('SELECT q.id,q.quote_number,q.currency,q.subtotal_minor,q.fees_minor,q.total_minor,q.valid_until,q.status,q.terms,q.created_at FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE e.customer_id=? ORDER BY q.created_at DESC LIMIT 100').bind(s.customer_id).all(),env.DB.prepare('SELECT id,booking_number,booking_type,start_date,end_date,status,total_minor,currency,created_at,updated_at FROM bookings WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all()]);const payments=await env.DB.prepare("SELECT p.id,p.amount_minor,p.currency,p.method,p.status,p.reference,p.receipt_file_id,p.received_at,p.created_at FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id LEFT JOIN uploaded_files uf ON uf.id=p.receipt_file_id WHERE b.customer_id=? OR e.customer_id=? OR uf.uploaded_by=? ORDER BY p.created_at DESC LIMIT 100").bind(s.customer_id,s.customer_id,'customer:'+s.customer_id).all();return res({profile:{id:s.customer_id,fullName:s.full_name,email:s.email,country:s.country,phone:s.phone,phoneCountryCode:s.phone_country_code},enquiries:enquiries.results||[],quotations:quotations.results||[],bookings:bookings.results||[],payments:payments.results||[]})}catch(e){console.error(e);return res({error:'Could not load customer dashboard.'},500)}}
 async function logAdminAudit(env,req,action,targetType,targetId,summary){
   try{
     const rawIp=req.headers.get('CF-Connecting-IP')||'unknown';
@@ -160,11 +231,92 @@ async function sendGmail(env,to,subject,body){
     return {sent:false,error:clean(err?.message||'Email sending failed.',300)};
   }
 }
+const DRIVE_FOLDERS={evisa:'eVisa Documents',payments:'Payment Receipts',catalog:'Catalog Photos'};
+const ALLOWED_UPLOAD_MIMES=new Set(['image/jpeg','image/png','image/webp','application/pdf']);
+const ALLOWED_IMAGE_MIMES=new Set(['image/jpeg','image/png','image/webp']);
+const EXT_TO_MIME={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',pdf:'application/pdf'};
+async function getGoogleAccessToken(env){
+  const tokenRow=await env.DB.prepare('SELECT encrypted_refresh_token,sender_email FROM gmail_sender_tokens WHERE id=1').first();
+  if(!tokenRow)throw new Error('Google account is not connected yet. Open Admin -> Mail Desk and click Connect Google (Gmail + Drive).');
+  const refresh=await decryptGmailToken(tokenRow.encrypted_refresh_token,env);
+  const rf=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.GMAIL_OAUTH_CLIENT_ID,client_secret:env.GMAIL_OAUTH_CLIENT_SECRET,refresh_token:refresh,grant_type:'refresh_token'})});
+  const rt=await rf.json();
+  if(!rf.ok||!rt.access_token)throw new Error('Google authorization expired. Open Admin -> Mail Desk and click Reconnect Google (Gmail + Drive).');
+  return {accessToken:rt.access_token,senderEmail:tokenRow.sender_email};
+}
+async function ensureDriveFolder(accessToken,name,parentId=null){
+  const safe=String(name||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+  const q=`mimeType='application/vnd.google-apps.folder' and name='${safe}' and trashed=false`+(parentId?` and '${parentId}' in parents`:'');
+  const sr=await fetch('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)+'&fields=files(id,name)&spaces=drive&pageSize=1',{headers:{Authorization:'Bearer '+accessToken}});
+  if(sr.status===403)throw new Error('Google Drive permission is not active yet. Open Admin -> Mail Desk and click Reconnect Google (Gmail + Drive).');
+  const sd=await sr.json().catch(()=>({}));
+  if(!sr.ok)throw new Error(clean(sd.error?.message||'Google Drive lookup failed.',260));
+  if(Array.isArray(sd.files)&&sd.files.length)return sd.files[0].id;
+  const meta={name,mimeType:'application/vnd.google-apps.folder'};
+  if(parentId)meta.parents=[parentId];
+  const cr=await fetch('https://www.googleapis.com/drive/v3/files?fields=id',{method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},body:JSON.stringify(meta)});
+  if(cr.status===403)throw new Error('Google Drive permission is not active yet. Open Admin -> Mail Desk and click Reconnect Google (Gmail + Drive).');
+  const cd=await cr.json().catch(()=>({}));
+  if(!cr.ok||!cd.id)throw new Error(clean(cd.error?.message||'Could not create Google Drive folder.',260));
+  return cd.id;
+}
+async function parseUploadFile(req,{allowedMimes=ALLOWED_UPLOAD_MIMES,maxBytes=6*1024*1024}={}){
+  const ct=(req.headers.get('content-type')||'').toLowerCase();
+  if(!ct.includes('multipart/form-data'))throw Object.assign(new Error('Multipart form upload is required.'),{status:415});
+  let fd;
+  try{fd=await req.formData()}catch{throw Object.assign(new Error('Could not read uploaded form data.'),{status:400})}
+  const file=fd.get('file');
+  if(!file||typeof file.arrayBuffer!=='function')throw Object.assign(new Error('Please attach a file.'),{status:400});
+  const origName=clean(file.name||'upload',180)||'upload';
+  const ext=(origName.split('.').pop()||'').toLowerCase();
+  let mime=clean(file.type||'',80).toLowerCase();
+  if(!mime||mime==='application/octet-stream')mime=EXT_TO_MIME[ext]||mime;
+  if(!allowedMimes.has(mime))throw Object.assign(new Error(allowedMimes===ALLOWED_IMAGE_MIMES?'Only JPG, PNG, or WebP images are allowed.':'Only JPG, PNG, WebP, or PDF files are allowed.'),{status:400});
+  const buf=await file.arrayBuffer();
+  const bytes=new Uint8Array(buf);
+  if(!bytes.length)throw Object.assign(new Error('Uploaded file is empty.'),{status:400});
+  if(bytes.length>maxBytes)throw Object.assign(new Error('File exceeds the '+Math.round(maxBytes/(1024*1024))+' MB size limit.'),{status:413});
+  const safeName=origName.replace(/[^a-zA-Z0-9._-]+/g,'_').slice(0,110)||('file.'+(ext||'bin'));
+  return {fd,bytes,safeName,originalName:origName,mimeType:mime,size:bytes.length};
+}
+async function uploadToGoogleDrive(env,{bytes,driveName,mimeType,folderKey}){
+  const {accessToken}=await getGoogleAccessToken(env);
+  const rootId=await ensureDriveFolder(accessToken,'SABIL Uploads');
+  const subName=DRIVE_FOLDERS[folderKey]||'General';
+  const subId=await ensureDriveFolder(accessToken,subName,rootId);
+  const boundary='sabil_'+crypto.randomUUID().replace(/-/g,'');
+  const meta=JSON.stringify({name:driveName,parents:[subId],mimeType});
+  const head=enc.encode('--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+meta+'\r\n--'+boundary+'\r\nContent-Type: '+mimeType+'\r\n\r\n');
+  const tail=enc.encode('\r\n--'+boundary+'--');
+  const body=new Uint8Array(head.length+bytes.length+tail.length);
+  body.set(head,0);body.set(bytes,head.length);body.set(tail,head.length+bytes.length);
+  const ur=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,mimeType',{method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'multipart/related; boundary='+boundary},body});
+  if(ur.status===403)throw new Error('Google Drive permission is not active yet. Open Admin -> Mail Desk and click Reconnect Google (Gmail + Drive).');
+  const ud=await ur.json().catch(()=>({}));
+  if(!ur.ok||!ud.id)throw new Error(clean(ud.error?.message||'Google Drive upload failed.',260));
+  return {driveFileId:ud.id,name:ud.name||driveName,size:Number(ud.size||bytes.length),mimeType};
+}
+async function streamFromGoogleDrive(env,row,reqCors,{isPublic=false}={}){
+  const {accessToken}=await getGoogleAccessToken(env);
+  const dr=await fetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(row.drive_file_id)+'?alt=media',{headers:{Authorization:'Bearer '+accessToken}});
+  if(!dr.ok)return resWith(reqCors,{error:'Could not retrieve file from Google Drive.'},dr.status===404?404:502);
+  const dispName=String(row.original_name||'file').replace(/["\\\r\n]/g,'_');
+  const headers={...reqCors,'Content-Type':row.mime_type||'application/octet-stream','Content-Disposition':'inline; filename="'+dispName+'"','X-Content-Type-Options':'nosniff','Strict-Transport-Security':'max-age=31536000; includeSubDomains','X-Frame-Options':'SAMEORIGIN','Cache-Control':isPublic?'public, max-age=86400, s-maxage=86400':'private, no-store'};
+  return new Response(dr.body,{status:200,headers});
+}
 const GMAIL_REDIRECT='https://sabil-api.muhamedabufaris.workers.dev/auth/gmail/callback';
-if(u.pathname==='/auth/gmail/start'&&req.method==='GET'){if(!await valid(req,env))return new Response('Admin sign-in required.',{status:401});if(!env.GMAIL_OAUTH_CLIENT_ID||!env.GMAIL_OAUTH_CLIENT_SECRET)return new Response('Gmail OAuth credentials are missing.',{status:503});const state=randomToken();await env.DB.prepare('DELETE FROM gmail_oauth_state WHERE created_at<?').bind(new Date(Date.now()-600000).toISOString()).run();await env.DB.prepare('INSERT INTO gmail_oauth_state(state,created_at) VALUES(?,?)').bind(state,new Date().toISOString()).run();const q=new URLSearchParams({client_id:env.GMAIL_OAUTH_CLIENT_ID,redirect_uri:GMAIL_REDIRECT,response_type:'code',scope:'https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/userinfo.email',access_type:'offline',prompt:'consent',state});return Response.redirect('https://accounts.google.com/o/oauth2/v2/auth?'+q.toString(),302)}
+if(u.pathname==='/auth/gmail/start'&&req.method==='GET'){if(!await valid(req,env))return new Response('Admin sign-in required.',{status:401});if(!env.GMAIL_OAUTH_CLIENT_ID||!env.GMAIL_OAUTH_CLIENT_SECRET)return new Response('Gmail OAuth credentials are missing.',{status:503});const state=randomToken();await env.DB.prepare('DELETE FROM gmail_oauth_state WHERE created_at<?').bind(new Date(Date.now()-600000).toISOString()).run();await env.DB.prepare('INSERT INTO gmail_oauth_state(state,created_at) VALUES(?,?)').bind(state,new Date().toISOString()).run();const q=new URLSearchParams({client_id:env.GMAIL_OAUTH_CLIENT_ID,redirect_uri:GMAIL_REDIRECT,response_type:'code',scope:'https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email',access_type:'offline',prompt:'consent',state});return Response.redirect('https://accounts.google.com/o/oauth2/v2/auth?'+q.toString(),302)}
 if(u.pathname==='/auth/gmail/callback'&&req.method==='GET'){if(!await valid(req,env))return new Response('Admin session expired. Sign in to the admin dashboard and connect Gmail again.',{status:401});if(u.searchParams.get('error'))return new Response('Google authorization was not completed: '+clean(u.searchParams.get('error'),100),{status:400});const state=u.searchParams.get('state'),row=state?await env.DB.prepare('SELECT created_at FROM gmail_oauth_state WHERE state=?').bind(state).first():null;await env.DB.prepare('DELETE FROM gmail_oauth_state WHERE state=?').bind(state||'').run();if(!row||Date.now()-Date.parse(row.created_at)>600000)return new Response('Authorization state expired. Return to the admin dashboard and try again.',{status:400});const code=u.searchParams.get('code');if(!code)return new Response('Google did not return an authorization code.',{status:400});const form=new URLSearchParams({code,client_id:env.GMAIL_OAUTH_CLIENT_ID,client_secret:env.GMAIL_OAUTH_CLIENT_SECRET,redirect_uri:GMAIL_REDIRECT,grant_type:'authorization_code'});const tr=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form});const td=await tr.json();if(!tr.ok||!td.refresh_token)return new Response('Google did not provide a refresh token. Try connecting again and approve access.',{status:400});const ar=await fetch('https://www.googleapis.com/oauth2/v2/userinfo',{headers:{Authorization:'Bearer '+td.access_token}});const profile=await ar.json();if(!ar.ok||profile.verified_email!==true||String(profile.email||'').toLowerCase()!=='leptisplatform@gmail.com')return new Response('Authorized Google account must be leptisplatform@gmail.com. No token was saved.',{status:403});const encrypted=await encryptGmailToken(td.refresh_token,env);await env.DB.prepare('INSERT INTO gmail_sender_tokens(id,encrypted_refresh_token,sender_email,updated_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET encrypted_refresh_token=excluded.encrypted_refresh_token,sender_email=excluded.sender_email,updated_at=excluded.updated_at').bind(encrypted,profile.email,new Date().toISOString()).run();return Response.redirect(SITE+'/admin/?gmail=connected#mail',302)}
 if(u.pathname==='/visa'||u.pathname==='/evisa')return Response.redirect(SITE+'/evisa.html',302);
 if(u.pathname==='/admin-mail')return Response.redirect(SITE+'/admin/#mail',302);if(u.pathname==='/admin-visa')return Response.redirect(SITE+'/admin/#evisa',302);
+const pubMediaM=u.pathname.match(/^\/api\/media\/([^/]+)$/);
+if(pubMediaM&&req.method==='GET'){
+  try{
+    const row=await env.DB.prepare('SELECT * FROM uploaded_files WHERE id=? AND is_public=1 LIMIT 1').bind(pubMediaM[1]).first();
+    if(!row)return res({error:'Media not found.'},404);
+    return await streamFromGoogleDrive(env,row,reqCors,{isPublic:true});
+  }catch(e){console.error('media',e);return res({error:clean(e?.message||'Could not load media.',200)},502)}
+}
 
 /* ===== SABIL WORKERS / STAFF PORTAL API (/staff-api/*) ===== */
 const STAFF_ROLES=['coordinator','guide','driver','field_crew','evisa_officer'];
@@ -211,7 +363,7 @@ const EQ_STATUSES=['available','limited','on_shoot','maintenance'];
 const staffCanEquipment=st=>!!st&&(st.role==='coordinator'||staffDivs(st).includes('all')||staffDivs(st).includes('media-equipment'));
 if(u.pathname==='/api/equipment'&&req.method==='GET'){
   try{
-    const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,requires_permit,requires_operator,sort_order FROM media_equipment WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
+    const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,requires_permit,requires_operator,image_url,sort_order FROM media_equipment WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
     return res({items:out.results||[]});
   }catch(e){console.error(e);return res({error:'Could not load equipment catalog.'},500)}
 }
@@ -222,7 +374,7 @@ const VEH_STATUSES=['available','limited','on_trip','maintenance'];
 const staffCanFleet=st=>!!st&&(st.role==='coordinator'||st.role==='driver'||staffDivs(st).includes('all')||staffDivs(st).includes('mobility'));
 if(u.pathname==='/api/vehicles'&&req.method==='GET'){
   try{
-    const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,seats,transmission,drivetrain,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,self_drive_allowed,sort_order FROM mobility_vehicles WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
+    const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,seats,transmission,drivetrain,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,self_drive_allowed,image_url,sort_order FROM mobility_vehicles WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
     return res({items:out.results||[]});
   }catch(e){console.error(e);return res({error:'Could not load vehicle fleet.'},500)}
 }
@@ -602,11 +754,25 @@ if(u.pathname.startsWith('/staff-api/')){
       await env.DB.prepare("UPDATE mobility_vehicles SET availability_status=?,quantity_available=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(st,qtyAvail,row.id).run();
       return res({ok:true,availability_status:st,quantity_available:qtyAvail});
     }
+    if(u.pathname==='/staff-api/files'&&req.method==='GET'){
+      if(!staffCanEvisa(staff))return res({error:'Forbidden.'},403);
+      const eId=clean(u.searchParams.get('entity_id'),80);
+      if(!eId)return res({items:[]});
+      const out=await env.DB.prepare("SELECT id,label,original_name,mime_type,size_bytes,created_at FROM uploaded_files WHERE entity_type='evisa' AND entity_id=? ORDER BY created_at DESC LIMIT 50").bind(eId).all();
+      return res({items:out.results||[]});
+    }
+    const sfM=u.pathname.match(/^\/staff-api\/files\/([^/]+)$/);
+    if(sfM&&req.method==='GET'){
+      if(!staffCanEvisa(staff))return res({error:'Forbidden.'},403);
+      const row=await env.DB.prepare("SELECT * FROM uploaded_files WHERE id=? AND entity_type='evisa' LIMIT 1").bind(sfM[1]).first();
+      if(!row)return res({error:'Document not found.'},404);
+      return await streamFromGoogleDrive(env,row,reqCors,{isPublic:false});
+    }
     return res({error:'Not found'},404);
   }catch(e){console.error(e);return res({error:'Staff request failed.'},500)}
 }
 
-if(u.pathname.startsWith('/admin-api/')){if(!await valid(req,env))return res({error:'Unauthorized. Please sign in.'},401);try{if(u.pathname==='/admin-api/evisa'&&req.method==='GET'){const out=await env.DB.prepare('SELECT a.id,a.application_number,a.nationality,a.country_of_residence,a.travel_purpose,a.intended_arrival_date,a.intended_departure_date,a.status,a.payment_status,a.created_at,c.full_name,c.email FROM evisa_applications a JOIN customers c ON c.id=a.customer_id ORDER BY a.created_at DESC LIMIT 300').all();return res({items:out.results})}const evm=u.pathname.match(/^\/admin-api\/evisa\/([^/]+)$/);if(evm&&req.method==='GET'){const id=evm[1],app=await env.DB.prepare('SELECT a.*,c.full_name,c.email,c.phone FROM evisa_applications a JOIN customers c ON c.id=a.customer_id WHERE a.id=?').bind(id).first();if(!app)return res({error:'Application not found.'},404);const [events,documents]=await Promise.all([env.DB.prepare('SELECT event_type,old_status,new_status,message,visible_to_customer,created_at FROM evisa_application_events WHERE application_id=? ORDER BY created_at DESC').bind(id).all(),env.DB.prepare('SELECT id,document_type,original_filename,original_filename AS filename,mime_type,byte_size,verification_status,reviewer_note,created_at FROM evisa_document_records WHERE application_id=? ORDER BY created_at DESC').bind(id).all()]);return res({application:app,events:events.results||[],documents:documents.results||[]})}if(evm&&req.method==='PATCH'){let b;try{b=await req.json()}catch{return res({error:'Invalid update.'},400)}const id=evm[1],allowed=['under_review','documents_required','ready_for_sponsorship','submitted_to_authority','approved','rejected','withdrawn'];if(!allowed.includes(b.status))return res({error:'Invalid eVisa status.'},400);const app=await env.DB.prepare('SELECT a.id,a.application_number,a.status,a.authority_reference,a.submitted_to_authority_at,c.full_name,c.email FROM evisa_applications a LEFT JOIN customers c ON c.id=a.customer_id WHERE a.id=?').bind(id).first();if(!app)return res({error:'Application not found.'},404);const authorityRef=clean(b.authority_reference,180)||app.authority_reference||null;let submittedAt=clean(b.submitted_to_authority_at,40)||app.submitted_to_authority_at||null;if(b.status==='submitted_to_authority'){if(!authorityRef||!submittedAt||Number.isNaN(Date.parse(submittedAt)))return res({error:'Enter the official reference and actual submission date/time before marking this as submitted to the authority.'},400);submittedAt=new Date(submittedAt).toISOString()}const decisionAt=['approved','rejected'].includes(b.status)?new Date().toISOString():null;const msg=clean(b.message,1000)||('Application status updated to '+b.status.replace(/_/g,' ')+'.');await env.DB.prepare('UPDATE evisa_applications SET status=?,internal_notes=?,authority_reference=?,submitted_to_authority_at=?,decision_at=COALESCE(?,decision_at),updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,clean(b.internal_notes,3000),authorityRef,submittedAt,decisionAt,id).run();await env.DB.prepare('INSERT INTO evisa_application_events(id,application_id,event_type,old_status,new_status,message,visible_to_customer,created_by) VALUES(?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),id,'status_changed',app.status,b.status,msg,b.visible_to_customer===false?0:1,'admin').run();let emailResult=null;
+if(u.pathname.startsWith('/admin-api/')){if(!await valid(req,env))return res({error:'Unauthorized. Please sign in.'},401);try{if(u.pathname==='/admin-api/evisa'&&req.method==='GET'){const out=await env.DB.prepare('SELECT a.id,a.application_number,a.nationality,a.country_of_residence,a.travel_purpose,a.intended_arrival_date,a.intended_departure_date,a.status,a.payment_status,a.created_at,c.full_name,c.email FROM evisa_applications a JOIN customers c ON c.id=a.customer_id ORDER BY a.created_at DESC LIMIT 300').all();return res({items:out.results})}const evm=u.pathname.match(/^\/admin-api\/evisa\/([^/]+)$/);if(evm&&req.method==='GET'){const id=evm[1],app=await env.DB.prepare('SELECT a.*,c.full_name,c.email,c.phone FROM evisa_applications a JOIN customers c ON c.id=a.customer_id WHERE a.id=?').bind(id).first();if(!app)return res({error:'Application not found.'},404);const [events,documents,files]=await Promise.all([env.DB.prepare('SELECT event_type,old_status,new_status,message,visible_to_customer,created_at FROM evisa_application_events WHERE application_id=? ORDER BY created_at DESC').bind(id).all(),env.DB.prepare('SELECT id,document_type,original_filename,original_filename AS filename,mime_type,byte_size,verification_status,reviewer_note,created_at FROM evisa_document_records WHERE application_id=? ORDER BY created_at DESC').bind(id).all(),env.DB.prepare("SELECT id,label,original_name,mime_type,size_bytes,uploaded_by,created_at FROM uploaded_files WHERE entity_type='evisa' AND entity_id=? ORDER BY created_at DESC").bind(id).all()]);return res({application:app,events:events.results||[],documents:documents.results||[],files:files.results||[]})}if(evm&&req.method==='PATCH'){let b;try{b=await req.json()}catch{return res({error:'Invalid update.'},400)}const id=evm[1],allowed=['under_review','documents_required','ready_for_sponsorship','submitted_to_authority','approved','rejected','withdrawn'];if(!allowed.includes(b.status))return res({error:'Invalid eVisa status.'},400);const app=await env.DB.prepare('SELECT a.id,a.application_number,a.status,a.authority_reference,a.submitted_to_authority_at,c.full_name,c.email FROM evisa_applications a LEFT JOIN customers c ON c.id=a.customer_id WHERE a.id=?').bind(id).first();if(!app)return res({error:'Application not found.'},404);const authorityRef=clean(b.authority_reference,180)||app.authority_reference||null;let submittedAt=clean(b.submitted_to_authority_at,40)||app.submitted_to_authority_at||null;if(b.status==='submitted_to_authority'){if(!authorityRef||!submittedAt||Number.isNaN(Date.parse(submittedAt)))return res({error:'Enter the official reference and actual submission date/time before marking this as submitted to the authority.'},400);submittedAt=new Date(submittedAt).toISOString()}const decisionAt=['approved','rejected'].includes(b.status)?new Date().toISOString():null;const msg=clean(b.message,1000)||('Application status updated to '+b.status.replace(/_/g,' ')+'.');await env.DB.prepare('UPDATE evisa_applications SET status=?,internal_notes=?,authority_reference=?,submitted_to_authority_at=?,decision_at=COALESCE(?,decision_at),updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,clean(b.internal_notes,3000),authorityRef,submittedAt,decisionAt,id).run();await env.DB.prepare('INSERT INTO evisa_application_events(id,application_id,event_type,old_status,new_status,message,visible_to_customer,created_by) VALUES(?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),id,'status_changed',app.status,b.status,msg,b.visible_to_customer===false?0:1,'admin').run();let emailResult=null;
 if(b.send_email===true&&b.visible_to_customer!==false&&app.email){
   const prettyStatus=b.status.replace(/_/g,' ').replace(/\b\w/g,ch=>ch.toUpperCase());
   const subj='SABIL Libya eVisa Update — '+app.application_number+' ('+prettyStatus+')';
@@ -713,7 +879,7 @@ if(bkm&&req.method==='PATCH'){
 }
 
 if(u.pathname==='/admin-api/payments'&&req.method==='GET'){
-  const out=await env.DB.prepare('SELECT p.*,b.booking_number,q.quote_number,COALESCE(cb.full_name,cq.full_name) customer_name,COALESCE(cb.email,cq.email) customer_email FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN customers cb ON cb.id=b.customer_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id LEFT JOIN customers cq ON cq.id=e.customer_id ORDER BY p.created_at DESC LIMIT 200').all();
+  const out=await env.DB.prepare("SELECT p.*,b.booking_number,q.quote_number,COALESCE(cb.full_name,cq.full_name,cu.full_name) customer_name,COALESCE(cb.email,cq.email,cu.email) customer_email FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN customers cb ON cb.id=b.customer_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id LEFT JOIN customers cq ON cq.id=e.customer_id LEFT JOIN uploaded_files uf ON uf.id=p.receipt_file_id LEFT JOIN customers cu ON 'customer:'||cu.id=uf.uploaded_by ORDER BY p.created_at DESC LIMIT 200").all();
   return res({items:out.results||[]});
 }
 if(u.pathname==='/admin-api/payments'&&req.method==='POST'){
@@ -945,7 +1111,8 @@ if(u.pathname==='/admin-api/equipment'&&req.method==='POST'){
   const rate=minorInt(b.daily_rate_minor??0);
   const cur=CURRENCIES.includes(b.currency)?b.currency:'LYD';
   const st=EQ_STATUSES.includes(b.availability_status)?b.availability_status:'available';
-  await env.DB.prepare("INSERT INTO media_equipment(id,sku,category,name_en,name_ar,brand,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,requires_permit,requires_operator,is_published,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,sku,cat,nameEn,nameAr,clean(b.brand,80),clean(b.specs_en,400),clean(b.specs_ar,400),Number.isNaN(rate)?0:rate,cur,b.show_price?1:0,qtyTot,qtyAv,st,b.requires_permit?1:0,b.requires_operator?1:0,b.is_published===false?0:1,parseInt(b.sort_order,10)||100).run();
+  const imgUrl=clean(b.image_url||'',500)||null;
+  await env.DB.prepare("INSERT INTO media_equipment(id,sku,category,name_en,name_ar,brand,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,requires_permit,requires_operator,is_published,sort_order,image_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,sku,cat,nameEn,nameAr,clean(b.brand,80),clean(b.specs_en,400),clean(b.specs_ar,400),Number.isNaN(rate)?0:rate,cur,b.show_price?1:0,qtyTot,qtyAv,st,b.requires_permit?1:0,b.requires_operator?1:0,b.is_published===false?0:1,parseInt(b.sort_order,10)||100,imgUrl).run();
   return res({ok:true,id,sku},201);
 }
 const aeqM=u.pathname.match(/^\/admin-api\/equipment\/([^/]+)$/);
@@ -968,7 +1135,8 @@ if(aeqM&&req.method==='PATCH'){
   const reqPerm=b.requires_permit!==undefined?(b.requires_permit?1:0):row.requires_permit;
   const reqOp=b.requires_operator!==undefined?(b.requires_operator?1:0):row.requires_operator;
   const pub=b.is_published!==undefined?(b.is_published?1:0):row.is_published;
-  await env.DB.prepare("UPDATE media_equipment SET category=?,name_en=?,name_ar=?,brand=?,specs_en=?,specs_ar=?,daily_rate_minor=?,currency=?,show_price=?,quantity_total=?,quantity_available=?,availability_status=?,requires_permit=?,requires_operator=?,is_published=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cat,nameEn,nameAr,brand,specsEn,specsAr,Number.isNaN(rate)?row.daily_rate_minor:rate,cur,showPrice,qtyTot,qtyAv,st,reqPerm,reqOp,pub,row.id).run();
+  const imgUrl=b.image_url!==undefined?(clean(b.image_url||'',500)||null):row.image_url;
+  await env.DB.prepare("UPDATE media_equipment SET category=?,name_en=?,name_ar=?,brand=?,specs_en=?,specs_ar=?,daily_rate_minor=?,currency=?,show_price=?,quantity_total=?,quantity_available=?,availability_status=?,requires_permit=?,requires_operator=?,is_published=?,image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cat,nameEn,nameAr,brand,specsEn,specsAr,Number.isNaN(rate)?row.daily_rate_minor:rate,cur,showPrice,qtyTot,qtyAv,st,reqPerm,reqOp,pub,imgUrl,row.id).run();
   return res({ok:true});
 }
 if(aeqM&&req.method==='DELETE'){
@@ -997,7 +1165,8 @@ if(u.pathname==='/admin-api/vehicles'&&req.method==='POST'){
   const rate=minorInt(b.daily_rate_minor??0);
   const cur=CURRENCIES.includes(b.currency)?b.currency:'LYD';
   const st=VEH_STATUSES.includes(b.availability_status)?b.availability_status:'available';
-  await env.DB.prepare("INSERT INTO mobility_vehicles(id,sku,category,name_en,name_ar,brand,seats,transmission,drivetrain,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,self_drive_allowed,is_published,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,sku,cat,nameEn,nameAr,clean(b.brand,80),seats,trans,drive,clean(b.specs_en,400),clean(b.specs_ar,400),Number.isNaN(rate)?0:rate,cur,b.show_price?1:0,qtyTot,qtyAv,st,b.self_drive_allowed===false?0:1,b.is_published===false?0:1,parseInt(b.sort_order,10)||100).run();
+  const imgUrl=clean(b.image_url||'',500)||null;
+  await env.DB.prepare("INSERT INTO mobility_vehicles(id,sku,category,name_en,name_ar,brand,seats,transmission,drivetrain,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,self_drive_allowed,is_published,sort_order,image_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,sku,cat,nameEn,nameAr,clean(b.brand,80),seats,trans,drive,clean(b.specs_en,400),clean(b.specs_ar,400),Number.isNaN(rate)?0:rate,cur,b.show_price?1:0,qtyTot,qtyAv,st,b.self_drive_allowed===false?0:1,b.is_published===false?0:1,parseInt(b.sort_order,10)||100,imgUrl).run();
   return res({ok:true,id,sku},201);
 }
 const avM=u.pathname.match(/^\/admin-api\/vehicles\/([^/]+)$/);
@@ -1022,12 +1191,47 @@ if(avM&&req.method==='PATCH'){
   const st=b.availability_status!==undefined&&VEH_STATUSES.includes(b.availability_status)?b.availability_status:row.availability_status;
   const selfDrive=b.self_drive_allowed!==undefined?(b.self_drive_allowed?1:0):row.self_drive_allowed;
   const pub=b.is_published!==undefined?(b.is_published?1:0):row.is_published;
-  await env.DB.prepare("UPDATE mobility_vehicles SET category=?,name_en=?,name_ar=?,brand=?,seats=?,transmission=?,drivetrain=?,specs_en=?,specs_ar=?,daily_rate_minor=?,currency=?,show_price=?,quantity_total=?,quantity_available=?,availability_status=?,self_drive_allowed=?,is_published=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cat,nameEn,nameAr,brand,seats,trans,drive,specsEn,specsAr,Number.isNaN(rate)?row.daily_rate_minor:rate,cur,showPrice,qtyTot,qtyAv,st,selfDrive,pub,row.id).run();
+  const imgUrl=b.image_url!==undefined?(clean(b.image_url||'',500)||null):row.image_url;
+  await env.DB.prepare("UPDATE mobility_vehicles SET category=?,name_en=?,name_ar=?,brand=?,seats=?,transmission=?,drivetrain=?,specs_en=?,specs_ar=?,daily_rate_minor=?,currency=?,show_price=?,quantity_total=?,quantity_available=?,availability_status=?,self_drive_allowed=?,is_published=?,image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cat,nameEn,nameAr,brand,seats,trans,drive,specsEn,specsAr,Number.isNaN(rate)?row.daily_rate_minor:rate,cur,showPrice,qtyTot,qtyAv,st,selfDrive,pub,imgUrl,row.id).run();
   return res({ok:true});
 }
 if(avM&&req.method==='DELETE'){
   await env.DB.prepare("DELETE FROM mobility_vehicles WHERE id=?").bind(avM[1]).run();
   return res({ok:true});
+}
+
+/* ===== ADMIN GOOGLE DRIVE UPLOADS & PRIVATE FILE VIEWER ===== */
+if(u.pathname==='/admin-api/catalog/upload'&&req.method==='POST'){
+  try{
+    const up=await parseUploadFile(req,{allowedMimes:ALLOWED_IMAGE_MIMES,maxBytes:5*1024*1024});
+    const entityTypeRaw=clean(String(up.fd.get('entity_type')||'catalog'),30);
+    const entityType=['vehicle','equipment'].includes(entityTypeRaw)?entityTypeRaw:'catalog';
+    const entityId=clean(String(up.fd.get('entity_id')||''),80)||null;
+    const fileId=crypto.randomUUID();
+    const driveName=entityType.toUpperCase()+'_'+(entityId?entityId.slice(0,14)+'_':'')+fileId.slice(0,6)+'_'+up.safeName;
+    const saved=await uploadToGoogleDrive(env,{bytes:up.bytes,driveName,mimeType:up.mimeType,folderKey:'catalog'});
+    await env.DB.prepare('INSERT INTO uploaded_files(id,drive_file_id,folder_key,entity_type,entity_id,label,original_name,mime_type,size_bytes,is_public,uploaded_by) VALUES(?,?,?,?,?,?,?,?,?,1,?)').bind(fileId,saved.driveFileId,'catalog',entityType,entityId,'catalog_photo',up.originalName,up.mimeType,saved.size,'admin').run();
+    const imageUrl=API_ORIGIN+'/api/media/'+fileId;
+    if(entityId&&entityType==='vehicle'){
+      await env.DB.prepare('UPDATE mobility_vehicles SET image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(imageUrl,entityId).run();
+    }else if(entityId&&entityType==='equipment'){
+      await env.DB.prepare('UPDATE media_equipment SET image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(imageUrl,entityId).run();
+    }
+    await logAdminAudit(env,req,'catalog_photo_uploaded',entityType,entityId||fileId,'Uploaded '+up.originalName+' to Google Drive Catalog Photos');
+    return res({ok:true,id:fileId,image_url:imageUrl,original_name:up.originalName},201);
+  }catch(e){console.error('catalog-upload',e);return res({error:clean(e?.message||'Could not upload photo.',260)},e?.status||502)}
+}
+if(u.pathname==='/admin-api/files'&&req.method==='GET'){
+  const et=clean(u.searchParams.get('entity_type'),30);
+  const eid=clean(u.searchParams.get('entity_id'),80);
+  const out=await env.DB.prepare("SELECT id,folder_key,entity_type,entity_id,label,original_name,mime_type,size_bytes,is_public,uploaded_by,created_at FROM uploaded_files WHERE (?='' OR entity_type=?) AND (?='' OR entity_id=?) ORDER BY created_at DESC LIMIT 100").bind(et,et,eid,eid).all();
+  return res({items:out.results||[]});
+}
+const afM=u.pathname.match(/^\/admin-api\/files\/([^/]+)$/);
+if(afM&&req.method==='GET'){
+  const row=await env.DB.prepare('SELECT * FROM uploaded_files WHERE id=? LIMIT 1').bind(afM[1]).first();
+  if(!row)return res({error:'File not found.'},404);
+  return await streamFromGoogleDrive(env,row,reqCors,{isPublic:false});
 }
 
 return res({error:'Not found'},404)}catch(e){console.error(e);return res({error:'Admin request failed.'},500)}}return res({error:'Not found'},404)}};
