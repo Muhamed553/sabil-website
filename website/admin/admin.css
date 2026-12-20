@@ -230,3 +230,38 @@ footer{padding:20px 0;color:#95a09f;font-size:10px}
 .btn.danger:hover{background:#7e201a}
 .gps-arrived-tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:99px;background:#1d8a58;color:#fff;font-size:9.5px;font-weight:800;letter-spacing:.04em}
 
+/* Availability Calendar & Double-Booking Guard */
+.cal-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.cal-month-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cal-month-nav input[type="month"]{border:1px solid #d4ddd7;border-radius:6px;padding:6px 10px;font:700 12px Manrope,Arial,sans-serif;color:var(--navy);background:#fff}
+.cal-grid-wrap{overflow-x:auto;border:1px solid #dce3dd;border-radius:9px;background:#fff}
+.cal-table{width:100%;border-collapse:separate;border-spacing:0;min-width:980px;font-size:11.5px}
+.cal-table th,.cal-table td{border-right:1px solid #edf1ee;border-bottom:1px solid #e7ece8;padding:0;vertical-align:middle}
+.cal-table th:last-child,.cal-table td:last-child{border-right:0}
+.cal-table thead th{position:sticky;top:0;z-index:2;background:#f4f7f5;color:var(--navy);font-weight:800;text-align:center;padding:7px 2px;font-size:10.5px;min-width:27px}
+.cal-table thead th.cal-res-col{position:sticky;left:0;z-index:4;text-align:left;padding:8px 12px;min-width:225px;max-width:240px;border-right:2px solid #d4ddd7;background:#edf2ee}
+.cal-table tbody td.cal-res-cell{position:sticky;left:0;z-index:3;background:#fbfcfa;padding:7px 12px;border-right:2px solid #d4ddd7;min-width:225px;max-width:240px}
+.cal-res-name{display:block;font-weight:700;color:var(--navy);font-size:12px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-res-meta{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted);margin-top:2px}
+.cal-group-row td{background:#142b35;color:#f3e1b2;font-weight:800;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;padding:6px 12px !important;position:sticky;left:0}
+.cal-day-head.is-today{background:#142b35 !important;color:#f3e1b2 !important}
+.cal-day-head.is-wknd{background:#eef1f0}
+.cal-day-cell{height:34px;position:relative;cursor:pointer;text-align:center;transition:background .1s}
+.cal-day-cell:hover{background:#f1f6f3}
+.cal-day-cell.is-today{background:#fdf8ec}
+.cal-day-cell.is-wknd{background:#f8f9f8}
+.cal-bar{display:block;height:22px;line-height:22px;margin:0 1px;border-radius:4px;font-size:9.5px;font-weight:800;color:#fff;padding:0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.cal-bar.confirmed{background:#1e6b52}
+.cal-bar.tentative{background:#b97c1e}
+.cal-bar.active,.cal-bar.in_progress{background:#185e8c}
+.cal-bar.assigned,.cal-bar.accepted{background:#4f5d95}
+.cal-bar.completed{background:#6a7b80}
+.cal-bar.conflict{background:#b83227;box-shadow:0 0 0 1.5px #fff inset}
+.cal-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:#4a5d63;margin-top:10px;align-items:center}
+.cal-legend span{display:inline-flex;align-items:center;gap:5px}
+.cal-swatch{width:12px;height:10px;border-radius:3px;display:inline-block}
+.cal-check-banner{padding:10px 12px;border-radius:7px;font-size:12px;line-height:1.45;border:1px solid #d4ddd7;background:#f7f9f7;color:var(--navy)}
+.cal-check-banner.ok{background:#eaf6ef;border-color:#98cfb0;color:#145a3a}
+.cal-check-banner.warn{background:#fdf0ee;border-color:#e2a29b;color:#8c261d}
+
+

@@ -7,7 +7,7 @@
 <title>SABIL | Administration</title>
 <link rel="icon" href="../assets/sabil-icon.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-<link rel="stylesheet" href="admin.css?v=20261220s">
+<link rel="stylesheet" href="admin.css?v=20261220z">
 </head>
 <body>
 <header class="topbar">
@@ -42,6 +42,7 @@
     <div class="side-label side-label-sub">OPERATIONS</div>
     <button class="nav" data-view="quotations" type="button">Quotations <span id="quotationsCount" class="count">—</span></button>
     <button class="nav" data-view="bookings" type="button">Bookings <span id="bookingsActiveCount" class="count">—</span></button>
+    <button class="nav" data-view="schedule" type="button">Schedule <span id="scheduleActiveCount" class="count">—</span></button>
     <button class="nav" data-view="payments" type="button">Payments</button>
     <button class="nav" data-view="customers" type="button">Customers</button>
     <button class="nav" data-view="livemap" type="button">Live Map <span id="liveMapCount" class="count">—</span></button>
@@ -331,6 +332,119 @@
         </select>
       </div>
       <article class="panel"><div id="bookingsTable" class="table-wrap"><div class="loading">Loading bookings…</div></div></article>
+    </section>
+
+    <!-- AVAILABILITY CALENDAR & SCHEDULE -->
+    <section id="scheduleView" class="view hidden">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">CONFLICT PREVENTION · FLEET, GEAR &amp; STAFF</p>
+          <h1>Availability Calendar</h1>
+          <p class="muted">Visual monthly timeline for vehicles, media equipment, and field staff. Click any open day cell to reserve a resource with automatic double-booking prevention.</p>
+        </div>
+        <div class="heading-actions">
+          <button id="toggleNewResBtn" class="btn gold" type="button">+ Reserve resource</button>
+          <button id="refreshSchedule" class="btn secondary" type="button">Refresh</button>
+        </div>
+      </div>
+
+      <article id="newResPanel" class="panel hidden">
+        <div class="panel-head">
+          <div><p class="eyebrow">LOCK RESOURCE DATES</p><h2>Reserve vehicle, equipment or staff</h2></div>
+          <button id="closeNewRes" class="text-btn" type="button">Close ✕</button>
+        </div>
+        <form id="newResForm" class="ops-form-grid">
+          <div class="field">
+            <label>Resource type *</label>
+            <select id="resType" required>
+              <option value="vehicle">Vehicle (Mobility Fleet)</option>
+              <option value="equipment">Media Equipment</option>
+              <option value="staff">Staff / Guide / Driver</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Select resource *</label>
+            <select id="resResourceId" required><option value="">Loading resources…</option></select>
+          </div>
+          <div class="field">
+            <label>Start date *</label>
+            <input id="resStartDate" type="date" required>
+          </div>
+          <div class="field">
+            <label>End date *</label>
+            <input id="resEndDate" type="date" required>
+          </div>
+          <div class="field">
+            <label>Quantity (units)</label>
+            <input id="resQty" type="number" min="1" max="99" value="1">
+          </div>
+          <div class="field">
+            <label>Status</label>
+            <select id="resStatus">
+              <option value="confirmed">Confirmed (locks capacity)</option>
+              <option value="tentative">Tentative hold (locks capacity)</option>
+              <option value="active">Active / In field</option>
+            </select>
+          </div>
+          <div class="field wide">
+            <div id="resCheckBanner" class="cal-check-banner">Select a resource and dates to check real-time availability and conflicts.</div>
+          </div>
+          <div class="field">
+            <label>Trip / shoot / mission title *</label>
+            <input id="resTitle" type="text" required maxlength="180" placeholder="e.g. Leptis Magna VIP Convoy or Documentary Shoot">
+          </div>
+          <div class="field">
+            <label>Customer / guest name</label>
+            <input id="resCustomer" type="text" maxlength="120" placeholder="Client or agency name">
+          </div>
+          <div class="field">
+            <label>Link to booking (optional)</label>
+            <select id="resBookingId"><option value="">None</option></select>
+          </div>
+          <div class="field">
+            <label>Notes</label>
+            <input id="resNotes" type="text" maxlength="500" placeholder="Pickup location, operator, fuel/permits note…">
+          </div>
+          <div class="field wide">
+            <button id="submitNewRes" class="btn primary" type="submit">Confirm reservation</button>
+          </div>
+        </form>
+      </article>
+
+      <article class="panel">
+        <div class="cal-toolbar">
+          <div class="cal-month-nav">
+            <button id="calPrevMonth" class="btn secondary sm" type="button">◀ Prev</button>
+            <input id="calMonthInput" type="month" aria-label="Calendar month">
+            <button id="calTodayMonth" class="btn secondary sm" type="button">This month</button>
+            <button id="calNextMonth" class="btn secondary sm" type="button">Next ▶</button>
+          </div>
+          <div class="gps-filter-pills" id="calTypeFilters">
+            <button type="button" class="gps-filter-pill active" data-cal-type="all">All Resources</button>
+            <button type="button" class="gps-filter-pill" data-cal-type="vehicle">Vehicles</button>
+            <button type="button" class="gps-filter-pill" data-cal-type="equipment">Equipment</button>
+            <button type="button" class="gps-filter-pill" data-cal-type="staff">Staff</button>
+          </div>
+          <input id="calSearch" type="search" class="gps-search-input" placeholder="Filter vehicle, gear or staff…">
+        </div>
+        <div id="calKpiStrip" class="gps-kpi-strip"></div>
+        <div id="calGridWrap" class="cal-grid-wrap"><div class="loading">Loading availability calendar…</div></div>
+        <div class="cal-legend">
+          <span><i class="cal-swatch" style="background:#1e6b52"></i> Confirmed</span>
+          <span><i class="cal-swatch" style="background:#b97c1e"></i> Tentative Hold</span>
+          <span><i class="cal-swatch" style="background:#185e8c"></i> Active / In Progress</span>
+          <span><i class="cal-swatch" style="background:#4f5d95"></i> Staff Dispatch Job</span>
+          <span><i class="cal-swatch" style="background:#b83227"></i> Overbooked / Conflict</span>
+          <span style="margin-left:auto;color:var(--muted)">Tip: click any empty cell to reserve that resource &amp; date</span>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-head">
+          <div><p class="eyebrow">ACTIVE RESERVATIONS</p><h2>Scheduled Reservations This Month</h2></div>
+        </div>
+        <div id="calResTable" class="table-wrap"><div class="loading">Loading reservations…</div></div>
+      </article>
     </section>
 
     <!-- PAYMENTS -->
@@ -826,6 +940,6 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="../assets/libya-waypoints.js?v=20261220q"></script>
 <script src="../assets/sabil-export.js?v=20261220v"></script>
-<script src="admin.js?v=20261220y"></script>
+<script src="admin.js?v=20261220z"></script>
 </body>
 </html>

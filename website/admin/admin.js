@@ -88,6 +88,7 @@ async function api(path, options = {}) {
   if (!r.ok) {
     const err = new Error(data.error || "Request failed.");
     err.status = r.status;
+    err.data = data;
     throw err;
   }
   return data;
@@ -136,7 +137,7 @@ function updateGmailUI(g) {
 }
 
 function showView(name, updateHash = true) {
-  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "payments", "customers", "livemap", "team", "equipment", "fleet"];
+  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "schedule", "payments", "customers", "livemap", "team", "equipment", "fleet"];
   const target = validViews.includes(name) ? name : "overview";
   state.view = target;
   $$(".view").forEach((v) => v.classList.add("hidden"));
@@ -149,6 +150,7 @@ function showView(name, updateHash = true) {
   if (target === "evisa") loadEvisaDesk();
   if (target === "quotations") loadQuotations();
   if (target === "bookings") loadBookings();
+  if (target === "schedule") loadScheduleView();
   if (target === "payments") loadPayments();
   if (target === "customers") loadCustomers();
   if (target === "livemap") loadLiveMapView();
@@ -1740,38 +1742,47 @@ $("#newAsgnForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = $("#submitNewAsgn");
   btn.disabled = true;
+  const customLines = ($("#asgnChecklist").value || "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const origWp = window.sabilWaypointById?.($("#asgnOriginWp")?.value || "");
+  const targWp = window.sabilWaypointById?.($("#asgnTargetWp")?.value || "");
+  const basePayload = {
+    staff_id: $("#asgnStaffId").value,
+    booking_id: $("#asgnBookingId").value || null,
+    division: $("#asgnDivision").value,
+    title: $("#asgnTitle").value.trim(),
+    guest_name: $("#asgnGuestName").value.trim() || null,
+    guest_contact: $("#asgnGuestContact").value.trim() || null,
+    guest_count: parseInt($("#asgnGuestCount").value, 10) || 1,
+    pickup_point: $("#asgnPickup").value.trim() || null,
+    route_location: $("#asgnRoute").value.trim() || null,
+    origin_name: origWp ? origWp.en : null,
+    origin_lat: origWp ? origWp.lat : null,
+    origin_lng: origWp ? origWp.lng : null,
+    target_name: targWp ? targWp.en : null,
+    target_lat: targWp ? targWp.lat : null,
+    target_lng: targWp ? targWp.lng : null,
+    start_date: $("#asgnStart").value || null,
+    end_date: $("#asgnEnd").value || null,
+    brief_notes: $("#asgnBrief").value.trim(),
+    checklist: customLines.length ? customLines : undefined,
+    notify_worker: $("#asgnNotifyWorker")?.checked !== false,
+  };
   try {
-    const customLines = ($("#asgnChecklist").value || "")
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    const origWp = window.sabilWaypointById?.($("#asgnOriginWp")?.value || "");
-    const targWp = window.sabilWaypointById?.($("#asgnTargetWp")?.value || "");
-    const out = await api("/admin-api/assignments", {
-      method: "POST",
-      body: JSON.stringify({
-        staff_id: $("#asgnStaffId").value,
-        booking_id: $("#asgnBookingId").value || null,
-        division: $("#asgnDivision").value,
-        title: $("#asgnTitle").value.trim(),
-        guest_name: $("#asgnGuestName").value.trim() || null,
-        guest_contact: $("#asgnGuestContact").value.trim() || null,
-        guest_count: parseInt($("#asgnGuestCount").value, 10) || 1,
-        pickup_point: $("#asgnPickup").value.trim() || null,
-        route_location: $("#asgnRoute").value.trim() || null,
-        origin_name: origWp ? origWp.en : null,
-        origin_lat: origWp ? origWp.lat : null,
-        origin_lng: origWp ? origWp.lng : null,
-        target_name: targWp ? targWp.en : null,
-        target_lat: targWp ? targWp.lat : null,
-        target_lng: targWp ? targWp.lng : null,
-        start_date: $("#asgnStart").value || null,
-        end_date: $("#asgnEnd").value || null,
-        brief_notes: $("#asgnBrief").value.trim(),
-        checklist: customLines.length ? customLines : undefined,
-        notify_worker: $("#asgnNotifyWorker")?.checked !== false,
-      }),
-    });
+    let out;
+    try {
+      out = await api("/admin-api/assignments", { method: "POST", body: JSON.stringify(basePayload) });
+    } catch (err) {
+      if (err.status === 409 && err.data?.code === "STAFF_CONFLICT") {
+        const proceed = await adminConfirm("Staff Schedule Conflict", err.message, { confirmText: "Dispatch anyway", danger: true });
+        if (!proceed) return;
+        out = await api("/admin-api/assignments", { method: "POST", body: JSON.stringify({ ...basePayload, force_overlap: true }) });
+      } else {
+        throw err;
+      }
+    }
     notify(
       out.email_sent
         ? `Job ${out.assignment_number} dispatched & emailed to worker!`
@@ -2832,6 +2843,436 @@ $("#newVehForm")?.addEventListener("submit", async (e) => {
     $("#newVehForm").reset();
     $("#newVehPanel").classList.add("hidden");
     await loadFleetDesk();
+  } catch (err) {
+    notify(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ================= AVAILABILITY CALENDAR & DOUBLE-BOOKING GUARD ================= */
+const calState = {
+  month: new Date().toISOString().slice(0, 7),
+  typeFilter: "all",
+  search: "",
+  data: null,
+};
+const RES_STATUS_OPTS = ["tentative", "confirmed", "active", "completed", "cancelled"];
+
+function shiftMonth(ym, delta) {
+  const [y, m] = ym.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function populateResResources(preId = "") {
+  const type = $("#resType")?.value || "vehicle";
+  const sel = $("#resResourceId");
+  const qtyInp = $("#resQty");
+  if (!sel || !calState.data) return;
+  const list =
+    type === "vehicle"
+      ? (calState.data.vehicles || []).map((v) => ({ id: v.id, label: `${v.sku} · ${v.name_en} (${v.quantity_total} total)` }))
+      : type === "equipment"
+      ? (calState.data.equipment || []).map((e) => ({ id: e.id, label: `${e.sku} · ${e.name_en} (${e.quantity_total} total)` }))
+      : (calState.data.staff || []).map((s) => ({ id: s.id, label: `${s.full_name} (${ROLE_LABELS[s.role] || s.role})` }));
+  sel.innerHTML =
+    '<option value="">Select resource…</option>' +
+    list.map((r) => `<option value="${esc(r.id)}">${esc(r.label)}</option>`).join("");
+  if (preId) sel.value = preId;
+  if (qtyInp) {
+    if (type === "staff") {
+      qtyInp.value = "1";
+      qtyInp.disabled = true;
+    } else {
+      qtyInp.disabled = false;
+    }
+  }
+}
+
+function populateResBookings() {
+  const sel = $("#resBookingId");
+  if (!sel || !calState.data) return;
+  const bks = calState.data.bookings || [];
+  sel.innerHTML =
+    '<option value="">None</option>' +
+    bks
+      .map(
+        (b) =>
+          `<option value="${esc(b.id)}">${esc(b.booking_number)} — ${esc(b.full_name || "")}${b.start_date ? " (" + esc(b.start_date) + ")" : ""}</option>`
+      )
+      .join("");
+}
+
+let resCheckSeq = 0;
+async function runLiveConflictCheck() {
+  const banner = $("#resCheckBanner");
+  if (!banner) return;
+  const rt = $("#resType")?.value;
+  const rid = $("#resResourceId")?.value;
+  const sd = $("#resStartDate")?.value;
+  const ed = $("#resEndDate")?.value || sd;
+  const qty = Math.max(1, parseInt($("#resQty")?.value, 10) || 1);
+  if (!rt || !rid || !sd) {
+    banner.className = "cal-check-banner";
+    banner.textContent = "Select a resource and dates to check real-time availability and conflicts.";
+    return;
+  }
+  if (ed < sd) {
+    banner.className = "cal-check-banner warn";
+    banner.textContent = "End date cannot be earlier than start date.";
+    return;
+  }
+  const seq = ++resCheckSeq;
+  banner.className = "cal-check-banner";
+  banner.textContent = "Checking live schedule capacity…";
+  try {
+    const out = await api("/admin-api/schedule/check", {
+      method: "POST",
+      body: JSON.stringify({ resource_type: rt, resource_id: rid, start_date: sd, end_date: ed, quantity: qty }),
+    });
+    if (seq !== resCheckSeq) return;
+    if (!out.hasConflict) {
+      banner.className = "cal-check-banner ok";
+      banner.innerHTML = `<strong>✓ Available:</strong> ${esc(out.resourceName)} has <strong>${out.remainingQty} of ${out.totalCapacity}</strong> free between <strong>${esc(sd)}</strong> and <strong>${esc(ed)}</strong>.`;
+    } else {
+      const listHtml = (out.conflicts || [])
+        .slice(0, 4)
+        .map((c) => `<li><strong>${esc(c.title)}</strong> (${esc(c.start_date)} → ${esc(c.end_date)}, qty ${c.quantity})</li>`)
+        .join("");
+      banner.className = "cal-check-banner warn";
+      banner.innerHTML = `<strong>⚠ Double-Booking Conflict:</strong> ${esc(out.resourceName)} has only <strong>${out.remainingQty} of ${out.totalCapacity}</strong> available (requesting ${qty}).${listHtml ? `<ul style="margin:5px 0 0 18px;padding:0">${listHtml}</ul>` : ""}`;
+    }
+  } catch (err) {
+    if (seq !== resCheckSeq) return;
+    banner.className = "cal-check-banner warn";
+    banner.textContent = err.message;
+  }
+}
+
+async function loadScheduleView(monthStr = calState.month) {
+  calState.month = monthStr || new Date().toISOString().slice(0, 7);
+  if ($("#calMonthInput")) $("#calMonthInput").value = calState.month;
+  try {
+    const d = await api(`/admin-api/schedule?month=${encodeURIComponent(calState.month)}`);
+    calState.data = d;
+    const activeRes = (d.reservations || []).filter((r) => ["tentative", "confirmed", "active"].includes(r.status));
+    if ($("#scheduleActiveCount")) $("#scheduleActiveCount").textContent = String(activeRes.length);
+    populateResResources($("#resResourceId")?.value || "");
+    populateResBookings();
+    renderScheduleCalendar();
+    renderScheduleTable();
+  } catch (err) {
+    notify(err.message, true);
+  }
+}
+
+function renderScheduleCalendar() {
+  const wrap = $("#calGridWrap");
+  const kpi = $("#calKpiStrip");
+  const d = calState.data;
+  if (!wrap || !d) return;
+
+  const [yy, mm] = d.month.split("-").map(Number);
+  const dim = d.daysInMonth || 30;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const q = (calState.search || "").trim().toLowerCase();
+  const tf = calState.typeFilter || "all";
+
+  // Normalize all active/non-cancelled events by resource key
+  const byKey = new Map();
+  const addEv = (type, resId, ev) => {
+    const k = `${type}:${resId}`;
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k).push(ev);
+  };
+  for (const r of d.reservations || []) {
+    if (r.status === "cancelled") continue;
+    addEv(r.resource_type, r.resource_id, {
+      id: r.id,
+      source: "reservation",
+      title: r.title,
+      customer: r.customer_name || r.booking_number || "",
+      start: r.start_date,
+      end: r.end_date,
+      qty: Math.max(1, Number(r.quantity) || 1),
+      status: r.status,
+    });
+  }
+  for (const a of d.assignments || []) {
+    if (a.status === "cancelled" || !a.start_date) continue;
+    addEv("staff", a.staff_id, {
+      id: a.id,
+      source: "assignment",
+      title: `${a.assignment_number} · ${a.title}`,
+      customer: a.guest_name || "",
+      start: a.start_date,
+      end: a.end_date || a.start_date,
+      qty: 1,
+      status: a.status,
+    });
+  }
+
+  const groups = [
+    {
+      type: "vehicle",
+      label: "Vehicles (Mobility Fleet)",
+      rows: (d.vehicles || []).map((v) => ({ id: v.id, name: v.name_en, meta: v.sku, cap: Math.max(1, Number(v.quantity_total) || 1), status: v.availability_status })),
+    },
+    {
+      type: "equipment",
+      label: "Media & Production Equipment",
+      rows: (d.equipment || []).map((e) => ({ id: e.id, name: e.name_en, meta: e.sku, cap: Math.max(1, Number(e.quantity_total) || 1), status: e.availability_status })),
+    },
+    {
+      type: "staff",
+      label: "SABIL Team & Field Staff",
+      rows: (d.staff || []).map((s) => ({ id: s.id, name: s.full_name, meta: ROLE_LABELS[s.role] || s.role, cap: 1, status: s.availability })),
+    },
+  ].filter((g) => tf === "all" || g.type === tf);
+
+  let conflictDays = 0;
+  const activeResCount = (d.reservations || []).filter((r) => r.status !== "cancelled").length;
+  const staffJobCount = (d.assignments || []).length;
+  const dayDates = [];
+  const dayNames = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+  for (let day = 1; day <= dim; day++) {
+    const iso = `${d.month}-${String(day).padStart(2, "0")}`;
+    const dow = new Date(Date.UTC(yy, mm - 1, day)).getUTCDay();
+    dayDates.push({ day, iso, dow, isWknd: dow === 5 || dow === 6, isToday: iso === todayIso });
+  }
+
+  let bodyHtml = "";
+  let visibleRowCount = 0;
+
+  for (const g of groups) {
+    const filtered = g.rows.filter((r) => !q || `${r.name} ${r.meta}`.toLowerCase().includes(q));
+    if (!filtered.length) continue;
+    bodyHtml += `<tr class="cal-group-row"><td colspan="${dim + 1}">${esc(g.label)} (${filtered.length})</td></tr>`;
+    for (const r of filtered) {
+      visibleRowCount++;
+      const evs = byKey.get(`${g.type}:${r.id}`) || [];
+      let cells = "";
+      for (const dt of dayDates) {
+        const hits = evs.filter((ev) => ev.start <= dt.iso && ev.end >= dt.iso);
+        const totalQty = hits.reduce((acc, h) => acc + h.qty, 0);
+        const isOver = totalQty > r.cap;
+        if (isOver) conflictDays++;
+        const cellCls = `cal-day-cell${dt.isToday ? " is-today" : dt.isWknd ? " is-wknd" : ""}`;
+        if (!hits.length) {
+          cells += `<td class="${cellCls}" data-cal-cell="${esc(g.type)}" data-cal-res="${esc(r.id)}" data-cal-date="${dt.iso}" title="Click to reserve ${esc(r.name)} on ${dt.iso}"></td>`;
+        } else {
+          const first = hits[0];
+          const barCls = isOver ? "conflict" : first.status;
+          const labelTxt = isOver ? `⚠ ${totalQty}/${r.cap}` : hits.length > 1 ? `${totalQty}/${r.cap}` : first.start === dt.iso ? first.title.slice(0, 8) : totalQty > 1 ? `×${totalQty}` : "●";
+          const tip = hits.map((h) => `${h.title} (${h.start}→${h.end}, qty ${h.qty}, ${h.status})`).join(" | ");
+          cells += `<td class="${cellCls}" data-cal-cell="${esc(g.type)}" data-cal-res="${esc(r.id)}" data-cal-date="${dt.iso}" title="${esc(tip)}"><span class="cal-bar ${esc(barCls)}">${esc(labelTxt)}</span></td>`;
+        }
+      }
+      bodyHtml += `<tr>
+        <td class="cal-res-cell">
+          <span class="cal-res-name" title="${esc(r.name)}">${esc(r.name)}</span>
+          <span class="cal-res-meta"><span>${esc(r.meta)}</span><span>·</span><span>Cap: ${r.cap}</span></span>
+        </td>
+        ${cells}
+      </tr>`;
+    }
+  }
+
+  if (kpi) {
+    kpi.innerHTML = `
+      <span class="gps-kpi">Reservations (${esc(d.month)}): <strong>${activeResCount}</strong></span>
+      <span class="gps-kpi">Dispatched Staff Jobs: <strong>${staffJobCount}</strong></span>
+      <span class="gps-kpi">Fleet / Gear / Staff: <strong>${(d.vehicles || []).length} / ${(d.equipment || []).length} / ${(d.staff || []).length}</strong></span>
+      <span class="gps-kpi" style="${conflictDays ? "border-color:#e2a29b;background:#fdf0ee;color:#8c261d" : ""}">Overbooked Cells: <strong>${conflictDays}</strong></span>`;
+  }
+
+  if (!visibleRowCount) {
+    wrap.innerHTML = '<div class="empty">No resources match the current filter.</div>';
+    return;
+  }
+
+  const headDays = dayDates
+    .map(
+      (dt) =>
+        `<th class="cal-day-head${dt.isToday ? " is-today" : dt.isWknd ? " is-wknd" : ""}" title="${dt.iso}">${dt.day}<br><span style="font-weight:500;font-size:9px;opacity:.78">${dayNames[dt.dow]}</span></th>`
+    )
+    .join("");
+
+  wrap.innerHTML = `<table class="cal-table"><thead><tr><th class="cal-res-col">Resource · Capacity</th>${headDays}</tr></thead><tbody>${bodyHtml}</tbody></table>`;
+
+  wrap.querySelectorAll("[data-cal-cell]").forEach((td) =>
+    td.addEventListener("click", () => {
+      $("#newResPanel")?.classList.remove("hidden");
+      if ($("#resType")) $("#resType").value = td.dataset.calCell;
+      populateResResources(td.dataset.calRes);
+      if ($("#resStartDate")) $("#resStartDate").value = td.dataset.calDate;
+      if ($("#resEndDate")) $("#resEndDate").value = td.dataset.calDate;
+      runLiveConflictCheck();
+      $("#newResPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    })
+  );
+}
+
+function renderScheduleTable() {
+  const wrap = $("#calResTable");
+  const d = calState.data;
+  if (!wrap || !d) return;
+  const rows = d.reservations || [];
+  if (!rows.length) {
+    wrap.innerHTML = `<div class="empty">No resource reservations logged for ${esc(d.month)}. Click any calendar day cell or <strong>+ Reserve resource</strong> to lock a vehicle, gear kit, or staff member.</div>`;
+    return;
+  }
+  const nameLookup = {};
+  for (const v of d.vehicles || []) nameLookup[`vehicle:${v.id}`] = `${v.sku} · ${v.name_en}`;
+  for (const e of d.equipment || []) nameLookup[`equipment:${e.id}`] = `${e.sku} · ${e.name_en}`;
+  for (const s of d.staff || []) nameLookup[`staff:${s.id}`] = `${s.full_name} (${ROLE_LABELS[s.role] || s.role})`;
+
+  wrap.innerHTML = `<table><thead><tr><th>Resource</th><th>Trip / Mission</th><th>Dates</th><th>Qty</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows
+    .map(
+      (r) => `<tr>
+        <td><span class="customer">${esc(nameLookup[`${r.resource_type}:${r.resource_id}`] || r.resource_id)}</span><span class="subline">${esc(r.resource_type.toUpperCase())}</span></td>
+        <td><strong>${esc(r.title)}</strong><span class="subline">${esc([r.customer_name, r.booking_number, r.notes].filter(Boolean).join(" · ") || "—")}</span></td>
+        <td>${esc(r.start_date)} → ${esc(r.end_date)}</td>
+        <td><strong>×${r.quantity || 1}</strong></td>
+        <td><span class="status ${esc(r.status)}">${esc(statusLabel(r.status))}</span></td>
+        <td><div class="inline-status-cell">
+          <select class="inline-select" data-resv-status="${esc(r.id)}">${RES_STATUS_OPTS.map(
+        (s) => `<option value="${s}" ${r.status === s ? "selected" : ""}>${statusLabel(s)}</option>`
+      ).join("")}</select>
+          <button class="btn secondary sm" data-save-resv="${esc(r.id)}" type="button">Save</button>
+          <button class="text-btn" style="color:#a13524" data-del-resv="${esc(r.id)}" data-del-title="${esc(r.title)}" type="button">Delete</button>
+        </div></td>
+      </tr>`
+    )
+    .join("")}</tbody></table>`;
+
+  wrap.querySelectorAll("[data-save-resv]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.saveResv;
+      const status = $(`[data-resv-status="${CSS.escape(id)}"]`)?.value;
+      btn.disabled = true;
+      try {
+        try {
+          await api(`/admin-api/schedule/reservations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
+        } catch (err) {
+          if (err.status === 409 && err.data?.code === "RESOURCE_CONFLICT") {
+            const ok = await adminConfirm("Override Capacity Conflict", err.message + " Save anyway?", { confirmText: "Override & save", danger: true });
+            if (!ok) return;
+            await api(`/admin-api/schedule/reservations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status, force_override: true }) });
+          } else {
+            throw err;
+          }
+        }
+        notify("Reservation updated.");
+        await loadScheduleView(calState.month);
+      } catch (err) {
+        notify(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    })
+  );
+
+  wrap.querySelectorAll("[data-del-resv]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      if (!(await adminConfirm("Delete Reservation", `Remove "${btn.dataset.delTitle}" from the schedule?`, { confirmText: "Delete", danger: true }))) return;
+      try {
+        await api(`/admin-api/schedule/reservations/${encodeURIComponent(btn.dataset.delResv)}`, { method: "DELETE" });
+        notify("Reservation removed.");
+        await loadScheduleView(calState.month);
+      } catch (err) {
+        notify(err.message, true);
+      }
+    })
+  );
+}
+
+$("#toggleNewResBtn")?.addEventListener("click", () => {
+  const panel = $("#newResPanel");
+  panel?.classList.toggle("hidden");
+  if (panel && !panel.classList.contains("hidden")) {
+    populateResResources();
+    populateResBookings();
+    const today = new Date().toISOString().slice(0, 10);
+    if (!$("#resStartDate").value) $("#resStartDate").value = today;
+    if (!$("#resEndDate").value) $("#resEndDate").value = today;
+    runLiveConflictCheck();
+  }
+});
+$("#closeNewRes")?.addEventListener("click", () => $("#newResPanel")?.classList.add("hidden"));
+$("#refreshSchedule")?.addEventListener("click", () => loadScheduleView(calState.month));
+$("#calPrevMonth")?.addEventListener("click", () => loadScheduleView(shiftMonth(calState.month, -1)));
+$("#calNextMonth")?.addEventListener("click", () => loadScheduleView(shiftMonth(calState.month, 1)));
+$("#calTodayMonth")?.addEventListener("click", () => loadScheduleView(new Date().toISOString().slice(0, 7)));
+$("#calMonthInput")?.addEventListener("change", (e) => {
+  if (/^\d{4}-\d{2}$/.test(e.target.value)) loadScheduleView(e.target.value);
+});
+$$("#calTypeFilters [data-cal-type]").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    calState.typeFilter = btn.dataset.calType;
+    $$("#calTypeFilters [data-cal-type]").forEach((b) => b.classList.toggle("active", b === btn));
+    renderScheduleCalendar();
+  })
+);
+$("#calSearch")?.addEventListener("input", (e) => {
+  calState.search = e.target.value || "";
+  renderScheduleCalendar();
+});
+$("#resType")?.addEventListener("change", () => {
+  populateResResources();
+  runLiveConflictCheck();
+});
+["#resResourceId", "#resStartDate", "#resEndDate", "#resQty"].forEach((s) =>
+  $(s)?.addEventListener("change", () => {
+    if (s === "#resStartDate" && $("#resStartDate").value && (!$("#resEndDate").value || $("#resEndDate").value < $("#resStartDate").value)) {
+      $("#resEndDate").value = $("#resStartDate").value;
+    }
+    runLiveConflictCheck();
+  })
+);
+$("#resBookingId")?.addEventListener("change", (e) => {
+  const bk = (calState.data?.bookings || []).find((b) => b.id === e.target.value);
+  if (!bk) return;
+  if (!$("#resTitle").value) $("#resTitle").value = `${bk.booking_number} — ${BOOKING_TYPE_LABELS[bk.booking_type] || bk.booking_type}`;
+  if (!$("#resCustomer").value && bk.full_name) $("#resCustomer").value = bk.full_name;
+  if (bk.start_date) $("#resStartDate").value = bk.start_date;
+  if (bk.end_date || bk.start_date) $("#resEndDate").value = bk.end_date || bk.start_date;
+  runLiveConflictCheck();
+});
+$("#newResForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#submitNewRes");
+  btn.disabled = true;
+  const payload = {
+    resource_type: $("#resType").value,
+    resource_id: $("#resResourceId").value,
+    start_date: $("#resStartDate").value,
+    end_date: $("#resEndDate").value || $("#resStartDate").value,
+    quantity: Math.max(1, parseInt($("#resQty").value, 10) || 1),
+    status: $("#resStatus").value,
+    title: $("#resTitle").value.trim(),
+    customer_name: $("#resCustomer").value.trim(),
+    booking_id: $("#resBookingId").value || null,
+    notes: $("#resNotes").value.trim(),
+  };
+  try {
+    let out;
+    try {
+      out = await api("/admin-api/schedule/reservations", { method: "POST", body: JSON.stringify(payload) });
+    } catch (err) {
+      if (err.status === 409 && err.data?.code === "RESOURCE_CONFLICT") {
+        const proceed = await adminConfirm("Double-Booking Warning", err.message + " Do you want to override capacity and reserve anyway?", { confirmText: "Override & reserve", danger: true });
+        if (!proceed) return;
+        out = await api("/admin-api/schedule/reservations", { method: "POST", body: JSON.stringify({ ...payload, force_override: true }) });
+      } else {
+        throw err;
+      }
+    }
+    notify(`Reserved ${out.resourceName} (${payload.start_date} → ${payload.end_date})!`);
+    $("#newResForm").reset();
+    $("#newResPanel").classList.add("hidden");
+    await loadScheduleView(payload.start_date.slice(0, 7));
   } catch (err) {
     notify(err.message, true);
   } finally {

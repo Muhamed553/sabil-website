@@ -833,8 +833,66 @@ if(u.pathname.startsWith('/staff-api/')){
       if(!row)return res({error:'Document not found.'},404);
       return await streamFromGoogleDrive(env,row,reqCors,{isPublic:false});
     }
+    if(u.pathname==='/staff-api/schedule'&&req.method==='GET'){
+      const mRaw=clean(u.searchParams.get('month'),7);
+      const now=new Date();
+      const ym=/^\d{4}-\d{2}$/.test(mRaw)?mRaw:(now.getUTCFullYear()+'-'+String(now.getUTCMonth()+1).padStart(2,'0'));
+      const [yy,mm]=ym.split('-').map(Number);
+      const dim=new Date(Date.UTC(yy,mm,0)).getUTCDate();
+      const mStart=ym+'-01',mEnd=ym+'-'+String(dim).padStart(2,'0');
+      const types=['staff'];
+      if(staffCanFleet(staff))types.push('vehicle');
+      if(staffCanEquipment(staff))types.push('equipment');
+      const resv=await env.DB.prepare(`SELECT r.*,b.booking_number FROM resource_reservations r LEFT JOIN bookings b ON b.id=r.booking_id WHERE r.status!='cancelled' AND r.start_date<=? AND r.end_date>=? AND ((r.resource_type='staff' AND r.resource_id=?) OR r.resource_type IN (${types.filter(t=>t!=='staff').map(()=>'?').join(',')||"'__none__'"})) ORDER BY r.start_date ASC LIMIT 120`).bind(mEnd,mStart,staff.id,...types.filter(t=>t!=='staff')).all();
+      const asgn=await env.DB.prepare("SELECT id,assignment_number,title,division,start_date,end_date,status,route_location FROM staff_assignments WHERE staff_id=? AND status!='cancelled' AND start_date IS NOT NULL AND start_date<=? AND COALESCE(end_date,start_date)>=? ORDER BY start_date ASC LIMIT 60").bind(staff.id,mEnd,mStart).all();
+      return res({month:ym,daysInMonth:dim,reservations:resv.results||[],assignments:asgn.results||[]});
+    }
     return res({error:'Not found'},404);
   }catch(e){console.error(e);return res({error:'Staff request failed.'},500)}
+}
+
+const RES_TYPES=['vehicle','equipment','staff'];
+const RES_STATUSES=['tentative','confirmed','active','completed','cancelled'];
+async function checkResourceConflicts(env,{resourceType,resourceId,startDate,endDate,quantity=1,excludeId=null}){
+  let totalCapacity=1,resourceName=resourceId;
+  if(resourceType==='vehicle'){
+    const v=await env.DB.prepare('SELECT id,sku,name_en,quantity_total FROM mobility_vehicles WHERE id=?').bind(resourceId).first();
+    if(!v)return {notFound:true,totalCapacity:0,reservedQty:0,remainingQty:0,hasConflict:true,conflicts:[],resourceName:resourceId};
+    totalCapacity=Math.max(1,Number(v.quantity_total)||1);
+    resourceName=v.sku+' · '+v.name_en;
+  }else if(resourceType==='equipment'){
+    const e=await env.DB.prepare('SELECT id,sku,name_en,quantity_total FROM media_equipment WHERE id=?').bind(resourceId).first();
+    if(!e)return {notFound:true,totalCapacity:0,reservedQty:0,remainingQty:0,hasConflict:true,conflicts:[],resourceName:resourceId};
+    totalCapacity=Math.max(1,Number(e.quantity_total)||1);
+    resourceName=e.sku+' · '+e.name_en;
+  }else if(resourceType==='staff'){
+    const s=await env.DB.prepare('SELECT id,full_name,role FROM staff_users WHERE id=?').bind(resourceId).first();
+    if(!s)return {notFound:true,totalCapacity:0,reservedQty:0,remainingQty:0,hasConflict:true,conflicts:[],resourceName:resourceId};
+    totalCapacity=1;
+    resourceName=s.full_name+' ('+s.role+')';
+  }
+  const exClause=excludeId?' AND id!=?':'';
+  const rBind=[resourceType,resourceId,endDate,startDate,...(excludeId?[excludeId]:[])];
+  const rOut=await env.DB.prepare(`SELECT id,title,customer_name,start_date,end_date,quantity,status FROM resource_reservations WHERE resource_type=? AND resource_id=? AND status IN ('tentative','confirmed','active') AND start_date<=? AND end_date>=?${exClause} ORDER BY start_date ASC`).bind(...rBind).all();
+  const conflicts=(rOut.results||[]).map(r=>({source:'reservation',id:r.id,title:r.title,customer_name:r.customer_name||'',start_date:r.start_date,end_date:r.end_date,quantity:Math.max(1,Number(r.quantity)||1),status:r.status}));
+  if(resourceType==='staff'){
+    const aOut=await env.DB.prepare("SELECT id,assignment_number,title,guest_name,start_date,COALESCE(end_date,start_date) end_date,status FROM staff_assignments WHERE staff_id=? AND status IN ('assigned','accepted','in_progress') AND start_date IS NOT NULL AND start_date<=? AND COALESCE(end_date,start_date)>=? ORDER BY start_date ASC").bind(resourceId,endDate,startDate).all();
+    for(const a of (aOut.results||[])){
+      conflicts.push({source:'assignment',id:a.id,title:a.assignment_number+' — '+a.title,customer_name:a.guest_name||'',start_date:a.start_date,end_date:a.end_date,quantity:1,status:a.status});
+    }
+  }
+  // Compute peak overlapping quantity across the requested date window (not just total sum across disjoint sub-ranges!)
+  const pts=[];
+  for(const c of conflicts){
+    const s=c.start_date>startDate?c.start_date:startDate;
+    const e=c.end_date<endDate?c.end_date:endDate;
+    if(s<=e){pts.push({d:s,t:0,q:c.quantity});pts.push({d:e,t:1,q:-c.quantity});}
+  }
+  pts.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.t-b.t);
+  let cur=0,peak=0;
+  for(const p of pts){cur+=p.q;if(cur>peak)peak=cur;}
+  const remainingQty=Math.max(0,totalCapacity-peak);
+  return {notFound:false,totalCapacity,reservedQty:peak,remainingQty,hasConflict:(peak+quantity>totalCapacity),conflicts,resourceName};
 }
 
 if(u.pathname.startsWith('/admin-api/')){if(!await valid(req,env))return res({error:'Unauthorized. Please sign in.'},401);try{if(u.pathname==='/admin-api/evisa'&&req.method==='GET'){const out=await env.DB.prepare('SELECT a.id,a.application_number,a.nationality,a.country_of_residence,a.travel_purpose,a.intended_arrival_date,a.intended_departure_date,a.status,a.payment_status,a.created_at,c.full_name,c.email FROM evisa_applications a JOIN customers c ON c.id=a.customer_id ORDER BY a.created_at DESC LIMIT 300').all();return res({items:out.results})}const evm=u.pathname.match(/^\/admin-api\/evisa\/([^/]+)$/);if(evm&&req.method==='GET'){const id=evm[1],app=await env.DB.prepare('SELECT a.*,c.full_name,c.email,c.phone FROM evisa_applications a JOIN customers c ON c.id=a.customer_id WHERE a.id=?').bind(id).first();if(!app)return res({error:'Application not found.'},404);const [events,documents,files]=await Promise.all([env.DB.prepare('SELECT event_type,old_status,new_status,message,visible_to_customer,created_at FROM evisa_application_events WHERE application_id=? ORDER BY created_at DESC').bind(id).all(),env.DB.prepare('SELECT id,document_type,original_filename,original_filename AS filename,mime_type,byte_size,verification_status,reviewer_note,created_at FROM evisa_document_records WHERE application_id=? ORDER BY created_at DESC').bind(id).all(),env.DB.prepare("SELECT id,label,original_name,mime_type,size_bytes,uploaded_by,created_at FROM uploaded_files WHERE entity_type='evisa' AND entity_id=? ORDER BY created_at DESC").bind(id).all()]);return res({application:app,events:events.results||[],documents:documents.results||[],files:files.results||[]})}if(evm&&req.method==='PATCH'){let b;try{b=await req.json()}catch{return res({error:'Invalid update.'},400)}const id=evm[1],allowed=['under_review','documents_required','ready_for_sponsorship','submitted_to_authority','approved','rejected','withdrawn'];if(!allowed.includes(b.status))return res({error:'Invalid eVisa status.'},400);const app=await env.DB.prepare('SELECT a.id,a.application_number,a.status,a.authority_reference,a.submitted_to_authority_at,c.full_name,c.email FROM evisa_applications a LEFT JOIN customers c ON c.id=a.customer_id WHERE a.id=?').bind(id).first();if(!app)return res({error:'Application not found.'},404);const authorityRef=clean(b.authority_reference,180)||app.authority_reference||null;let submittedAt=clean(b.submitted_to_authority_at,40)||app.submitted_to_authority_at||null;if(b.status==='submitted_to_authority'){if(!authorityRef||!submittedAt||Number.isNaN(Date.parse(submittedAt)))return res({error:'Enter the official reference and actual submission date/time before marking this as submitted to the authority.'},400);submittedAt=new Date(submittedAt).toISOString()}const decisionAt=['approved','rejected'].includes(b.status)?new Date().toISOString():null;const msg=clean(b.message,1000)||('Application status updated to '+b.status.replace(/_/g,' ')+'.');await env.DB.prepare('UPDATE evisa_applications SET status=?,internal_notes=?,authority_reference=?,submitted_to_authority_at=?,decision_at=COALESCE(?,decision_at),updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,clean(b.internal_notes,3000),authorityRef,submittedAt,decisionAt,id).run();await env.DB.prepare('INSERT INTO evisa_application_events(id,application_id,event_type,old_status,new_status,message,visible_to_customer,created_by) VALUES(?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),id,'status_changed',app.status,b.status,msg,b.visible_to_customer===false?0:1,'admin').run();let emailResult=null;
@@ -1162,6 +1220,14 @@ if(u.pathname==='/admin-api/assignments'&&req.method==='POST'){
   }
   const title=clean(b.title,180);
   if(!title)return res({error:'Job / trip title is required.'},400);
+  if(startDate&&!b.force_overlap){
+    const chkEnd=endDate&&endDate>=startDate?endDate:startDate;
+    const chk=await checkResourceConflicts(env,{resourceType:'staff',resourceId:staffId,startDate,endDate:chkEnd,quantity:1});
+    if(chk.hasConflict){
+      const c0=chk.conflicts[0];
+      return res({error:w.full_name+' is already scheduled on '+(c0?`${c0.title} (${c0.start_date}${c0.end_date&&c0.end_date!==c0.start_date?' -> '+c0.end_date:''})`:'overlapping dates')+'. Confirm override to dispatch anyway.',code:'STAFF_CONFLICT',conflicts:chk.conflicts},409);
+    }
+  }
   const guestCount=Math.max(1,Math.min(500,parseInt(b.guest_count,10)||1));
   const routeLoc=clean(b.route_location,240)||null,pickup=clean(b.pickup_point,180)||null;
   const briefNotes=clean(b.brief_notes,3000);
@@ -1355,6 +1421,83 @@ if(afM&&req.method==='GET'){
   const row=await env.DB.prepare('SELECT * FROM uploaded_files WHERE id=? LIMIT 1').bind(afM[1]).first();
   if(!row)return res({error:'File not found.'},404);
   return await streamFromGoogleDrive(env,row,reqCors,{isPublic:false});
+}
+
+/* ===== ADMIN AVAILABILITY CALENDAR & RESERVATIONS ===== */
+if(u.pathname==='/admin-api/schedule'&&req.method==='GET'){
+  const mRaw=clean(u.searchParams.get('month'),7);
+  const now=new Date();
+  const ym=/^\d{4}-\d{2}$/.test(mRaw)?mRaw:(now.getUTCFullYear()+'-'+String(now.getUTCMonth()+1).padStart(2,'0'));
+  const [yy,mm]=ym.split('-').map(Number);
+  const dim=new Date(Date.UTC(yy,mm,0)).getUTCDate();
+  const mStart=ym+'-01',mEnd=ym+'-'+String(dim).padStart(2,'0');
+  const [vehicles,equipment,staff,reservations,assignments,bookings]=await Promise.all([
+    env.DB.prepare("SELECT id,sku,name_en,category,quantity_total,quantity_available,availability_status FROM mobility_vehicles ORDER BY sort_order ASC, name_en ASC LIMIT 200").all(),
+    env.DB.prepare("SELECT id,sku,name_en,category,quantity_total,quantity_available,availability_status FROM media_equipment ORDER BY sort_order ASC, name_en ASC LIMIT 200").all(),
+    env.DB.prepare("SELECT id,full_name,role,availability FROM staff_users WHERE is_active=1 ORDER BY full_name ASC LIMIT 200").all(),
+    env.DB.prepare("SELECT r.*,b.booking_number FROM resource_reservations r LEFT JOIN bookings b ON b.id=r.booking_id WHERE r.start_date<=? AND r.end_date>=? ORDER BY r.start_date ASC LIMIT 400").bind(mEnd,mStart).all(),
+    env.DB.prepare("SELECT a.id,a.assignment_number,a.staff_id,a.booking_id,a.division,a.title,a.guest_name,a.start_date,COALESCE(a.end_date,a.start_date) end_date,a.status,u.full_name staff_name FROM staff_assignments a JOIN staff_users u ON u.id=a.staff_id WHERE a.status!='cancelled' AND a.start_date IS NOT NULL AND a.start_date<=? AND COALESCE(a.end_date,a.start_date)>=? ORDER BY a.start_date ASC LIMIT 300").bind(mEnd,mStart).all(),
+    env.DB.prepare("SELECT b.id,b.booking_number,b.booking_type,b.start_date,b.end_date,b.status,c.full_name FROM bookings b JOIN customers c ON c.id=b.customer_id WHERE b.status NOT IN ('cancelled','completed') ORDER BY COALESCE(b.start_date,b.created_at) ASC LIMIT 120").all()
+  ]);
+  return res({month:ym,monthStart:mStart,monthEnd:mEnd,daysInMonth:dim,vehicles:vehicles.results||[],equipment:equipment.results||[],staff:staff.results||[],reservations:reservations.results||[],assignments:assignments.results||[],bookings:bookings.results||[]});
+}
+if(u.pathname==='/admin-api/schedule/check'&&req.method==='POST'){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  const rt=clean(b.resource_type,20),rid=clean(b.resource_id,80);
+  const sd=clean(b.start_date,10),ed=clean(b.end_date||b.start_date,10);
+  const qty=Math.max(1,Math.min(99,parseInt(b.quantity,10)||1));
+  if(!RES_TYPES.includes(rt)||!rid)return res({error:'Select a valid resource.'},400);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(sd)||!/^\d{4}-\d{2}-\d{2}$/.test(ed)||ed<sd)return res({error:'Select valid start and end dates.'},400);
+  const chk=await checkResourceConflicts(env,{resourceType:rt,resourceId:rid,startDate:sd,endDate:ed,quantity:qty,excludeId:clean(b.exclude_id,80)||null});
+  if(chk.notFound)return res({error:'Resource not found.'},404);
+  return res({ok:true,...chk});
+}
+if(u.pathname==='/admin-api/schedule/reservations'&&req.method==='POST'){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  const rt=clean(b.resource_type,20),rid=clean(b.resource_id,80);
+  const title=clean(b.title,180),custName=clean(b.customer_name,120),notes=clean(b.notes,1000);
+  const sd=clean(b.start_date,10),ed=clean(b.end_date||b.start_date,10);
+  const qty=rt==='staff'?1:Math.max(1,Math.min(99,parseInt(b.quantity,10)||1));
+  const status=RES_STATUSES.includes(b.status)?b.status:'confirmed';
+  const bookingId=clean(b.booking_id,80)||null;
+  if(!RES_TYPES.includes(rt)||!rid)return res({error:'Select a valid resource.'},400);
+  if(title.length<2)return res({error:'Reservation title / trip name is required.'},400);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(sd)||!/^\d{4}-\d{2}-\d{2}$/.test(ed)||ed<sd)return res({error:'End date must be on or after start date.'},400);
+  const chk=await checkResourceConflicts(env,{resourceType:rt,resourceId:rid,startDate:sd,endDate:ed,quantity:qty});
+  if(chk.notFound)return res({error:'Resource not found.'},404);
+  if(status!=='cancelled'&&status!=='completed'&&chk.hasConflict&&!b.force_override){
+    return res({error:`Double-booking blocked: ${chk.resourceName} has only ${chk.remainingQty} of ${chk.totalCapacity} available between ${sd} and ${ed}.`,code:'RESOURCE_CONFLICT',...chk},409);
+  }
+  const id=crypto.randomUUID();
+  await env.DB.prepare('INSERT INTO resource_reservations(id,resource_type,resource_id,booking_id,title,customer_name,start_date,end_date,quantity,status,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,rt,rid,bookingId,title,custName,sd,ed,qty,status,notes,'admin').run();
+  await logAdminAudit(env,req,'resource_reserved',rt,rid,`Reserved ${chk.resourceName} (x${qty}) ${sd} -> ${ed} for ${title}`);
+  return res({ok:true,id,resourceName:chk.resourceName},201);
+}
+const resvM=u.pathname.match(/^\/admin-api\/schedule\/reservations\/([^/]+)$/);
+if(resvM&&req.method==='PATCH'){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  const row=await env.DB.prepare('SELECT * FROM resource_reservations WHERE id=?').bind(resvM[1]).first();
+  if(!row)return res({error:'Reservation not found.'},404);
+  const status=b.status!==undefined?(RES_STATUSES.includes(b.status)?b.status:row.status):row.status;
+  const sd=b.start_date!==undefined?clean(b.start_date,10):row.start_date;
+  const ed=b.end_date!==undefined?clean(b.end_date,10):row.end_date;
+  const qty=b.quantity!==undefined?(row.resource_type==='staff'?1:Math.max(1,Math.min(99,parseInt(b.quantity,10)||1))):row.quantity;
+  const title=b.title!==undefined?(clean(b.title,180)||row.title):row.title;
+  const notes=b.notes!==undefined?clean(b.notes,1000):row.notes;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(sd)||!/^\d{4}-\d{2}-\d{2}$/.test(ed)||ed<sd)return res({error:'Invalid date range.'},400);
+  if(['tentative','confirmed','active'].includes(status)&&!b.force_override){
+    const chk=await checkResourceConflicts(env,{resourceType:row.resource_type,resourceId:row.resource_id,startDate:sd,endDate:ed,quantity:qty,excludeId:row.id});
+    if(chk.hasConflict)return res({error:`Conflict: ${chk.resourceName} only has ${chk.remainingQty} of ${chk.totalCapacity} free during ${sd} -> ${ed}.`,code:'RESOURCE_CONFLICT',...chk},409);
+  }
+  await env.DB.prepare('UPDATE resource_reservations SET title=?,start_date=?,end_date=?,quantity=?,status=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(title,sd,ed,qty,status,notes,row.id).run();
+  return res({ok:true});
+}
+if(resvM&&req.method==='DELETE'){
+  const row=await env.DB.prepare('SELECT id,resource_type,resource_id,title FROM resource_reservations WHERE id=?').bind(resvM[1]).first();
+  if(!row)return res({error:'Reservation not found.'},404);
+  await env.DB.prepare('DELETE FROM resource_reservations WHERE id=?').bind(row.id).run();
+  await logAdminAudit(env,req,'reservation_deleted',row.resource_type,row.resource_id,'Removed reservation: '+row.title);
+  return res({ok:true});
 }
 
 return res({error:'Not found'},404)}catch(e){console.error(e);return res({error:'Admin request failed.'},500)}}return res({error:'Not found'},404)}};
