@@ -924,8 +924,10 @@ body[dir=rtl] .lmap-card-media .site-badge{right:auto;left:10px}
 .mc-veh-photo{position:relative;aspect-ratio:3/2;background:#142b35;overflow:hidden}
 .mc-veh-photo img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .35s ease}
 .mc-veh-card:hover .mc-veh-photo img{transform:scale(1.035)}
-.mc-photo-sku{position:absolute;top:10px;inset-inline-start:10px;background:rgba(20,43,53,.86);color:#f0dfb3;backdrop-filter:blur(4px);padding:4px 8px}
-.mc-photo-status{position:absolute;top:10px;inset-inline-end:10px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.mc-photo-sku{position:absolute;top:10px;left:10px;background:rgba(20,43,53,.86);color:#f0dfb3;backdrop-filter:blur(4px);padding:4px 8px}
+.mc-photo-status{position:absolute;top:10px;right:10px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+body[dir=rtl] .mc-photo-sku{left:auto;right:10px}
+body[dir=rtl] .mc-photo-status{right:auto;left:10px}
 .mc-veh-body{padding:15px 17px 16px;display:flex;flex-direction:column;flex:1}
 .mc-bag-thumb{width:46px;height:32px;object-fit:cover;flex:0 0 46px;border:1px solid rgba(255,255,255,.16);background:#0f222a}
 .mc-bag-item-info{flex:1;min-width:0}
