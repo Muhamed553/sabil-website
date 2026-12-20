@@ -1069,6 +1069,7 @@ body[dir=rtl] .tbr-veh-img .tbr-avail{right:auto;left:8px}
 .contact-direct-card .cd-kicker{font-size:9.5px;font-weight:800;letter-spacing:.12em;color:var(--bronze)}
 .contact-direct-card.is-wa .cd-kicker{color:#166d3b}
 .contact-direct-card strong{font-size:14.5px;color:var(--navy);font-weight:800;unicode-bidi:plaintext}
+body[dir=rtl] .contact-direct-card strong{text-align:right}
 .contact-direct-card small{font-size:11px;color:var(--muted)}
 
 .footer-contact{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0 4px}
