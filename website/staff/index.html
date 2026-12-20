@@ -76,6 +76,7 @@
       <button class="st-tab active" data-tab="jobs" type="button" id="tabJobs">My Schedule &amp; Jobs <span class="st-count" id="cntJobs">0</span></button>
       <button class="st-tab hidden" data-tab="enquiries" type="button" id="tabEnquiries">Division Enquiries <span class="st-count" id="cntEnq">0</span></button>
       <button class="st-tab hidden" data-tab="evisa" type="button" id="tabEvisa">eVisa Desk <span class="st-count" id="cntEvisa">0</span></button>
+      <button class="st-tab hidden" data-tab="equipment" type="button" id="tabEquipment">Equipment Stock <span class="st-count" id="cntEq">0</span></button>
     </div>
   </nav>
 
@@ -106,10 +107,20 @@
       </div>
       <div id="stEvisaList" class="st-cards-grid"></div>
     </section>
+
+    <!-- EQUIPMENT INVENTORY -->
+    <section id="paneEquipment" class="st-pane hidden">
+      <div class="st-pane-head">
+        <h2 id="stEqHeading">Media &amp; Equipment Live Inventory</h2>
+        <p class="st-muted" id="stEqSub">Toggle availability or unit counts here — changes sync immediately to the public /media-equipment catalog and Admin Desk.</p>
+      </div>
+      <div id="stEqFilters" class="st-meta-chips" style="margin-bottom:14px"></div>
+      <div id="stEqList" class="st-cards-grid"></div>
+    </section>
   </div>
 </main>
 
 <div id="stToast" class="st-toast" role="status" aria-live="polite"></div>
-<script src="staff.js?v=20261220h"></script>
+<script src="staff.js?v=20261220i"></script>
 </body>
 </html>

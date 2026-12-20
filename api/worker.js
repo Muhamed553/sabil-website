@@ -1,4 +1,4 @@
-const SITE='https://sabil-website.pages.dev'; const API_ORIGIN='https://sabil-api.muhamedabufaris.workers.dev'; const isAllowedOrigin=o=>!o||o===SITE||o===API_ORIGIN||/^https:\/\/[a-z0-9-]+\.sabil-website\.pages\.dev$/i.test(o); const corsFor=o=>({'Access-Control-Allow-Origin':(o&&isAllowedOrigin(o))?o:SITE,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'GET,POST,PATCH,OPTIONS','Access-Control-Allow-Headers':'Content-Type','Vary':'Origin'}); const cors=corsFor(SITE); const enc=new TextEncoder(); function b64std(b){const u=new Uint8Array(b);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode(...u.subarray(i,i+0x8000));return btoa(s)} const b64=b=>b64std(b).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_'); const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0)); function resWith(c,d,s=200,extra={}){return new Response(JSON.stringify(d),{status:s,headers:{...c,'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Cache-Control':'no-store',...extra,'Content-Type':'application/json; charset=utf-8'}})} async function key(env){return crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign','verify'])} async function token(env){const p=b64(enc.encode(JSON.stringify({role:'admin',iat:Date.now(),exp:Date.now()+8*60*60*1000})));const k=await key(env);const sig=b64(await crypto.subtle.sign('HMAC',k,enc.encode(p)));return p+'.'+sig} async function valid(req,env){if(!env.ADMIN_PASSWORD||!env.SESSION_SECRET)return false;const c=req.headers.get('Cookie')||'';const m=c.match(/(?:^|; )sabil_admin=([^;]+)/);if(!m)return false;const [p,s]=m[1].split('.');if(!p||!s)return false;try{const payload=JSON.parse(new TextDecoder().decode(unb64(p)));if(payload.exp<Date.now())return false;return await crypto.subtle.verify('HMAC',await key(env),unb64(s),enc.encode(p))}catch{return false}} const clean=(v,n=2000)=>typeof v==='string'?v.trim().slice(0,n):''; 
+const SITE='https://sabil-website.pages.dev'; const API_ORIGIN='https://sabil-api.muhamedabufaris.workers.dev'; const isAllowedOrigin=o=>!o||o===SITE||o===API_ORIGIN||/^https:\/\/[a-z0-9-]+\.sabil-website\.pages\.dev$/i.test(o); const corsFor=o=>({'Access-Control-Allow-Origin':(o&&isAllowedOrigin(o))?o:SITE,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'Content-Type','Vary':'Origin'}); const cors=corsFor(SITE); const enc=new TextEncoder(); function b64std(b){const u=new Uint8Array(b);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode(...u.subarray(i,i+0x8000));return btoa(s)} const b64=b=>b64std(b).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_'); const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0)); function resWith(c,d,s=200,extra={}){return new Response(JSON.stringify(d),{status:s,headers:{...c,'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Cache-Control':'no-store',...extra,'Content-Type':'application/json; charset=utf-8'}})} async function key(env){return crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign','verify'])} async function token(env){const p=b64(enc.encode(JSON.stringify({role:'admin',iat:Date.now(),exp:Date.now()+8*60*60*1000})));const k=await key(env);const sig=b64(await crypto.subtle.sign('HMAC',k,enc.encode(p)));return p+'.'+sig} async function valid(req,env){if(!env.ADMIN_PASSWORD||!env.SESSION_SECRET)return false;const c=req.headers.get('Cookie')||'';const m=c.match(/(?:^|; )sabil_admin=([^;]+)/);if(!m)return false;const [p,s]=m[1].split('.');if(!p||!s)return false;try{const payload=JSON.parse(new TextDecoder().decode(unb64(p)));if(payload.exp<Date.now())return false;return await crypto.subtle.verify('HMAC',await key(env),unb64(s),enc.encode(p))}catch{return false}} const clean=(v,n=2000)=>typeof v==='string'?v.trim().slice(0,n):''; 
 export default {async fetch(req,env,ctx){const u=new URL(req.url);const origin=req.headers.get('Origin');const reqCors=corsFor(origin);const res=(d,s=200,extra={})=>resWith(reqCors,d,s,extra);if(origin&&!isAllowedOrigin(origin))return res({error:'Origin not allowed'},403);if(req.method==='OPTIONS')return new Response(null,{status:204,headers:reqCors});if(u.pathname==='/favicon.ico'&&req.method==='GET')return Response.redirect(SITE+'/assets/sabil-icon.png',302);if(u.pathname==='/health'&&req.method==='GET')return res({ok:true,service:'sabil-api'});if(u.pathname==='/api/enquiries'&&req.method==='POST'){if(!req.headers.get('content-type')?.includes('application/json'))return res({error:'JSON required'},415);let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}const name=clean(b.name||b.fullName||b.full_name,120),email=clean(b.email,254).toLowerCase(),phone=clean(b.phone||b.telephone,50),divisionInput=clean(b.division||b.department||b.category,100),serviceInput=clean(b.service||b.subject,160),message=clean(b.message||b.details||b.enquiry,4000),language=clean(b.language||b.preferred_language,8)||'en';if(!name||!message||(!email&&!phone))return res({error:'Please provide your name, message, and either an email address or phone number.'},400);if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res({error:'Please provide a valid email address.'},400);try{let c=email?await env.DB.prepare('SELECT id FROM customers WHERE lower(email)=? LIMIT 1').bind(email).first():null;if(!c&&phone)c=await env.DB.prepare('SELECT id FROM customers WHERE phone=? LIMIT 1').bind(phone).first();const cid=c?.id||crypto.randomUUID();if(!c)await env.DB.prepare('INSERT INTO customers (id,full_name,email,phone,preferred_language) VALUES (?,?,?,?,?)').bind(cid,name,email||null,phone||null,language).run();else await env.DB.prepare('UPDATE customers SET full_name=?,phone=COALESCE(?,phone),email=COALESCE(?,email),preferred_language=? WHERE id=?').bind(name,phone||null,email||null,language,cid).run();let did=null;const inferDiv=v=>{const t=String(v||'').toLowerCase();if(!t)return '';if(t.includes('travel')||t.includes('visa')||t.includes('السفر'))return 'travel';if(t.includes('mobility')||t.includes('vehicle')||t.includes('التنقل'))return 'mobility';if(t.includes('hospitality')||t.includes('الضيافة'))return 'hospitality';if(t.includes('media')||t.includes('equipment')||t.includes('drone')||t.includes('الإعلام'))return 'media-equipment';if(t.includes('discovery')||t.includes('academy')||t.includes('workshop')||t.includes('الأكاديمية')||t.includes('الاستكشاف'))return 'academy';if(t.includes('event')||t.includes('الفعاليات'))return 'events';if(t.includes('outdoor')||t.includes('الخارجية'))return 'outdoor';if(t.includes('business')||t.includes('institutional')||t.includes('الأعمال'))return 'business-solutions';return ''};const divKey=divisionInput||inferDiv(serviceInput);if(divKey){const d=await env.DB.prepare('SELECT id FROM divisions WHERE lower(id)=lower(?) OR lower(name_en)=lower(?) OR lower(name_ar)=lower(?) LIMIT 1').bind(divKey,divKey,divKey).first();did=d?.id||null}let sid=null;if(serviceInput){const s=await env.DB.prepare('SELECT id FROM services WHERE lower(id)=lower(?) OR lower(name_en)=lower(?) LIMIT 1').bind(serviceInput,serviceInput).first();sid=s?.id||null}const id=crypto.randomUUID();await env.DB.prepare('INSERT INTO enquiries (id,customer_id,division_id,service_id,subject,message) VALUES (?,?,?,?,?,?)').bind(id,cid,did,sid,serviceInput||divisionInput||null,message).run();
 const enqRef='SBL-ENQ-'+id.slice(0,8).toUpperCase();
 if(email&&ctx?.waitUntil){
@@ -199,6 +199,17 @@ async function syncBookingFromAssignment(env,asgn,newStatus){
   }
 }
 
+
+const EQ_CATS=['cameras','lenses','gimbals','drones','lighting','audio','monitors_power','support'];
+const EQ_STATUSES=['available','limited','on_shoot','maintenance'];
+const staffCanEquipment=st=>!!st&&(st.role==='coordinator'||staffDivs(st).includes('all')||staffDivs(st).includes('media-equipment'));
+if(u.pathname==='/api/equipment'&&req.method==='GET'){
+  try{
+    const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,requires_permit,requires_operator,sort_order FROM media_equipment WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
+    return res({items:out.results||[]});
+  }catch(e){console.error(e);return res({error:'Could not load equipment catalog.'},500)}
+}
+
 if(u.pathname.startsWith('/staff-api/')){
   try{
     if(u.pathname==='/staff-api/login'&&req.method==='POST'){
@@ -211,7 +222,7 @@ if(u.pathname.startsWith('/staff-api/')){
       const check=await pbkdf2Hash(password,uRow.password_salt,uRow.password_iterations||100000);
       if(!safeEq(check.hash,uRow.password_hash))return res({error:'Invalid staff credentials.'},401);
       const tok=await issueStaffSession(uRow.id,env);
-      const profile={id:uRow.id,full_name:uRow.full_name,email:uRow.email,phone:uRow.phone,role:uRow.role,divisions:uRow.divisions,availability:uRow.availability,availability_note:uRow.availability_note,canManageEnquiries:staffCanEnquiries(uRow),canManageEvisa:staffCanEvisa(uRow)};
+      const profile={id:uRow.id,full_name:uRow.full_name,email:uRow.email,phone:uRow.phone,role:uRow.role,divisions:uRow.divisions,availability:uRow.availability,availability_note:uRow.availability_note,canManageEnquiries:staffCanEnquiries(uRow),canManageEvisa:staffCanEvisa(uRow),canManageEquipment:staffCanEquipment(uRow)};
       return res({ok:true,staff:profile},200,{'Set-Cookie':'sabil_staff='+encodeURIComponent(tok)+'; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=604800'});
     }
     if(u.pathname==='/staff-api/logout'&&req.method==='POST'){
@@ -223,7 +234,7 @@ if(u.pathname.startsWith('/staff-api/')){
     if(!staff)return res({error:'Staff sign-in required.'},401);
 
     if(u.pathname==='/staff-api/me'&&req.method==='GET'){
-      return res({staff:{...staff,canManageEnquiries:staffCanEnquiries(staff),canManageEvisa:staffCanEvisa(staff)}});
+      return res({staff:{...staff,canManageEnquiries:staffCanEnquiries(staff),canManageEvisa:staffCanEvisa(staff),canManageEquipment:staffCanEquipment(staff)}});
     }
     if(u.pathname==='/staff-api/availability'&&req.method==='PATCH'){
       let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
@@ -337,6 +348,23 @@ if(u.pathname.startsWith('/staff-api/')){
         emailResult=await sendGmail(env,app.email,subj,body);
       }
       return res({ok:true,status:b.status,email_sent:!!emailResult?.sent,email_error:emailResult&&!emailResult.sent?emailResult.error:null});
+    }
+
+    if(u.pathname==='/staff-api/equipment'&&req.method==='GET'){
+      if(!staffCanEquipment(staff))return res({error:'Role/division does not include equipment inventory access.'},403);
+      const out=await env.DB.prepare("SELECT * FROM media_equipment ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
+      return res({items:out.results||[]});
+    }
+    const seqM=u.pathname.match(/^\/staff-api\/equipment\/([^/]+)$/);
+    if(seqM&&req.method==='PATCH'){
+      if(!staffCanEquipment(staff))return res({error:'Forbidden.'},403);
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      const row=await env.DB.prepare("SELECT * FROM media_equipment WHERE id=?").bind(seqM[1]).first();
+      if(!row)return res({error:'Equipment item not found.'},404);
+      const st=b.availability_status!==undefined&&EQ_STATUSES.includes(b.availability_status)?b.availability_status:row.availability_status;
+      const qtyAvail=b.quantity_available!==undefined?Math.max(0,Math.min(99,parseInt(b.quantity_available,10)||0)):row.quantity_available;
+      await env.DB.prepare("UPDATE media_equipment SET availability_status=?,quantity_available=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(st,qtyAvail,row.id).run();
+      return res({ok:true,availability_status:st,quantity_available:qtyAvail});
     }
     return res({error:'Not found'},404);
   }catch(e){console.error(e);return res({error:'Staff request failed.'},500)}
@@ -592,6 +620,55 @@ if(admAsgnM&&req.method==='PATCH'&&!admAsgnM[2]){
     await syncBookingFromAssignment(env,row,status);
     await env.DB.prepare("INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message) VALUES(?,?,?,'status',?)").bind(crypto.randomUUID(),row.id,staffId,'Admin updated status to '+status.replace(/_/g,' ')).run();
   }
+  return res({ok:true});
+}
+
+
+/* ===== ADMIN MEDIA EQUIPMENT INVENTORY ===== */
+if(u.pathname==='/admin-api/equipment'&&req.method==='GET'){
+  const out=await env.DB.prepare("SELECT * FROM media_equipment ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
+  return res({items:out.results||[]});
+}
+if(u.pathname==='/admin-api/equipment'&&req.method==='POST'){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  const nameEn=clean(b.name_en,160),nameAr=clean(b.name_ar,160)||nameEn;
+  const cat=EQ_CATS.includes(b.category)?b.category:'cameras';
+  const sku=(clean(b.sku,40)||('EQ-'+crypto.randomUUID().slice(0,6))).toUpperCase();
+  if(nameEn.length<2)return res({error:'Equipment name is required.'},400);
+  const id='eq-'+crypto.randomUUID().slice(0,10);
+  const qtyTot=Math.max(1,Math.min(99,parseInt(b.quantity_total,10)||1));
+  const qtyAv=Math.max(0,Math.min(qtyTot,parseInt(b.quantity_available??qtyTot,10)||0));
+  const rate=minorInt(b.daily_rate_minor??0);
+  const cur=CURRENCIES.includes(b.currency)?b.currency:'LYD';
+  const st=EQ_STATUSES.includes(b.availability_status)?b.availability_status:'available';
+  await env.DB.prepare("INSERT INTO media_equipment(id,sku,category,name_en,name_ar,brand,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,requires_permit,requires_operator,is_published,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,sku,cat,nameEn,nameAr,clean(b.brand,80),clean(b.specs_en,400),clean(b.specs_ar,400),Number.isNaN(rate)?0:rate,cur,b.show_price?1:0,qtyTot,qtyAv,st,b.requires_permit?1:0,b.requires_operator?1:0,b.is_published===false?0:1,parseInt(b.sort_order,10)||100).run();
+  return res({ok:true,id,sku},201);
+}
+const aeqM=u.pathname.match(/^\/admin-api\/equipment\/([^/]+)$/);
+if(aeqM&&req.method==='PATCH'){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  const row=await env.DB.prepare("SELECT * FROM media_equipment WHERE id=?").bind(aeqM[1]).first();
+  if(!row)return res({error:'Equipment item not found.'},404);
+  const nameEn=b.name_en!==undefined?(clean(b.name_en,160)||row.name_en):row.name_en;
+  const nameAr=b.name_ar!==undefined?(clean(b.name_ar,160)||row.name_ar):row.name_ar;
+  const cat=b.category!==undefined&&EQ_CATS.includes(b.category)?b.category:row.category;
+  const brand=b.brand!==undefined?clean(b.brand,80):row.brand;
+  const specsEn=b.specs_en!==undefined?clean(b.specs_en,400):row.specs_en;
+  const specsAr=b.specs_ar!==undefined?clean(b.specs_ar,400):row.specs_ar;
+  const rate=b.daily_rate_minor!==undefined?minorInt(b.daily_rate_minor):row.daily_rate_minor;
+  const cur=b.currency!==undefined&&CURRENCIES.includes(b.currency)?b.currency:row.currency;
+  const showPrice=b.show_price!==undefined?(b.show_price?1:0):row.show_price;
+  const qtyTot=b.quantity_total!==undefined?Math.max(1,Math.min(99,parseInt(b.quantity_total,10)||1)):row.quantity_total;
+  const qtyAv=b.quantity_available!==undefined?Math.max(0,Math.min(99,parseInt(b.quantity_available,10)||0)):row.quantity_available;
+  const st=b.availability_status!==undefined&&EQ_STATUSES.includes(b.availability_status)?b.availability_status:row.availability_status;
+  const reqPerm=b.requires_permit!==undefined?(b.requires_permit?1:0):row.requires_permit;
+  const reqOp=b.requires_operator!==undefined?(b.requires_operator?1:0):row.requires_operator;
+  const pub=b.is_published!==undefined?(b.is_published?1:0):row.is_published;
+  await env.DB.prepare("UPDATE media_equipment SET category=?,name_en=?,name_ar=?,brand=?,specs_en=?,specs_ar=?,daily_rate_minor=?,currency=?,show_price=?,quantity_total=?,quantity_available=?,availability_status=?,requires_permit=?,requires_operator=?,is_published=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cat,nameEn,nameAr,brand,specsEn,specsAr,Number.isNaN(rate)?row.daily_rate_minor:rate,cur,showPrice,qtyTot,qtyAv,st,reqPerm,reqOp,pub,row.id).run();
+  return res({ok:true});
+}
+if(aeqM&&req.method==='DELETE'){
+  await env.DB.prepare("DELETE FROM media_equipment WHERE id=?").bind(aeqM[1]).run();
   return res({ok:true});
 }
 

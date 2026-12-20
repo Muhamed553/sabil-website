@@ -15,6 +15,26 @@
     jobs: [],
     enquiries: [],
     evisa: [],
+    equipment: [],
+    eqFilter: "all",
+  };
+
+  const EQ_CATS = [
+    ["all", "All Gear", "جميع المعدات"],
+    ["cameras", "Cameras", "الكاميرات"],
+    ["lenses", "Lenses", "العدسات"],
+    ["gimbals", "Gimbals & Grip", "المثبّتات والحوامل"],
+    ["drones", "Drones", "الطائرات المسيّرة"],
+    ["lighting", "Lighting", "الإضاءة"],
+    ["audio", "Audio", "الصوت"],
+    ["monitors_power", "Monitors & Power", "الشاشات والطاقة"],
+    ["support", "Support", "الدعم"],
+  ];
+  const EQ_STATUS_MAP = {
+    available: ["Available", "متوفر"],
+    limited: ["Limited", "كمية محدودة"],
+    on_shoot: ["On Shoot", "قيد التصوير"],
+    maintenance: ["Maintenance", "قيد الصيانة"],
   };
 
   const ROLE_MAP = {
@@ -121,6 +141,11 @@
       "Status changes and customer updates appear live on the applicant's /evisa timeline.",
       "تظهر تحديثات الحالة ورسائل المتابعة مباشرةً في سجل مقدم الطلب بصفحة التأشيرة الإلكترونية."
     );
+    $("#stEqHeading").textContent = tr("Media & Equipment Live Inventory", "مخزون معدات الإنتاج المباشر");
+    $("#stEqSub").textContent = tr(
+      "Toggle availability or unit counts here — changes sync immediately to the public /media-equipment catalog and Admin Desk.",
+      "عدّل حالة التوفر أو عدد الوحدات هنا لتنعكس فوراً في صفحة الإعلام والمعدات ولوحة الإدارة."
+    );
 
     if (state.staff) renderWorkspace();
   }
@@ -131,6 +156,7 @@
     $("#paneJobs").classList.toggle("hidden", tab !== "jobs");
     $("#paneEnquiries").classList.toggle("hidden", tab !== "enquiries");
     $("#paneEvisa").classList.toggle("hidden", tab !== "evisa");
+    $("#paneEquipment").classList.toggle("hidden", tab !== "equipment");
   }
 
   function renderProfileHeader() {
@@ -149,9 +175,11 @@
     }
     $("#tabEnquiries").classList.toggle("hidden", !u.canManageEnquiries);
     $("#tabEvisa").classList.toggle("hidden", !u.canManageEvisa);
+    $("#tabEquipment").classList.toggle("hidden", !u.canManageEquipment);
     $("#tabJobs").innerHTML = `${tr("My Schedule & Jobs", "جدولي ومهامي")} <span class="st-count" id="cntJobs">${state.jobs.length}</span>`;
     $("#tabEnquiries").innerHTML = `${tr("Division Enquiries", "استفسارات القطاع")} <span class="st-count" id="cntEnq">${state.enquiries.length}</span>`;
     $("#tabEvisa").innerHTML = `${tr("eVisa Desk", "مكتب التأشيرة")} <span class="st-count" id="cntEvisa">${state.evisa.length}</span>`;
+    $("#tabEquipment").innerHTML = `${tr("Equipment Stock", "مخزون المعدات")} <span class="st-count" id="cntEq">${state.equipment.length}</span>`;
   }
 
   function renderJobs() {
@@ -446,11 +474,123 @@
     );
   }
 
+  function renderEquipment() {
+    const fWrap = $("#stEqFilters");
+    const wrap = $("#stEqList");
+    if (!wrap) return;
+
+    const cats = EQ_CATS.filter(([id]) => id === "all" || state.equipment.some((x) => x.category === id));
+    if (fWrap) {
+      fWrap.innerHTML = cats
+        .map(([id, en, ar]) => {
+          const cnt = id === "all" ? state.equipment.length : state.equipment.filter((x) => x.category === id).length;
+          return `<button type="button" class="st-step-btn ${state.eqFilter === id ? "active" : ""}" data-eq-cat="${id}">${esc(tr(en, ar))} (${cnt})</button>`;
+        })
+        .join("");
+      fWrap.querySelectorAll("[data-eq-cat]").forEach((b) =>
+        b.addEventListener("click", () => {
+          state.eqFilter = b.dataset.eqCat;
+          renderEquipment();
+        })
+      );
+    }
+
+    const items = state.equipment.filter((x) => state.eqFilter === "all" || x.category === state.eqFilter);
+    if (!items.length) {
+      wrap.innerHTML = `<div class="st-empty">${tr("No equipment items in this category.", "لا توجد معدات في هذه الفئة.")}</div>`;
+      return;
+    }
+
+    wrap.innerHTML = items
+      .map((it) => {
+        const stPair = EQ_STATUS_MAP[it.availability_status] || [it.availability_status, it.availability_status];
+        return `<article class="st-card">
+          <div class="st-card-head">
+            <div>
+              <div class="st-kicker" dir="ltr">${esc(it.sku)} · ${esc(it.brand || it.category)}</div>
+              <h3>${esc(tr(it.name_en, it.name_ar || it.name_en))}</h3>
+              <p class="st-muted" style="margin:4px 0 0">${esc(tr(it.specs_en, it.specs_ar || it.specs_en))}</p>
+            </div>
+            <span class="st-badge st-badge-${it.availability_status === "available" ? "completed" : it.availability_status === "limited" ? "in_progress" : "cancelled"}">${esc(tr(stPair[0], stPair[1]))}</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px">
+            <div class="st-status-steps">
+              ${Object.entries(EQ_STATUS_MAP)
+                .map(
+                  ([key, [en, ar]]) =>
+                    `<button type="button" class="st-step-btn ${it.availability_status === key ? "active" : ""}" data-st-eq-status="${esc(it.id)}" data-next="${key}">${esc(tr(en, ar))}</button>`
+                )
+                .join("")}
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <span class="st-muted" style="font-size:12px">${tr("Available", "المتاح")}:</span>
+              <button type="button" class="st-step-btn" data-st-eq-qty="${esc(it.id)}" data-delta="-1" style="padding:4px 10px">−</button>
+              <strong style="min-width:34px;text-align:center">${it.quantity_available}/${it.quantity_total}</strong>
+              <button type="button" class="st-step-btn" data-st-eq-qty="${esc(it.id)}" data-delta="1" style="padding:4px 10px">+</button>
+            </div>
+          </div>
+        </article>`;
+      })
+      .join("");
+
+    wrap.querySelectorAll("[data-st-eq-status]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.stEqStatus;
+        const nextStatus = btn.dataset.next;
+        const item = state.equipment.find((x) => x.id === id);
+        if (!item) return;
+        const nextQty = nextStatus === "on_shoot" || nextStatus === "maintenance" ? 0 : Math.max(1, item.quantity_available || item.quantity_total || 1);
+        btn.disabled = true;
+        try {
+          const out = await api(`/staff-api/equipment/${id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ availability_status: nextStatus, quantity_available: nextQty }),
+          });
+          item.availability_status = out.availability_status;
+          item.quantity_available = out.quantity_available;
+          notify(tr("Equipment status synced live to website!", "تمت مزامنة حالة المعدة مع الموقع فوراً!"));
+          renderEquipment();
+        } catch (err) {
+          notify(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      })
+    );
+
+    wrap.querySelectorAll("[data-st-eq-qty]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.stEqQty;
+        const delta = Number(btn.dataset.delta);
+        const item = state.equipment.find((x) => x.id === id);
+        if (!item) return;
+        const nextQty = Math.max(0, Math.min(Number(item.quantity_total) || 99, Number(item.quantity_available) + delta));
+        const nextStatus = nextQty === 0 ? "on_shoot" : item.availability_status === "on_shoot" || item.availability_status === "maintenance" ? "available" : item.availability_status;
+        btn.disabled = true;
+        try {
+          const out = await api(`/staff-api/equipment/${id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ availability_status: nextStatus, quantity_available: nextQty }),
+          });
+          item.availability_status = out.availability_status;
+          item.quantity_available = out.quantity_available;
+          notify(tr("Stock count synced live!", "تم تحديث الكمية المتاحة مباشرة!"));
+          renderEquipment();
+        } catch (err) {
+          notify(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      })
+    );
+  }
+
   function renderWorkspace() {
     renderProfileHeader();
     renderJobs();
     if (state.staff?.canManageEnquiries) renderEnquiries();
     if (state.staff?.canManageEvisa) renderEvisa();
+    if (state.staff?.canManageEquipment) renderEquipment();
   }
 
   async function loadAllData() {
@@ -459,11 +599,13 @@
     const reqs = [api("/staff-api/assignments")];
     if (state.staff.canManageEnquiries) reqs.push(api("/staff-api/enquiries"));
     if (state.staff.canManageEvisa) reqs.push(api("/staff-api/evisa"));
+    if (state.staff.canManageEquipment) reqs.push(api("/staff-api/equipment"));
     const results = await Promise.all(reqs);
     state.jobs = results[0].items || [];
     let idx = 1;
     state.enquiries = state.staff.canManageEnquiries ? results[idx++].items || [] : [];
     state.evisa = state.staff.canManageEvisa ? results[idx++].items || [] : [];
+    state.equipment = state.staff.canManageEquipment ? results[idx++].items || [] : [];
     renderWorkspace();
   }
 

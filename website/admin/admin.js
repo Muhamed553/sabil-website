@@ -13,6 +13,7 @@ const state = {
   quotations: [],
   bookings: [],
   payments: [],
+  equipment: [],
   gmail: { connected: false, senderEmail: null, connectedAt: null },
 };
 
@@ -121,7 +122,7 @@ function updateGmailUI(g) {
 }
 
 function showView(name, updateHash = true) {
-  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "payments", "customers", "team"];
+  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "payments", "customers", "team", "equipment"];
   const target = validViews.includes(name) ? name : "overview";
   state.view = target;
   $$(".view").forEach((v) => v.classList.add("hidden"));
@@ -137,6 +138,7 @@ function showView(name, updateHash = true) {
   if (target === "payments") loadPayments();
   if (target === "customers") loadCustomers();
   if (target === "team") loadTeamDesk();
+  if (target === "equipment") loadEquipmentDesk();
 }
 
 $$(".nav[data-view]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
@@ -1508,6 +1510,184 @@ $("#newAsgnForm")?.addEventListener("submit", async (e) => {
     $("#newAsgnForm").reset();
     $("#newAsgnPanel").classList.add("hidden");
     await loadTeamDesk();
+  } catch (err) {
+    notify(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ================= MEDIA EQUIPMENT INVENTORY ================= */
+const EQ_CAT_LABELS = {
+  cameras: "Cameras",
+  lenses: "Lenses",
+  gimbals: "Gimbals & Grip",
+  drones: "Drones & Aerial",
+  lighting: "Lighting",
+  audio: "Audio",
+  monitors_power: "Monitors & Power",
+  support: "Support & Crew",
+};
+const EQ_STATUS_LIST = [
+  ["available", "Available"],
+  ["limited", "Limited stock"],
+  ["on_shoot", "On shoot"],
+  ["maintenance", "Maintenance"],
+];
+
+async function loadEquipmentDesk() {
+  try {
+    const res = await api("/admin-api/equipment");
+    state.equipment = res.items || [];
+    const cnt = $("#equipmentCount");
+    if (cnt) cnt.textContent = String(state.equipment.length);
+    renderEquipmentTable();
+  } catch (err) {
+    notify(err.message, true);
+  }
+}
+
+function renderEquipmentTable() {
+  const wrap = $("#equipmentTable");
+  if (!wrap) return;
+  const q = ($("#searchEquipment")?.value || "").trim().toLowerCase();
+  const cat = $("#eqCategoryFilter")?.value || "";
+  const rows = (state.equipment || []).filter((it) => {
+    if (cat && it.category !== cat) return false;
+    if (q) {
+      const hay = `${it.sku} ${it.name_en} ${it.name_ar} ${it.brand} ${it.specs_en} ${it.category}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!rows.length) {
+    wrap.innerHTML = '<div class="empty">No equipment items match the current filter.</div>';
+    return;
+  }
+
+  wrap.innerHTML = `<table><thead><tr><th>SKU &amp; Gear</th><th>Category</th><th>Stock</th><th>Live Status</th><th>Daily Rate</th><th>Visible</th><th>Actions</th></tr></thead><tbody>${rows
+    .map((it) => {
+      const rateVal = (Number(it.daily_rate_minor || 0) / 100).toFixed(2);
+      return `<tr>
+        <td>
+          <strong>${esc(it.sku)}</strong> · <span class="customer">${esc(it.name_en)}</span>
+          <span class="subline">${esc(it.brand || "")}${it.requires_permit ? " · Permit Req" : ""}${it.requires_operator ? " · Operator Req" : ""}</span>
+        </td>
+        <td>${esc(EQ_CAT_LABELS[it.category] || it.category)}</td>
+        <td>
+          <div style="display:flex;align-items:center;gap:4px">
+            <input type="number" min="0" max="99" value="${it.quantity_available}" data-eq-avail="${esc(it.id)}" style="width:54px;padding:4px 6px;border:1px solid #cbd5d0"/>
+            <span class="subline" style="display:inline">/ ${it.quantity_total}</span>
+          </div>
+        </td>
+        <td>
+          <select class="inline-select" data-eq-status="${esc(it.id)}">
+            ${EQ_STATUS_LIST.map(([v, lbl]) => `<option value="${v}" ${it.availability_status === v ? "selected" : ""}>${lbl}</option>`).join("")}
+          </select>
+        </td>
+        <td>
+          <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+            <input type="number" step="0.01" min="0" value="${rateVal}" data-eq-rate="${esc(it.id)}" style="width:78px;padding:4px 6px;border:1px solid #cbd5d0"/>
+            <span class="subline" style="display:inline">${esc(it.currency || "LYD")}</span>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer">
+              <input type="checkbox" data-eq-showprice="${esc(it.id)}" ${it.show_price ? "checked" : ""}/> Show
+            </label>
+          </div>
+        </td>
+        <td>
+          <button class="text-btn" data-eq-pub="${esc(it.id)}" data-eq-pubval="${it.is_published ? "1" : "0"}" type="button">
+            <span class="badge ${it.is_published ? "accepted" : "closed"}">${it.is_published ? "Published" : "Hidden"}</span>
+          </button>
+        </td>
+        <td>
+          <button class="text-btn" style="color:#a13524" data-eq-del="${esc(it.id)}" data-eq-name="${esc(it.name_en)}" type="button">Delete</button>
+        </td>
+      </tr>`;
+    })
+    .join("")}</tbody></table>`;
+
+  const patchEq = async (id, payload, msg) => {
+    try {
+      await api(`/admin-api/equipment/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+      notify(msg || "Equipment updated & synced live.");
+      await loadEquipmentDesk();
+    } catch (err) {
+      notify(err.message, true);
+    }
+  };
+
+  wrap.querySelectorAll("[data-eq-status]").forEach((sel) =>
+    sel.addEventListener("change", () => patchEq(sel.dataset.eqStatus, { availability_status: sel.value }, "Availability synced to public catalog!"))
+  );
+  wrap.querySelectorAll("[data-eq-avail]").forEach((inp) =>
+    inp.addEventListener("change", () => patchEq(inp.dataset.eqAvail, { quantity_available: parseInt(inp.value, 10) || 0 }, "Available units updated!"))
+  );
+  wrap.querySelectorAll("[data-eq-rate]").forEach((inp) =>
+    inp.addEventListener("change", () => {
+      const minor = Math.round((parseFloat(inp.value) || 0) * 100);
+      patchEq(inp.dataset.eqRate, { daily_rate_minor: minor }, "Daily rate saved!");
+    })
+  );
+  wrap.querySelectorAll("[data-eq-showprice]").forEach((cb) =>
+    cb.addEventListener("change", () => patchEq(cb.dataset.eqShowprice, { show_price: cb.checked }, cb.checked ? "Daily rate now visible publicly." : "Switched to Quote on request."))
+  );
+  wrap.querySelectorAll("[data-eq-pub]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.eqPubval !== "1";
+      patchEq(btn.dataset.eqPub, { is_published: next }, next ? "Published on /media-equipment." : "Hidden from public catalog.");
+    })
+  );
+  wrap.querySelectorAll("[data-eq-del]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      if (!confirm(`Delete "${btn.dataset.eqName}" permanently from inventory?`)) return;
+      try {
+        await api(`/admin-api/equipment/${btn.dataset.eqDel}`, { method: "DELETE" });
+        notify("Equipment item deleted.");
+        await loadEquipmentDesk();
+      } catch (err) {
+        notify(err.message, true);
+      }
+    })
+  );
+}
+
+$("#toggleNewEqBtn")?.addEventListener("click", () => $("#newEqPanel")?.classList.toggle("hidden"));
+$("#closeNewEq")?.addEventListener("click", () => $("#newEqPanel")?.classList.add("hidden"));
+$("#refreshEquipment")?.addEventListener("click", loadEquipmentDesk);
+$("#searchEquipment")?.addEventListener("input", renderEquipmentTable);
+$("#eqCategoryFilter")?.addEventListener("change", renderEquipmentTable);
+
+$("#newEqForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#submitNewEq");
+  btn.disabled = true;
+  try {
+    const rateMinor = Math.round((parseFloat($("#eqRate").value) || 0) * 100);
+    const out = await api("/admin-api/equipment", {
+      method: "POST",
+      body: JSON.stringify({
+        name_en: $("#eqNameEn").value.trim(),
+        name_ar: $("#eqNameAr").value.trim(),
+        sku: $("#eqSku").value.trim(),
+        category: $("#eqCategory").value,
+        brand: $("#eqBrand").value.trim(),
+        availability_status: $("#eqStatus").value,
+        quantity_total: parseInt($("#eqQtyTotal").value, 10) || 1,
+        quantity_available: parseInt($("#eqQtyAvail").value, 10) || 0,
+        daily_rate_minor: rateMinor,
+        currency: $("#eqCurrency").value,
+        specs_en: $("#eqSpecsEn").value.trim(),
+        specs_ar: $("#eqSpecsAr").value.trim(),
+        show_price: $("#eqShowPrice").checked,
+        requires_permit: $("#eqReqPermit").checked,
+        requires_operator: $("#eqReqOperator").checked,
+      }),
+    });
+    notify(`Added ${out.sku} to live equipment catalog!`);
+    $("#newEqForm").reset();
+    $("#newEqPanel").classList.add("hidden");
+    await loadEquipmentDesk();
   } catch (err) {
     notify(err.message, true);
   } finally {
