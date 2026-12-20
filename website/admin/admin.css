@@ -220,3 +220,12 @@ footer{padding:20px 0;color:#95a09f;font-size:10px}
 .ov-team-sub{font-size:10.5px;color:var(--muted)}
 .ov-team-mission{font-size:10.5px;font-weight:700;color:#142b35;background:#f3ebda;border-left:3px solid var(--bronze);padding:3px 7px;border-radius:4px}
 
+.adm-modal-backdrop{position:fixed;inset:0;background:rgba(13,31,39,.56);backdrop-filter:blur(3px);display:grid;place-items:center;padding:20px;z-index:1000}
+.adm-modal-card{width:min(440px,100%);background:#fff;border:1px solid #d4ddd7;border-top:4px solid var(--bronze);border-radius:10px;padding:20px 22px;box-shadow:0 20px 50px rgba(13,31,39,.28)}
+.adm-modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.adm-modal-head h3{margin:0;font-size:16px;color:var(--navy)}
+.adm-modal-msg{margin:0 0 14px;font-size:13px;line-height:1.6;color:#4a5d63}
+.adm-modal-actions{display:flex;justify-content:flex-end;gap:8px}
+.btn.danger{background:#9e2a22;color:#fff;border-color:#9e2a22}
+.btn.danger:hover{background:#7e201a}
+

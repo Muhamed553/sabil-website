@@ -1,12 +1,11 @@
-const SITE='https://sabil-website.pages.dev'; const API_ORIGIN='https://sabil-api.muhamedabufaris.workers.dev'; const isAllowedOrigin=o=>!o||o===SITE||o===API_ORIGIN||/^https:\/\/[a-z0-9-]+\.sabil-website\.pages\.dev$/i.test(o); const corsFor=o=>({'Access-Control-Allow-Origin':(o&&isAllowedOrigin(o))?o:SITE,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'Content-Type','Vary':'Origin'}); const cors=corsFor(SITE); const enc=new TextEncoder(); function b64std(b){const u=new Uint8Array(b);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode(...u.subarray(i,i+0x8000));return btoa(s)} const b64=b=>b64std(b).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_'); const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0)); function resWith(c,d,s=200,extra={}){return new Response(JSON.stringify(d),{status:s,headers:{...c,'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Cache-Control':'no-store',...extra,'Content-Type':'application/json; charset=utf-8'}})} async function key(env){return crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign','verify'])} async function token(env){const p=b64(enc.encode(JSON.stringify({role:'admin',iat:Date.now(),exp:Date.now()+8*60*60*1000})));const k=await key(env);const sig=b64(await crypto.subtle.sign('HMAC',k,enc.encode(p)));return p+'.'+sig} async function valid(req,env){if(!env.ADMIN_PASSWORD||!env.SESSION_SECRET)return false;const c=req.headers.get('Cookie')||'';const m=c.match(/(?:^|; )sabil_admin=([^;]+)/);if(!m)return false;const [p,s]=m[1].split('.');if(!p||!s)return false;try{const payload=JSON.parse(new TextDecoder().decode(unb64(p)));if(payload.exp<Date.now())return false;return await crypto.subtle.verify('HMAC',await key(env),unb64(s),enc.encode(p))}catch{return false}} const clean=(v,n=2000)=>typeof v==='string'?v.trim().slice(0,n):''; 
-export default {async fetch(req,env,ctx){const u=new URL(req.url);const origin=req.headers.get('Origin');const reqCors=corsFor(origin);const res=(d,s=200,extra={})=>resWith(reqCors,d,s,extra);if(origin&&!isAllowedOrigin(origin))return res({error:'Origin not allowed'},403);if(req.method==='OPTIONS')return new Response(null,{status:204,headers:reqCors});if(u.pathname==='/favicon.ico'&&req.method==='GET')return Response.redirect(SITE+'/assets/sabil-icon.png',302);if(u.pathname==='/health'&&req.method==='GET')return res({ok:true,service:'sabil-api'});if(u.pathname==='/api/enquiries'&&req.method==='POST'){if(!req.headers.get('content-type')?.includes('application/json'))return res({error:'JSON required'},415);let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}const name=clean(b.name||b.fullName||b.full_name,120),email=clean(b.email,254).toLowerCase(),phone=clean(b.phone||b.telephone,50),divisionInput=clean(b.division||b.department||b.category,100),serviceInput=clean(b.service||b.subject,160),message=clean(b.message||b.details||b.enquiry,4000),language=clean(b.language||b.preferred_language,8)||'en';if(!name||!message||(!email&&!phone))return res({error:'Please provide your name, message, and either an email address or phone number.'},400);if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res({error:'Please provide a valid email address.'},400);try{let c=email?await env.DB.prepare('SELECT id FROM customers WHERE lower(email)=? LIMIT 1').bind(email).first():null;if(!c&&phone)c=await env.DB.prepare('SELECT id FROM customers WHERE phone=? LIMIT 1').bind(phone).first();const cid=c?.id||crypto.randomUUID();if(!c)await env.DB.prepare('INSERT INTO customers (id,full_name,email,phone,preferred_language) VALUES (?,?,?,?,?)').bind(cid,name,email||null,phone||null,language).run();else await env.DB.prepare('UPDATE customers SET full_name=?,phone=COALESCE(?,phone),email=COALESCE(?,email),preferred_language=? WHERE id=?').bind(name,phone||null,email||null,language,cid).run();let did=null;const inferDiv=v=>{const t=String(v||'').toLowerCase();if(!t)return '';if(t.includes('travel')||t.includes('visa')||t.includes('السفر'))return 'travel';if(t.includes('mobility')||t.includes('vehicle')||t.includes('التنقل'))return 'mobility';if(t.includes('hospitality')||t.includes('الضيافة'))return 'hospitality';if(t.includes('media')||t.includes('equipment')||t.includes('drone')||t.includes('الإعلام'))return 'media-equipment';if(t.includes('discovery')||t.includes('academy')||t.includes('workshop')||t.includes('الأكاديمية')||t.includes('الاستكشاف'))return 'academy';if(t.includes('event')||t.includes('الفعاليات'))return 'events';if(t.includes('outdoor')||t.includes('الخارجية'))return 'outdoor';if(t.includes('business')||t.includes('institutional')||t.includes('الأعمال'))return 'business-solutions';return ''};const divKey=divisionInput||inferDiv(serviceInput);if(divKey){const d=await env.DB.prepare('SELECT id FROM divisions WHERE lower(id)=lower(?) OR lower(name_en)=lower(?) OR lower(name_ar)=lower(?) LIMIT 1').bind(divKey,divKey,divKey).first();did=d?.id||null}let sid=null;if(serviceInput){const s=await env.DB.prepare('SELECT id FROM services WHERE lower(id)=lower(?) OR lower(name_en)=lower(?) LIMIT 1').bind(serviceInput,serviceInput).first();sid=s?.id||null}const id=crypto.randomUUID();await env.DB.prepare('INSERT INTO enquiries (id,customer_id,division_id,service_id,subject,message) VALUES (?,?,?,?,?,?)').bind(id,cid,did,sid,serviceInput||divisionInput||null,message).run();
+const SITE='https://sabil-website.pages.dev'; const API_ORIGIN='https://sabil-api.muhamedabufaris.workers.dev'; const isAllowedOrigin=o=>!o||o===SITE||o===API_ORIGIN||/^https:\/\/[a-z0-9-]+\.sabil-website\.pages\.dev$/i.test(o); const corsFor=o=>({'Access-Control-Allow-Origin':(o&&isAllowedOrigin(o))?o:SITE,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'Content-Type','Vary':'Origin'}); const cors=corsFor(SITE); const enc=new TextEncoder(); function b64std(b){const u=new Uint8Array(b);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode(...u.subarray(i,i+0x8000));return btoa(s)} const b64=b=>b64std(b).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_'); const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0)); function resWith(c,d,s=200,extra={}){return new Response(JSON.stringify(d),{status:s,headers:{...c,'Strict-Transport-Security':'max-age=31536000; includeSubDomains','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Cache-Control':'no-store',...extra,'Content-Type':'application/json; charset=utf-8'}})} async function key(env){return crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign','verify'])} async function token(env){const p=b64(enc.encode(JSON.stringify({role:'admin',iat:Date.now(),exp:Date.now()+8*60*60*1000})));const k=await key(env);const sig=b64(await crypto.subtle.sign('HMAC',k,enc.encode(p)));return p+'.'+sig} async function valid(req,env){if(!env.ADMIN_PASSWORD||!env.SESSION_SECRET)return false;const c=req.headers.get('Cookie')||'';const m=c.match(/(?:^|; )sabil_admin=([^;]+)/);if(!m)return false;const [p,s]=m[1].split('.');if(!p||!s)return false;try{const payload=JSON.parse(new TextDecoder().decode(unb64(p)));if(payload.exp<Date.now())return false;return await crypto.subtle.verify('HMAC',await key(env),unb64(s),enc.encode(p))}catch{return false}} const clean=(v,n=2000)=>typeof v==='string'?v.trim().slice(0,n):''; export default {async fetch(req,env,ctx){const u=new URL(req.url);const origin=req.headers.get('Origin');const reqCors=corsFor(origin);const res=(d,s=200,extra={})=>resWith(reqCors,d,s,extra);if(origin&&!isAllowedOrigin(origin))return res({error:'Origin not allowed'},403);if(req.method==='OPTIONS')return new Response(null,{status:204,headers:reqCors});if(u.pathname==='/favicon.ico'&&req.method==='GET')return Response.redirect(SITE+'/assets/sabil-icon.png',302);if(u.pathname==='/health'&&req.method==='GET')return res({ok:true,service:'sabil-api'});if(u.pathname==='/api/enquiries'&&req.method==='POST'){if(!req.headers.get('content-type')?.includes('application/json'))return res({error:'JSON required'},415);let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}const name=clean(b.name||b.fullName||b.full_name,120),email=clean(b.email,254).toLowerCase(),phone=clean(b.phone||b.telephone,50),divisionInput=clean(b.division||b.department||b.category,100),serviceInput=clean(b.service||b.subject,160),message=clean(b.message||b.details||b.enquiry,4000),language=clean(b.language||b.preferred_language,8)||'en';if(!name||!message||(!email&&!phone))return res({error:'Please provide your name, message, and either an email address or phone number.'},400);if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res({error:'Please provide a valid email address.'},400);try{let c=email?await env.DB.prepare('SELECT id FROM customers WHERE lower(email)=? LIMIT 1').bind(email).first():null;if(!c&&phone)c=await env.DB.prepare('SELECT id FROM customers WHERE phone=? LIMIT 1').bind(phone).first();const cid=c?.id||crypto.randomUUID();if(!c)await env.DB.prepare('INSERT INTO customers (id,full_name,email,phone,preferred_language) VALUES (?,?,?,?,?)').bind(cid,name,email||null,phone||null,language).run();else await env.DB.prepare('UPDATE customers SET full_name=?,phone=COALESCE(?,phone),email=COALESCE(?,email),preferred_language=? WHERE id=?').bind(name,phone||null,email||null,language,cid).run();let did=null;const inferDiv=v=>{const t=String(v||'').toLowerCase();if(!t)return '';if(t.includes('travel')||t.includes('visa')||t.includes('السفر'))return 'travel';if(t.includes('mobility')||t.includes('vehicle')||t.includes('التنقل'))return 'mobility';if(t.includes('hospitality')||t.includes('الضيافة'))return 'hospitality';if(t.includes('media')||t.includes('equipment')||t.includes('drone')||t.includes('الإعلام'))return 'media-equipment';if(t.includes('discovery')||t.includes('academy')||t.includes('workshop')||t.includes('الأكاديمية')||t.includes('الاستكشاف'))return 'academy';if(t.includes('event')||t.includes('الفعاليات'))return 'events';if(t.includes('outdoor')||t.includes('الخارجية'))return 'outdoor';if(t.includes('business')||t.includes('institutional')||t.includes('الأعمال'))return 'business-solutions';return ''};const divKey=divisionInput||inferDiv(serviceInput);if(divKey){const d=await env.DB.prepare('SELECT id FROM divisions WHERE lower(id)=lower(?) OR lower(name_en)=lower(?) OR lower(name_ar)=lower(?) LIMIT 1').bind(divKey,divKey,divKey).first();did=d?.id||null}let sid=null;if(serviceInput){const s=await env.DB.prepare('SELECT id FROM services WHERE lower(id)=lower(?) OR lower(name_en)=lower(?) LIMIT 1').bind(serviceInput,serviceInput).first();sid=s?.id||null}const id=crypto.randomUUID();await env.DB.prepare('INSERT INTO enquiries (id,customer_id,division_id,service_id,subject,message) VALUES (?,?,?,?,?,?)').bind(id,cid,did,sid,serviceInput||divisionInput||null,message).run();
 const enqRef='SBL-ENQ-'+id.slice(0,8).toUpperCase();
 if(email&&ctx?.waitUntil){
   const isAr=language==='ar';
-  const subj=isAr?`سبيل — تم استلام طلبك (${enqRef})`:`SABIL — We received your enquiry (${enqRef})`;
+  const subj=isAr?('سبيل — تم استلام طلبك ('+enqRef+')'):('SABIL — We received your enquiry ('+enqRef+')');
   const body=isAr
-    ? `مرحباً ${name}،\n\nشكراً لتواصلك مع مجموعة سبيل للخدمات المتكاملة.\nتم استلام طلبك بنجاح وسيقوم فريقنا بمراجعته والتواصل معك قريباً.\n\nالرقم المرجعي: ${enqRef}\nالخدمة: ${serviceInput||divisionInput||'استفسار عام'}\n\nالموقع الإلكتروني: ${SITE}\n\nمع تحيات فريق سبيل`
-    : `Hello ${name},\n\nThank you for contacting SABIL Integrated Services Group.\nWe have received your enquiry and our team will review your request and follow up shortly.\n\nReference: ${enqRef}\nService: ${serviceInput||divisionInput||'General enquiry'}\n\nWebsite: ${SITE}\n\nBest regards,\nSABIL Team`;
+    ? ('مرحباً '+name+'،\n\nشكراً لتواصلك مع مجموعة سبيل للخدمات المتكاملة.\nتم استلام طلبك بنجاح وسيقوم فريقنا بمراجعته والتواصل معك قريباً.\n\nالرقم المرجعي: '+enqRef+'\nالخدمة: '+(serviceInput||divisionInput||'استفسار عام')+'\n\nالموقع الإلكتروني: '+SITE+'\n\nمع تحيات فريق سبيل')
+    : ('Hello '+name+',\n\nThank you for contacting SABIL Integrated Services Group.\nWe have received your enquiry and our team will review your request and follow up shortly.\n\nReference: '+enqRef+'\nService: '+(serviceInput||divisionInput||'General enquiry')+'\n\nWebsite: '+SITE+'\n\nBest regards,\nSABIL Team');
   ctx.waitUntil(sendGmail(env,email,subj,body));
 }
 return res({ok:true,enquiryId:id,reference:enqRef,message:'Your enquiry has been received.'},201)}catch(e){console.error(e);return res({error:'Could not save enquiry.'},500)}} async function sha256hex(s){const h=await crypto.subtle.digest('SHA-256',enc.encode(s));return Array.from(new Uint8Array(h)).map(x=>x.toString(16).padStart(2,'0')).join('')}
@@ -48,7 +47,7 @@ if(u.pathname==='/customer-api/register'&&req.method==='POST'){
   if(!existingCust){
     await env.DB.prepare('INSERT INTO customers(id,full_name,email,preferred_language) VALUES(?,?,?,?)').bind(cid,fullName,email,lang).run();
   }else{
-    await env.DB.prepare('UPDATE customers SET full_name=COALESCE(NULLIF(?,\'\'),full_name),preferred_language=? WHERE id=?').bind(fullName,lang,cid).run();
+    await env.DB.prepare("UPDATE customers SET full_name=COALESCE(NULLIF(?,''),full_name),preferred_language=? WHERE id=?").bind(fullName,lang,cid).run();
   }
   const pw=await pbkdf2Hash(password,null,100000);
   await env.DB.prepare("INSERT INTO customer_auth(customer_id,login_email,password_hash,password_salt,password_algorithm,password_iterations,email_verified_at,account_status) VALUES(?,?,?,?,'PBKDF2-SHA256',?,?,'active')").bind(cid,email,pw.hash,pw.salt,pw.iterations,now).run();
@@ -122,12 +121,20 @@ if(u.pathname==='/customer-api/me'&&req.method==='PATCH'){const s=await customer
 
 if(u.pathname==='/customer-api/evisa'&&req.method==='POST'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);let b;try{b=await req.json()}catch{return res({error:'Invalid application.'},400)}const n=clean(b.nationality,100),r=clean(b.country_of_residence,100),p=clean(b.travel_purpose,30),a=clean(b.intended_arrival_date,10),d=clean(b.intended_departure_date,10);if(!n||!r||!['tourism','business','family_visit','other'].includes(p)||!a||!d)return res({error:'Nationality, residence, purpose and both dates are required.'},400);if(Number.isNaN(Date.parse(a))||Number.isNaN(Date.parse(d))||d<=a)return res({error:'Please check the travel dates.'},400);const id=crypto.randomUUID(),number='SBL-EV-'+new Date().toISOString().slice(0,10).replace(/-/g,'')+'-'+crypto.randomUUID().slice(0,6).toUpperCase();await env.DB.prepare("INSERT INTO evisa_applications(id,application_number,customer_id,nationality,country_of_residence,travel_purpose,intended_arrival_date,intended_departure_date,entry_point,accommodation_details,applicant_notes,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,'submitted_to_sabil')").bind(id,number,s.customer_id,n,r,p,a,d,clean(b.entry_point,120),clean(b.accommodation_details,1000),clean(b.applicant_notes,2000)).run();await env.DB.prepare("INSERT INTO evisa_application_events(id,application_id,event_type,new_status,message,visible_to_customer,created_by) VALUES(?,?,'application_submitted','submitted_to_sabil','Your application has been received by SABIL.',1,?)").bind(crypto.randomUUID(),id,s.customer_id).run();
 if(s.email&&ctx?.waitUntil){
-  const subj=`SABIL Libya eVisa — Application Received (${number})`;
-  const body=`Hello ${s.full_name||'Applicant'},\n\nWe have received your Libya eVisa assistance request.\n\nReference number: ${number}\nPassport nationality: ${n}\nCountry of residence: ${r}\nPurpose: ${p}\nIntended travel dates: ${a} to ${d}\nEntry port: ${clean(b.entry_point,120)||'To be advised'}\n\nOur authorized SABIL team will review your travel details, coordinate sponsorship, and follow up with you on next steps before official filing.\n\nTrack your application status anytime at:\n${SITE}/evisa.html\n\nBest regards,\nSABIL Travel & eVisa Desk`;
+  const subj='SABIL Libya eVisa — Application Received ('+number+')';
+  const body='Hello '+(s.full_name||'Applicant')+',\n\nWe have received your Libya eVisa assistance request.\n\nReference number: '+number+'\nPassport nationality: '+n+'\nCountry of residence: '+r+'\nPurpose: '+p+'\nIntended travel dates: '+a+' to '+d+'\nEntry port: '+(clean(b.entry_point,120)||'To be advised')+'\n\nOur authorized SABIL team will review your travel details, coordinate sponsorship, and follow up with you on next steps before official filing.\n\nTrack your application status anytime at:\n'+SITE+'/evisa.html\n\nBest regards,\nSABIL Travel & eVisa Desk';
   ctx.waitUntil(sendGmail(env,s.email,subj,body));
 }
 return res({ok:true,id,application_number:number,status:'submitted_to_sabil'},201)}if(u.pathname==='/customer-api/evisa'&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);const out=await env.DB.prepare('SELECT id,application_number,nationality,country_of_residence,travel_purpose,intended_arrival_date,intended_departure_date,status,payment_status,created_at,updated_at FROM evisa_applications WHERE customer_id=? ORDER BY created_at DESC').bind(s.customer_id).all();return res({items:out.results})}if(u.pathname.startsWith('/customer-api/evisa/')&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);const id=u.pathname.split('/').pop(),app=await env.DB.prepare('SELECT id,application_number,nationality,country_of_residence,travel_purpose,intended_arrival_date,intended_departure_date,entry_point,accommodation_details,applicant_notes,status,payment_status,created_at,updated_at FROM evisa_applications WHERE id=? AND customer_id=?').bind(id,s.customer_id).first();if(!app)return res({error:'Application not found.'},404);const ev=await env.DB.prepare('SELECT event_type,old_status,new_status,message,created_at FROM evisa_application_events WHERE application_id=? AND visible_to_customer=1 ORDER BY created_at DESC').bind(id).all();return res({application:app,events:ev.results})}if(u.pathname==='/customer-api/dashboard'&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in.'},401);try{const [enquiries,quotations,bookings]=await Promise.all([env.DB.prepare('SELECT id,subject,message,status,created_at,updated_at FROM enquiries WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all(),env.DB.prepare('SELECT q.id,q.quote_number,q.currency,q.subtotal_minor,q.fees_minor,q.total_minor,q.valid_until,q.status,q.terms,q.created_at FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE e.customer_id=? ORDER BY q.created_at DESC LIMIT 100').bind(s.customer_id).all(),env.DB.prepare('SELECT id,booking_number,booking_type,start_date,end_date,status,total_minor,currency,created_at,updated_at FROM bookings WHERE customer_id=? ORDER BY created_at DESC LIMIT 100').bind(s.customer_id).all()]);const payments=await env.DB.prepare("SELECT p.id,p.amount_minor,p.currency,p.method,p.status,p.reference,p.received_at,p.created_at FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id WHERE b.customer_id=? OR e.customer_id=? ORDER BY p.created_at DESC LIMIT 100").bind(s.customer_id,s.customer_id).all();return res({profile:{id:s.customer_id,fullName:s.full_name,email:s.email,country:s.country,phone:s.phone,phoneCountryCode:s.phone_country_code},enquiries:enquiries.results||[],quotations:quotations.results||[],bookings:bookings.results||[],payments:payments.results||[]})}catch(e){console.error(e);return res({error:'Could not load customer dashboard.'},500)}}
-if(u.pathname==='/admin-api/login'&&req.method==='POST'){if(!env.ADMIN_PASSWORD||!env.SESSION_SECRET)return res({error:'Admin login is not configured. Set ADMIN_PASSWORD and SESSION_SECRET Worker secrets first.'},503);if(!await authRate(req,env,'admin_login',8))return res({error:'Too many sign-in attempts. Please wait 15 minutes and try again.'},429);let b={};try{b=await req.json()}catch{}const a=enc.encode(clean(b.password,256)),z=enc.encode(env.ADMIN_PASSWORD);let diff=a.length^z.length;for(let i=0;i<Math.max(a.length,z.length);i++)diff|=(a[i]||0)^(z[i]||0);if(diff!==0)return res({error:'Incorrect password.'},401);return res({ok:true},200,{'Set-Cookie':'sabil_admin='+await token(env)+'; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=28800'})} if(u.pathname==='/admin-api/logout'&&req.method==='POST')return res({ok:true},200,{'Set-Cookie':'sabil_admin=; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=0'});
+async function logAdminAudit(env,req,action,targetType,targetId,summary){
+  try{
+    const rawIp=req.headers.get('CF-Connecting-IP')||'unknown';
+    const ipHash=(await sha256hex(rawIp+'|audit')).slice(0,16);
+    await env.DB.prepare('INSERT INTO admin_audit_log(id,actor,action,target_type,target_id,summary,ip_hash) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),'admin',clean(action,60),clean(targetType||'',40)||null,clean(targetId||'',80)||null,clean(summary||'',300),ipHash).run();
+    if(Math.random()<0.01){await env.DB.prepare("DELETE FROM admin_audit_log WHERE created_at < datetime('now','-90 days')").run();}
+  }catch(e){console.error('audit',e);}
+}
+if(u.pathname==='/admin-api/login'&&req.method==='POST'){if(!env.ADMIN_PASSWORD||!env.SESSION_SECRET)return res({error:'Admin login is not configured. Set ADMIN_PASSWORD and SESSION_SECRET Worker secrets first.'},503);if(!await authRate(req,env,'admin_login',8))return res({error:'Too many sign-in attempts. Please wait 15 minutes and try again.'},429);let b={};try{b=await req.json()}catch{}const a=enc.encode(clean(b.password,256)),z=enc.encode(env.ADMIN_PASSWORD);let diff=a.length^z.length;for(let i=0;i<Math.max(a.length,z.length);i++)diff|=(a[i]||0)^(z[i]||0);if(diff!==0){await logAdminAudit(env,req,'admin_login_failed','auth',null,'Failed admin sign-in attempt');return res({error:'Incorrect password.'},401);}await logAdminAudit(env,req,'admin_login','auth',null,'Admin signed in');return res({ok:true},200,{'Set-Cookie':'sabil_admin='+await token(env)+'; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=28800'})} if(u.pathname==='/admin-api/logout'&&req.method==='POST'){await logAdminAudit(env,req,'admin_logout','auth',null,'Admin signed out');return res({ok:true},200,{'Set-Cookie':'sabil_admin=; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=0'});}
 function hexBytes(s){return Uint8Array.from(s.match(/.{1,2}/g)||[],x=>parseInt(x,16))}
 async function gmailAesKey(env){if(!/^[a-f0-9]{64}$/i.test(env.GMAIL_TOKEN_ENCRYPTION_KEY||''))throw new Error('Gmail token encryption key is not configured.');return crypto.subtle.importKey('raw',hexBytes(env.GMAIL_TOKEN_ENCRYPTION_KEY),{name:'AES-GCM'},false,['encrypt','decrypt'])}
 async function encryptGmailToken(token,env){const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},await gmailAesKey(env),enc.encode(token));return b64(iv.buffer)+'.'+b64(cipher)}
@@ -153,7 +160,6 @@ async function sendGmail(env,to,subject,body){
     return {sent:false,error:clean(err?.message||'Email sending failed.',300)};
   }
 }
-
 const GMAIL_REDIRECT='https://sabil-api.muhamedabufaris.workers.dev/auth/gmail/callback';
 if(u.pathname==='/auth/gmail/start'&&req.method==='GET'){if(!await valid(req,env))return new Response('Admin sign-in required.',{status:401});if(!env.GMAIL_OAUTH_CLIENT_ID||!env.GMAIL_OAUTH_CLIENT_SECRET)return new Response('Gmail OAuth credentials are missing.',{status:503});const state=randomToken();await env.DB.prepare('DELETE FROM gmail_oauth_state WHERE created_at<?').bind(new Date(Date.now()-600000).toISOString()).run();await env.DB.prepare('INSERT INTO gmail_oauth_state(state,created_at) VALUES(?,?)').bind(state,new Date().toISOString()).run();const q=new URLSearchParams({client_id:env.GMAIL_OAUTH_CLIENT_ID,redirect_uri:GMAIL_REDIRECT,response_type:'code',scope:'https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/userinfo.email',access_type:'offline',prompt:'consent',state});return Response.redirect('https://accounts.google.com/o/oauth2/v2/auth?'+q.toString(),302)}
 if(u.pathname==='/auth/gmail/callback'&&req.method==='GET'){if(!await valid(req,env))return new Response('Admin session expired. Sign in to the admin dashboard and connect Gmail again.',{status:401});if(u.searchParams.get('error'))return new Response('Google authorization was not completed: '+clean(u.searchParams.get('error'),100),{status:400});const state=u.searchParams.get('state'),row=state?await env.DB.prepare('SELECT created_at FROM gmail_oauth_state WHERE state=?').bind(state).first():null;await env.DB.prepare('DELETE FROM gmail_oauth_state WHERE state=?').bind(state||'').run();if(!row||Date.now()-Date.parse(row.created_at)>600000)return new Response('Authorization state expired. Return to the admin dashboard and try again.',{status:400});const code=u.searchParams.get('code');if(!code)return new Response('Google did not return an authorization code.',{status:400});const form=new URLSearchParams({code,client_id:env.GMAIL_OAUTH_CLIENT_ID,client_secret:env.GMAIL_OAUTH_CLIENT_SECRET,redirect_uri:GMAIL_REDIRECT,grant_type:'authorization_code'});const tr=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form});const td=await tr.json();if(!tr.ok||!td.refresh_token)return new Response('Google did not provide a refresh token. Try connecting again and approve access.',{status:400});const ar=await fetch('https://www.googleapis.com/oauth2/v2/userinfo',{headers:{Authorization:'Bearer '+td.access_token}});const profile=await ar.json();if(!ar.ok||profile.verified_email!==true||String(profile.email||'').toLowerCase()!=='leptisplatform@gmail.com')return new Response('Authorized Google account must be leptisplatform@gmail.com. No token was saved.',{status:403});const encrypted=await encryptGmailToken(td.refresh_token,env);await env.DB.prepare('INSERT INTO gmail_sender_tokens(id,encrypted_refresh_token,sender_email,updated_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET encrypted_refresh_token=excluded.encrypted_refresh_token,sender_email=excluded.sender_email,updated_at=excluded.updated_at').bind(encrypted,profile.email,new Date().toISOString()).run();return Response.redirect(SITE+'/admin/?gmail=connected#mail',302)}
@@ -179,7 +185,7 @@ async function staffSession(req,env){
   const c=req.headers.get('Cookie')||'',m=c.match(/(?:^|; )sabil_staff=([^;]+)/);
   if(!m)return null;
   const h=await sha256hex(decodeURIComponent(m[1]));
-  const row=await env.DB.prepare("SELECT u.id,u.full_name,u.email,u.phone,u.role,u.divisions,u.availability,u.availability_note,u.is_active FROM staff_sessions s JOIN staff_users u ON u.id=s.staff_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.is_active=1").bind(h,new Date().toISOString()).first();
+  const row=await env.DB.prepare("SELECT u.id,u.full_name,u.email,u.phone,u.role,u.divisions,u.availability,u.availability_note,u.is_active,u.gps_token,u.gps_sharing,u.last_lat,u.last_lng,u.last_accuracy,u.last_speed_kmh,u.last_heading,u.last_battery,u.last_gps_source,u.last_gps_at,u.mission_origin_name,u.mission_origin_lat,u.mission_origin_lng,u.mission_target_name,u.mission_target_lat,u.mission_target_lng,u.mission_assignment_id,u.mission_updated_at FROM staff_sessions s JOIN staff_users u ON u.id=s.staff_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.is_active=1").bind(h,new Date().toISOString()).first();
   return row||null;
 }
 async function issueStaffSession(staffId,env){
@@ -210,6 +216,7 @@ if(u.pathname==='/api/equipment'&&req.method==='GET'){
   }catch(e){console.error(e);return res({error:'Could not load equipment catalog.'},500)}
 }
 
+
 const VEH_CATS=['sedan','suv','expedition_4x4','van_minibus','utility_support'];
 const VEH_STATUSES=['available','limited','on_trip','maintenance'];
 const staffCanFleet=st=>!!st&&(st.role==='coordinator'||st.role==='driver'||staffDivs(st).includes('all')||staffDivs(st).includes('mobility'));
@@ -218,6 +225,85 @@ if(u.pathname==='/api/vehicles'&&req.method==='GET'){
     const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,seats,transmission,drivetrain,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,self_drive_allowed,sort_order FROM mobility_vehicles WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
     return res({items:out.results||[]});
   }catch(e){console.error(e);return res({error:'Could not load vehicle fleet.'},500)}
+}
+
+
+/* ===== STAFF LIVE GPS TRACKING & BACKGROUND WEBHOOKS ===== */
+const makeGpsToken=()=>'sbl_'+crypto.randomUUID().replace(/-/g,'').slice(0,16);
+const parseCoord=(v,min,max)=>{if(v===null||v===undefined||v==='')return null;const n=Number(v);return Number.isFinite(n)&&n>=min&&n<=max?n:null;};
+const parseOptNum=(v,min,max)=>{if(v===null||v===undefined||v==='')return null;const n=Number(v);return Number.isFinite(n)&&n>=min&&n<=max?Math.round(n*10)/10:null;};
+async function recordStaffPing(env,staffId,p){
+  const lat=parseCoord(p.lat,-90,90),lng=parseCoord(p.lng,-180,180);
+  if(lat===null||lng===null)return null;
+  const acc=parseOptNum(p.accuracy,0,50000);
+  const spd=parseOptNum(p.speed_kmh,0,350);
+  const hdg=parseOptNum(p.heading,0,360);
+  const batt=parseOptNum(p.battery,0,100);
+  const src=clean(p.source,24)||'web';
+  const asgnId=clean(p.assignment_id,80)||null;
+  const nowIso=new Date().toISOString();
+  await env.DB.prepare("UPDATE staff_users SET gps_sharing=1,last_lat=?,last_lng=?,last_accuracy=?,last_speed_kmh=?,last_heading=?,last_battery=?,last_gps_source=?,last_gps_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(lat,lng,acc,spd,hdg,batt,src,nowIso,staffId).run();
+  const prev=await env.DB.prepare("SELECT lat,lng,recorded_at FROM staff_locations WHERE staff_id=? ORDER BY recorded_at DESC LIMIT 1").bind(staffId).first();
+  let shouldAppend=true;
+  if(prev){
+    const dtMs=Date.now()-new Date(prev.recorded_at).getTime();
+    const dDeg=Math.abs(lat-prev.lat)+Math.abs(lng-prev.lng);
+    if(dtMs<15000&&dDeg<0.00025)shouldAppend=false;
+  }
+  if(shouldAppend){
+    await env.DB.prepare("INSERT INTO staff_locations(id,staff_id,assignment_id,lat,lng,accuracy,speed_kmh,heading,battery,source,recorded_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),staffId,asgnId,lat,lng,acc,spd,hdg,batt,src,nowIso).run();
+    if(Math.random()<0.02){
+      await env.DB.prepare("DELETE FROM staff_locations WHERE recorded_at < datetime('now','-30 days')").run();
+    }
+  }
+  return {lat,lng,accuracy:acc,speed_kmh:spd,heading:hdg,battery:batt,source:src,recorded_at:nowIso};
+}
+
+if(u.pathname==='/gps/traccar'&&(req.method==='GET'||req.method==='POST')){
+  try{
+    let bodyObj={};
+    if(req.method==='POST'){
+      const ct=(req.headers.get('content-type')||'').toLowerCase();
+      if(ct.includes('application/json')){try{bodyObj=await req.json()}catch{}}
+      else if(ct.includes('application/x-www-form-urlencoded')){try{const fd=await req.text();bodyObj=Object.fromEntries(new URLSearchParams(fd))}catch{}}
+    }
+    const q=k=>u.searchParams.get(k)??bodyObj[k];
+    const tok=clean(String(q('id')||q('deviceid')||q('token')||''),80);
+    if(!tok)return new Response('Missing device id',{status:400});
+    const w=await env.DB.prepare("SELECT id,is_active,mission_assignment_id FROM staff_users WHERE gps_token=? LIMIT 1").bind(tok).first();
+    if(!w||!w.is_active)return new Response('Invalid or disabled device token',{status:403});
+    const lat=q('lat')??bodyObj.location?.coords?.latitude;
+    const lng=q('lon')??q('lng')??bodyObj.location?.coords?.longitude;
+    const rawSpd=q('speed')??bodyObj.location?.coords?.speed;
+    let speedKmh=q('speed_kmh')!==undefined&&q('speed_kmh')!==null?Number(q('speed_kmh')):null;
+    if(speedKmh===null&&rawSpd!==undefined&&rawSpd!==null&&rawSpd!==''){
+      const sNum=Number(rawSpd);
+      if(Number.isFinite(sNum)&&sNum>=0)speedKmh=bodyObj.location?sNum*3.6:sNum*1.852;
+    }
+    const heading=q('bearing')??q('heading')??q('course')??bodyObj.location?.coords?.heading;
+    const accuracy=q('accuracy')??q('hdop')??bodyObj.location?.coords?.accuracy;
+    let batt=q('batt')??q('battery')??bodyObj.location?.battery?.level;
+    if(batt!==undefined&&batt!==null&&batt!==''&&Number(batt)>0&&Number(batt)<=1)batt=Number(batt)*100;
+    const saved=await recordStaffPing(env,w.id,{lat,lng,accuracy,speed_kmh:speedKmh,heading,battery:batt,source:'traccar',assignment_id:w.mission_assignment_id});
+    if(!saved)return new Response('Invalid coordinates',{status:400});
+    return new Response('OK',{status:200,headers:{'Content-Type':'text/plain; charset=utf-8'}});
+  }catch(e){console.error(e);return new Response('Error',{status:500})}
+}
+
+if(u.pathname==='/gps/owntracks'&&req.method==='POST'){
+  try{
+    let b={};try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+    const auth=req.headers.get('Authorization')||'';
+    const bearer=auth.toLowerCase().startsWith('bearer ')?auth.slice(7).trim():'';
+    const tok=clean(bearer||u.searchParams.get('token')||b.token||'',80);
+    if(!tok)return res({error:'Missing token'},401);
+    const w=await env.DB.prepare("SELECT id,is_active,mission_assignment_id FROM staff_users WHERE gps_token=? LIMIT 1").bind(tok).first();
+    if(!w||!w.is_active)return res({error:'Invalid token'},403);
+    if(b._type==='location'||(b.lat!==undefined&&b.lon!==undefined)){
+      await recordStaffPing(env,w.id,{lat:b.lat,lng:b.lon??b.lng,accuracy:b.acc,speed_kmh:b.vel,heading:b.cog,battery:b.batt,source:'owntracks',assignment_id:w.mission_assignment_id});
+    }
+    return new Response('[]',{status:200,headers:{'Content-Type':'application/json'}});
+  }catch(e){console.error(e);return res({error:'GPS error'},500)}
 }
 
 if(u.pathname.startsWith('/staff-api/')){
@@ -244,14 +330,43 @@ if(u.pathname.startsWith('/staff-api/')){
     if(!staff)return res({error:'Staff sign-in required.'},401);
 
     if(u.pathname==='/staff-api/me'&&req.method==='GET'){
-      return res({staff:{...staff,canManageEnquiries:staffCanEnquiries(staff),canManageEvisa:staffCanEvisa(staff),canManageEquipment:staffCanEquipment(staff),canManageFleet:staffCanFleet(staff)}});
+      let gpsTok=staff.gps_token;
+      if(!gpsTok){gpsTok=makeGpsToken();await env.DB.prepare('UPDATE staff_users SET gps_token=? WHERE id=?').bind(gpsTok,staff.id).run();}
+      return res({staff:{...staff,gps_token:gpsTok,traccar_url:API_ORIGIN+'/gps/traccar',owntracks_url:API_ORIGIN+'/gps/owntracks?token='+encodeURIComponent(gpsTok),canManageEnquiries:staffCanEnquiries(staff),canManageEvisa:staffCanEvisa(staff),canManageEquipment:staffCanEquipment(staff),canManageFleet:staffCanFleet(staff)}});
     }
     if(u.pathname==='/staff-api/availability'&&req.method==='PATCH'){
       let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
       const avail=STAFF_AVAIL.includes(b.availability)?b.availability:staff.availability;
       const note=b.availability_note!==undefined?clean(b.availability_note,300):staff.availability_note;
-      await env.DB.prepare('UPDATE staff_users SET availability=?,availability_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(avail,note,staff.id).run();
+      if(avail==='off_duty'){
+        await env.DB.prepare('UPDATE staff_users SET availability=?,availability_note=?,gps_sharing=0,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(avail,note,staff.id).run();
+      }else{
+        await env.DB.prepare('UPDATE staff_users SET availability=?,availability_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(avail,note,staff.id).run();
+      }
       return res({ok:true,availability:avail,availability_note:note});
+    }
+    if(u.pathname==='/staff-api/gps/ping'&&req.method==='POST'){
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      const saved=await recordStaffPing(env,staff.id,{lat:b.lat,lng:b.lng??b.lon,accuracy:b.accuracy,speed_kmh:b.speed_kmh,heading:b.heading,battery:b.battery,source:'web',assignment_id:b.assignment_id||staff.mission_assignment_id});
+      if(!saved)return res({error:'Valid GPS coordinates are required.'},400);
+      return res({ok:true,ping:saved});
+    }
+    if(u.pathname==='/staff-api/gps/stop'&&req.method==='POST'){
+      await env.DB.prepare('UPDATE staff_users SET gps_sharing=0,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(staff.id).run();
+      return res({ok:true});
+    }
+    if(u.pathname==='/staff-api/mission'&&req.method==='POST'){
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      if(b.clear){
+        await env.DB.prepare('UPDATE staff_users SET mission_origin_name=NULL,mission_origin_lat=NULL,mission_origin_lng=NULL,mission_target_name=NULL,mission_target_lat=NULL,mission_target_lng=NULL,mission_assignment_id=NULL,mission_updated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(staff.id).run();
+        return res({ok:true,cleared:true});
+      }
+      const oName=clean(b.origin_name,120)||null,oLat=parseCoord(b.origin_lat,-90,90),oLng=parseCoord(b.origin_lng,-180,180);
+      const tName=clean(b.target_name,120)||null,tLat=parseCoord(b.target_lat,-90,90),tLng=parseCoord(b.target_lng,-180,180);
+      const asgnId=clean(b.assignment_id,80)||null;
+      if(!tName||tLat===null||tLng===null)return res({error:'Select a valid mission destination.'},400);
+      await env.DB.prepare('UPDATE staff_users SET mission_origin_name=?,mission_origin_lat=?,mission_origin_lng=?,mission_target_name=?,mission_target_lat=?,mission_target_lng=?,mission_assignment_id=?,mission_updated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(oName,oLat,oLng,tName,tLat,tLng,asgnId,staff.id).run();
+      return res({ok:true,mission:{origin_name:oName,origin_lat:oLat,origin_lng:oLng,target_name:tName,target_lat:tLat,target_lng:tLng,assignment_id:asgnId}});
     }
     if(u.pathname==='/staff-api/assignments'&&req.method==='GET'){
       const mineRes=await env.DB.prepare("SELECT a.*,b.booking_number,b.status booking_status,e.subject enquiry_subject FROM staff_assignments a LEFT JOIN bookings b ON b.id=a.booking_id LEFT JOIN enquiries e ON e.id=a.enquiry_id WHERE a.staff_id=? ORDER BY CASE a.status WHEN 'in_progress' THEN 1 WHEN 'accepted' THEN 2 WHEN 'assigned' THEN 3 WHEN 'completed' THEN 4 ELSE 5 END, COALESCE(a.start_date,a.created_at) ASC LIMIT 100").bind(staff.id).all();
@@ -283,7 +398,13 @@ if(u.pathname.startsWith('/staff-api/')){
       if(nextStatus!==row.status){
         await syncBookingFromAssignment(env,row,nextStatus);
         if(nextStatus==='in_progress'){
-          await env.DB.prepare("UPDATE staff_users SET availability='on_assignment',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(staff.id).run();
+          if(row.target_name&&row.target_lat!==null&&row.target_lng!==null){
+            await env.DB.prepare("UPDATE staff_users SET availability='on_assignment',mission_origin_name=?,mission_origin_lat=?,mission_origin_lng=?,mission_target_name=?,mission_target_lat=?,mission_target_lng=?,mission_assignment_id=?,mission_updated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.origin_name||null,row.origin_lat??null,row.origin_lng??null,row.target_name,row.target_lat,row.target_lng,row.id,row.staff_id).run();
+          }else{
+            await env.DB.prepare("UPDATE staff_users SET availability='on_assignment',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.staff_id).run();
+          }
+        }else if(nextStatus==='completed'||nextStatus==='cancelled'){
+          await env.DB.prepare("UPDATE staff_users SET mission_origin_name=NULL,mission_origin_lat=NULL,mission_origin_lng=NULL,mission_target_name=NULL,mission_target_lat=NULL,mission_target_lng=NULL,mission_assignment_id=NULL,mission_updated_at=CURRENT_TIMESTAMP WHERE id=? AND mission_assignment_id=?").bind(row.staff_id,row.id).run();
         }
         await env.DB.prepare("INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message) VALUES(?,?,?,'status',?)").bind(crypto.randomUUID(),row.id,staff.id,'Status updated to '+nextStatus.replace(/_/g,' ')).run();
       }
@@ -297,8 +418,10 @@ if(u.pathname.startsWith('/staff-api/')){
       const message=clean(b.message,1500),ctype=clean(b.checkin_type,30)||'update';
       if(!message)return res({error:'Check-in note is required.'},400);
       const id=crypto.randomUUID();
-      await env.DB.prepare('INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message) VALUES(?,?,?,?,?)').bind(id,row.id,staff.id,ctype,message).run();
+      const cLat=parseCoord(b.lat,-90,90),cLng=parseCoord(b.lng,-180,180);
+      await env.DB.prepare('INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message,lat,lng) VALUES(?,?,?,?,?,?,?)').bind(id,row.id,staff.id,ctype,message,cLat,cLng).run();
       await env.DB.prepare('UPDATE staff_assignments SET updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
+      if(cLat!==null&&cLng!==null){await recordStaffPing(env,staff.id,{lat:cLat,lng:cLng,accuracy:b.accuracy,source:'checkin',assignment_id:row.id});}
       return res({ok:true,id},201);
     }
     if(u.pathname==='/staff-api/enquiries'&&req.method==='GET'){
@@ -376,6 +499,7 @@ if(u.pathname.startsWith('/staff-api/')){
       await env.DB.prepare("UPDATE media_equipment SET availability_status=?,quantity_available=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(st,qtyAvail,row.id).run();
       return res({ok:true,availability_status:st,quantity_available:qtyAvail});
     }
+
     if(u.pathname==='/staff-api/vehicles'&&req.method==='GET'){
       if(!staffCanFleet(staff))return res({error:'Role/division does not include fleet inventory access.'},403);
       const out=await env.DB.prepare("SELECT * FROM mobility_vehicles ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
@@ -399,8 +523,8 @@ if(u.pathname.startsWith('/staff-api/')){
 if(u.pathname.startsWith('/admin-api/')){if(!await valid(req,env))return res({error:'Unauthorized. Please sign in.'},401);try{if(u.pathname==='/admin-api/evisa'&&req.method==='GET'){const out=await env.DB.prepare('SELECT a.id,a.application_number,a.nationality,a.country_of_residence,a.travel_purpose,a.intended_arrival_date,a.intended_departure_date,a.status,a.payment_status,a.created_at,c.full_name,c.email FROM evisa_applications a JOIN customers c ON c.id=a.customer_id ORDER BY a.created_at DESC LIMIT 300').all();return res({items:out.results})}const evm=u.pathname.match(/^\/admin-api\/evisa\/([^/]+)$/);if(evm&&req.method==='GET'){const id=evm[1],app=await env.DB.prepare('SELECT a.*,c.full_name,c.email,c.phone FROM evisa_applications a JOIN customers c ON c.id=a.customer_id WHERE a.id=?').bind(id).first();if(!app)return res({error:'Application not found.'},404);const [events,documents]=await Promise.all([env.DB.prepare('SELECT event_type,old_status,new_status,message,visible_to_customer,created_at FROM evisa_application_events WHERE application_id=? ORDER BY created_at DESC').bind(id).all(),env.DB.prepare('SELECT id,document_type,original_filename,original_filename AS filename,mime_type,byte_size,verification_status,reviewer_note,created_at FROM evisa_document_records WHERE application_id=? ORDER BY created_at DESC').bind(id).all()]);return res({application:app,events:events.results||[],documents:documents.results||[]})}if(evm&&req.method==='PATCH'){let b;try{b=await req.json()}catch{return res({error:'Invalid update.'},400)}const id=evm[1],allowed=['under_review','documents_required','ready_for_sponsorship','submitted_to_authority','approved','rejected','withdrawn'];if(!allowed.includes(b.status))return res({error:'Invalid eVisa status.'},400);const app=await env.DB.prepare('SELECT a.id,a.application_number,a.status,a.authority_reference,a.submitted_to_authority_at,c.full_name,c.email FROM evisa_applications a LEFT JOIN customers c ON c.id=a.customer_id WHERE a.id=?').bind(id).first();if(!app)return res({error:'Application not found.'},404);const authorityRef=clean(b.authority_reference,180)||app.authority_reference||null;let submittedAt=clean(b.submitted_to_authority_at,40)||app.submitted_to_authority_at||null;if(b.status==='submitted_to_authority'){if(!authorityRef||!submittedAt||Number.isNaN(Date.parse(submittedAt)))return res({error:'Enter the official reference and actual submission date/time before marking this as submitted to the authority.'},400);submittedAt=new Date(submittedAt).toISOString()}const decisionAt=['approved','rejected'].includes(b.status)?new Date().toISOString():null;const msg=clean(b.message,1000)||('Application status updated to '+b.status.replace(/_/g,' ')+'.');await env.DB.prepare('UPDATE evisa_applications SET status=?,internal_notes=?,authority_reference=?,submitted_to_authority_at=?,decision_at=COALESCE(?,decision_at),updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,clean(b.internal_notes,3000),authorityRef,submittedAt,decisionAt,id).run();await env.DB.prepare('INSERT INTO evisa_application_events(id,application_id,event_type,old_status,new_status,message,visible_to_customer,created_by) VALUES(?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),id,'status_changed',app.status,b.status,msg,b.visible_to_customer===false?0:1,'admin').run();let emailResult=null;
 if(b.send_email===true&&b.visible_to_customer!==false&&app.email){
   const prettyStatus=b.status.replace(/_/g,' ').replace(/\b\w/g,ch=>ch.toUpperCase());
-  const subj=`SABIL Libya eVisa Update — ${app.application_number} (${prettyStatus})`;
-  const body=`Hello ${app.full_name||'Applicant'},\n\nThere is an update on your Libya eVisa assistance request.\n\nReference number: ${app.application_number}\nNew status: ${prettyStatus}${authorityRef?'\nAuthority reference: '+authorityRef:''}\n\nUpdate from SABIL:\n${msg}\n\nView your full application timeline at:\n${SITE}/evisa.html\n\nBest regards,\nSABIL Travel & eVisa Desk`;
+  const subj='SABIL Libya eVisa Update — '+app.application_number+' ('+prettyStatus+')';
+  const body='Hello '+(app.full_name||'Applicant')+',\n\nThere is an update on your Libya eVisa assistance request.\n\nReference number: '+app.application_number+'\nNew status: '+prettyStatus+(authorityRef?'\nAuthority reference: '+authorityRef:'')+'\n\nUpdate from SABIL:\n'+msg+'\n\nView your full application timeline at:\n'+SITE+'/evisa.html\n\nBest regards,\nSABIL Travel & eVisa Desk';
   emailResult=await sendGmail(env,app.email,subj,body);
 }
 return res({ok:true,status:b.status,submitted_to_authority_at:submittedAt,decision_at:decisionAt,email_sent:!!emailResult?.sent,email_error:emailResult&&!emailResult.sent?emailResult.error:null})}if(u.pathname==='/admin-api/gmail/status'&&req.method==='GET'){const g=await env.DB.prepare('SELECT sender_email,updated_at FROM gmail_sender_tokens WHERE id=1').first();return res({connected:!!g,senderEmail:g?.sender_email||null,connectedAt:g?.updated_at||null})}if(u.pathname==='/admin-api/overview'&&req.method==='GET'){const [a,n,r,c,evTotal,evPending,qTotal,bkActive,payVerified,gmail,recent,recentEvisa]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM enquiries').first(),env.DB.prepare("SELECT COUNT(*) n FROM enquiries WHERE status='new'").first(),env.DB.prepare("SELECT COUNT(*) n FROM enquiries WHERE status='in_review'").first(),env.DB.prepare('SELECT COUNT(*) n FROM customers').first(),env.DB.prepare('SELECT COUNT(*) n FROM evisa_applications').first(),env.DB.prepare("SELECT COUNT(*) n FROM evisa_applications WHERE status NOT IN ('approved','rejected','withdrawn')").first(),env.DB.prepare('SELECT COUNT(*) n FROM quotations').first(),env.DB.prepare("SELECT COUNT(*) n FROM bookings WHERE status NOT IN ('completed','cancelled')").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='verified'").first(),env.DB.prepare('SELECT sender_email,updated_at FROM gmail_sender_tokens WHERE id=1').first(),env.DB.prepare('SELECT e.id,e.subject,e.status,e.created_at,c.full_name,c.email,c.phone,d.name_en division_name FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id LEFT JOIN divisions d ON d.id=e.division_id ORDER BY e.created_at DESC LIMIT 8').all(),env.DB.prepare('SELECT a.id,a.application_number,a.nationality,a.travel_purpose,a.status,a.created_at,c.full_name,c.email FROM evisa_applications a JOIN customers c ON c.id=a.customer_id ORDER BY a.created_at DESC LIMIT 6').all()]);return res({stats:{total:a.n,new:n.n,in_review:r.n,customers:c.n,evisa_total:evTotal.n,evisa_pending:evPending.n,quotations_total:qTotal.n,bookings_active:bkActive.n,payments_verified:payVerified.n},gmail:{connected:!!gmail,senderEmail:gmail?.sender_email||null,connectedAt:gmail?.updated_at||null},recent:recent.results,recentEvisa:recentEvisa.results})}if(u.pathname==='/admin-api/enquiries'&&req.method==='GET'){const q='%'+clean(u.searchParams.get('q'),100)+'%',s=clean(u.searchParams.get('status'),30);const sql="SELECT e.id,e.customer_id,e.subject,e.status,e.created_at,c.full_name,c.email,c.phone,d.name_en division_name FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id LEFT JOIN divisions d ON d.id=e.division_id WHERE (?='' OR e.status=?) AND (c.full_name LIKE ? OR COALESCE(c.email,'') LIKE ? OR COALESCE(c.phone,'') LIKE ? OR COALESCE(e.subject,'') LIKE ? OR COALESCE(d.name_en,'') LIKE ?) ORDER BY e.created_at DESC LIMIT 200";const out=await env.DB.prepare(sql).bind(s,s,q,q,q,q,q).all();const count=await env.DB.prepare("SELECT COUNT(*) n FROM enquiries WHERE status='new'").first();return res({items:out.results,newCount:count.n})}const m=u.pathname.match(/^\/admin-api\/enquiries\/([^/]+)(?:\/reply)?$/);if(m&&req.method==='GET'){const e=await env.DB.prepare('SELECT e.*,c.full_name,c.email,c.phone,d.name_en division_name FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id LEFT JOIN divisions d ON d.id=e.division_id WHERE e.id=?').bind(m[1]).first();if(!e)return res({error:'Not found'},404);const replies=await env.DB.prepare('SELECT id,recipient_email,subject,body,status,gmail_message_id,error_message,created_at FROM enquiry_replies WHERE enquiry_id=? ORDER BY created_at ASC').bind(m[1]).all();return res({...e,replies:replies.results||[]})}if(m&&req.method==='POST'&&u.pathname.endsWith('/reply')){let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}const body=clean(b.body,8000);if(!body)return res({error:'Reply message is required.'},400);const enquiry=await env.DB.prepare('SELECT e.id,e.subject,c.email FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id WHERE e.id=?').bind(m[1]).first();if(!enquiry)return res({error:'Enquiry not found.'},404);const recipient=clean(enquiry.email,254).toLowerCase();if(!recipient||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))return res({error:'This customer has no valid email address.'},400);const tokenRow=await env.DB.prepare('SELECT encrypted_refresh_token,sender_email FROM gmail_sender_tokens WHERE id=1').first();if(!tokenRow)return res({error:'Gmail sender is not connected. Connect Gmail first.'},409);const replyId=crypto.randomUUID(),customSubj=clean(b.subject,180),subject=customSubj||('Re: '+clean(enquiry.subject||'Your SABIL enquiry',180));try{const refresh=await decryptGmailToken(tokenRow.encrypted_refresh_token,env),rf=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.GMAIL_OAUTH_CLIENT_ID,client_secret:env.GMAIL_OAUTH_CLIENT_SECRET,refresh_token:refresh,grant_type:'refresh_token'})}),rt=await rf.json();if(!rf.ok||!rt.access_token)throw new Error('Gmail authorization expired or could not be refreshed. Reconnect Gmail.');const encodedSubject='=?UTF-8?B?'+b64std(enc.encode(subject).buffer)+'?=',encodedBody=b64std(enc.encode(body.replace(/\r?\n/g,'\r\n')).buffer),mime='From: SABIL <'+tokenRow.sender_email+'>\r\nTo: '+recipient+'\r\nSubject: '+encodedSubject+'\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n'+encodedBody;const gr=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:'Bearer '+rt.access_token,'Content-Type':'application/json'},body:JSON.stringify({raw:b64(enc.encode(mime).buffer)})}),gd=await gr.json();if(!gr.ok)throw new Error(clean(gd.error?.message||'Gmail rejected the message.',500));await env.DB.prepare("INSERT INTO enquiry_replies(id,enquiry_id,recipient_email,subject,body,status,gmail_message_id) VALUES(?,?,?,?,?,'sent',?)").bind(replyId,enquiry.id,recipient,subject,body,gd.id||null).run();return res({ok:true,reply:{id:replyId,recipient_email:recipient,subject,body,status:'sent',gmail_message_id:gd.id||null}},201)}catch(err){const reason=clean(err.message||'Email sending failed.',500);await env.DB.prepare("INSERT INTO enquiry_replies(id,enquiry_id,recipient_email,subject,body,status,error_message) VALUES(?,?,?,?,?,'failed',?)").bind(replyId,enquiry.id,recipient,subject,body,reason).run();return res({error:reason,replyId,status:'failed'},502)}}if(m&&req.method==='PATCH'){let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}const allowed=['new','in_review','quoted','accepted','declined','closed'];if(!allowed.includes(b.status))return res({error:'Invalid status'},400);await env.DB.prepare('UPDATE enquiries SET status=?,internal_notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,clean(b.internal_notes,5000),m[1]).run();return res({ok:true})}
@@ -435,8 +559,8 @@ if(u.pathname==='/admin-api/quotations'&&req.method==='POST'){
   let emailResult=null;
 if(b.send_email===true&&enq.email){
   const fmtAmt=(m)=>(Number(m||0)/100).toFixed(2)+' '+currency;
-  const subj=`SABIL Quotation ${quoteNumber}${enq.subject?' — '+enq.subject:''}`;
-  const body=`Hello ${enq.full_name||'Valued Client'},\n\nPlease find your quotation summary from SABIL Integrated Services Group:\n\nQuotation number: ${quoteNumber}\nSubtotal: ${fmtAmt(subtotal)}\nFees: ${fmtAmt(fees)}\nTotal: ${fmtAmt(total)}${validUntil?'\nValid until: '+validUntil:''}${terms?'\n\nTerms & inclusions:\n'+terms:''}\n\nYou can also view this quotation anytime inside your My SABIL account at:\n${SITE}\n\nBest regards,\nSABIL Team`;
+  const subj='SABIL Quotation '+quoteNumber+(enq.subject?' — '+enq.subject:'');
+  const body='Hello '+(enq.full_name||'Valued Client')+',\n\nPlease find your quotation summary from SABIL Integrated Services Group:\n\nQuotation number: '+quoteNumber+'\nSubtotal: '+fmtAmt(subtotal)+'\nFees: '+fmtAmt(fees)+'\nTotal: '+fmtAmt(total)+(validUntil?'\nValid until: '+validUntil:'')+(terms?'\n\nTerms & inclusions:\n'+terms:'')+'\n\nYou can also view this quotation anytime inside your My SABIL account at:\n'+SITE+'\n\nBest regards,\nSABIL Team';
   emailResult=await sendGmail(env,enq.email,subj,body);
 }
 return res({ok:true,id,quote_number:quoteNumber,total_minor:total,email_sent:!!emailResult?.sent,email_error:emailResult&&!emailResult.sent?emailResult.error:null},201);
@@ -536,8 +660,12 @@ if(pm&&req.method==='PATCH'){
 }
 
 if(u.pathname==='/admin-api/customers'&&req.method==='GET'){const out=await env.DB.prepare('SELECT c.id,c.full_name,c.email,c.phone,c.created_at,COUNT(e.id) enquiry_count FROM customers c LEFT JOIN enquiries e ON e.customer_id=c.id GROUP BY c.id ORDER BY c.created_at DESC LIMIT 300').all();return res({items:out.results})}
-
 /* ===== ADMIN TEAM & DISPATCH MANAGEMENT ===== */
+if(u.pathname==='/admin-api/audit'&&req.method==='GET'){
+  const lim=Math.max(10,Math.min(200,parseInt(u.searchParams.get('limit')||'80',10)||80));
+  const out=await env.DB.prepare('SELECT id,actor,action,target_type,target_id,summary,ip_hash,created_at FROM admin_audit_log ORDER BY created_at DESC LIMIT ?').bind(lim).all();
+  return res({items:out.results||[]});
+}
 if(u.pathname==='/admin-api/staff'&&req.method==='GET'){
   const out=await env.DB.prepare("SELECT u.id,u.full_name,u.email,u.phone,u.role,u.divisions,u.availability,u.availability_note,u.is_active,u.last_login_at,u.created_at,(SELECT COUNT(*) FROM staff_assignments a WHERE a.staff_id=u.id AND a.status IN ('assigned','accepted','in_progress')) active_assignments FROM staff_users u ORDER BY u.is_active DESC, u.created_at DESC LIMIT 200").all();
   return res({items:out.results||[]});
@@ -553,9 +681,10 @@ if(u.pathname==='/admin-api/staff'&&req.method==='POST'){
   if(password.length<8||password.length>128)return res({error:'Initial password must be at least 8 characters.'},400);
   const exists=await env.DB.prepare('SELECT id FROM staff_users WHERE lower(email)=? LIMIT 1').bind(email).first();
   if(exists)return res({error:'A worker with this email already exists.'},409);
-  const id=crypto.randomUUID(),pw=await pbkdf2Hash(password,null,100000);
-  await env.DB.prepare("INSERT INTO staff_users(id,full_name,email,phone,role,divisions,availability,is_active,password_hash,password_salt,password_iterations) VALUES(?,?,?,?,?,?,'available',1,?,?,?)").bind(id,fullName,email,phone,role,divisions,pw.hash,pw.salt,pw.iterations).run();
-  return res({ok:true,id},201);
+  const id=crypto.randomUUID(),pw=await pbkdf2Hash(password,null,100000),gpsTok=makeGpsToken();
+  await env.DB.prepare("INSERT INTO staff_users(id,full_name,email,phone,role,divisions,availability,is_active,password_hash,password_salt,password_iterations,gps_token) VALUES(?,?,?,?,?,?,'available',1,?,?,?,?)").bind(id,fullName,email,phone,role,divisions,pw.hash,pw.salt,pw.iterations,gpsTok).run();
+  await logAdminAudit(env,req,'staff_created','staff',id,'Created worker '+fullName+' ('+role+')');
+  return res({ok:true,id,gps_token:gpsTok},201);
 }
 const stfM=u.pathname.match(/^\/admin-api\/staff\/([^/]+)$/);
 if(stfM&&req.method==='PATCH'){
@@ -574,13 +703,51 @@ if(stfM&&req.method==='PATCH'){
     const pw=await pbkdf2Hash(b.password,null,100000);
     await env.DB.prepare('UPDATE staff_users SET full_name=?,phone=?,role=?,divisions=?,availability=?,availability_note=?,is_active=?,password_hash=?,password_salt=?,password_iterations=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(fullName,phone,role,divisions,availability,availNote,isActive,pw.hash,pw.salt,pw.iterations,row.id).run();
     await env.DB.prepare('UPDATE staff_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE staff_id=? AND revoked_at IS NULL').bind(row.id).run();
+    await logAdminAudit(env,req,'staff_password_reset','staff',row.id,'Reset password & revoked sessions for '+row.full_name);
   }else{
     await env.DB.prepare('UPDATE staff_users SET full_name=?,phone=?,role=?,divisions=?,availability=?,availability_note=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(fullName,phone,role,divisions,availability,availNote,isActive,row.id).run();
     if(!isActive)await env.DB.prepare('UPDATE staff_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE staff_id=? AND revoked_at IS NULL').bind(row.id).run();
+    if(b.is_active!==undefined)await logAdminAudit(env,req,isActive?'staff_activated':'staff_disabled','staff',row.id,(isActive?'Activated ':'Disabled ')+row.full_name);
   }
   return res({ok:true});
 }
 
+
+if(u.pathname==='/admin-api/team/locations'&&req.method==='GET'){
+  const out=await env.DB.prepare("SELECT u.id,u.full_name,u.email,u.phone,u.role,u.divisions,u.availability,u.availability_note,u.is_active,u.gps_token,u.gps_sharing,u.last_lat,u.last_lng,u.last_accuracy,u.last_speed_kmh,u.last_heading,u.last_battery,u.last_gps_source,u.last_gps_at,u.mission_origin_name,u.mission_origin_lat,u.mission_origin_lng,u.mission_target_name,u.mission_target_lat,u.mission_target_lng,u.mission_assignment_id,u.mission_updated_at,(SELECT a.title FROM staff_assignments a WHERE a.id=u.mission_assignment_id LIMIT 1) mission_title,(SELECT a.assignment_number FROM staff_assignments a WHERE a.id=u.mission_assignment_id LIMIT 1) mission_number FROM staff_users u WHERE u.is_active=1 ORDER BY CASE WHEN u.last_gps_at IS NOT NULL THEN 0 ELSE 1 END, u.last_gps_at DESC, u.full_name ASC LIMIT 200").all();
+  return res({items:out.results||[],traccar_url:API_ORIGIN+'/gps/traccar',server_time:new Date().toISOString()});
+}
+const trailM=u.pathname.match(/^\/admin-api\/team\/locations\/([^/]+)\/trail$/);
+if(trailM&&req.method==='GET'){
+  const hrs=Math.max(1,Math.min(168,parseInt(u.searchParams.get('hours')||'24',10)||24));
+  const since=new Date(Date.now()-hrs*3600000).toISOString();
+  const out=await env.DB.prepare("SELECT lat,lng,accuracy,speed_kmh,heading,battery,source,recorded_at FROM staff_locations WHERE staff_id=? AND recorded_at>=? ORDER BY recorded_at ASC LIMIT 600").bind(trailM[1],since).all();
+  return res({items:out.results||[],hours:hrs});
+}
+const stfMissionM=u.pathname.match(/^\/admin-api\/staff\/([^/]+)\/(mission|gps-token)$/);
+if(stfMissionM&&stfMissionM[2]==='mission'&&req.method==='PATCH'){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  const row=await env.DB.prepare('SELECT id FROM staff_users WHERE id=?').bind(stfMissionM[1]).first();
+  if(!row)return res({error:'Worker not found.'},404);
+  if(b.clear){
+    await env.DB.prepare('UPDATE staff_users SET mission_origin_name=NULL,mission_origin_lat=NULL,mission_origin_lng=NULL,mission_target_name=NULL,mission_target_lat=NULL,mission_target_lng=NULL,mission_assignment_id=NULL,mission_updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
+    return res({ok:true,cleared:true});
+  }
+  const oName=clean(b.origin_name,120)||null,oLat=parseCoord(b.origin_lat,-90,90),oLng=parseCoord(b.origin_lng,-180,180);
+  const tName=clean(b.target_name,120)||null,tLat=parseCoord(b.target_lat,-90,90),tLng=parseCoord(b.target_lng,-180,180);
+  if(!tName||tLat===null||tLng===null)return res({error:'Mission destination name and valid coordinates are required.'},400);
+  await env.DB.prepare('UPDATE staff_users SET mission_origin_name=?,mission_origin_lat=?,mission_origin_lng=?,mission_target_name=?,mission_target_lat=?,mission_target_lng=?,mission_updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(oName,oLat,oLng,tName,tLat,tLng,row.id).run();
+  await logAdminAudit(env,req,'mission_updated','staff',row.id,'Set mission target: '+(oName?oName+' -> ':'')+tName);
+  return res({ok:true});
+}
+if(stfMissionM&&stfMissionM[2]==='gps-token'&&req.method==='POST'){
+  const row=await env.DB.prepare('SELECT id FROM staff_users WHERE id=?').bind(stfMissionM[1]).first();
+  if(!row)return res({error:'Worker not found.'},404);
+  const nextTok=makeGpsToken();
+  await env.DB.prepare('UPDATE staff_users SET gps_token=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(nextTok,row.id).run();
+  await logAdminAudit(env,req,'gps_token_rotated','staff',row.id,'Rotated background GPS token');
+  return res({ok:true,gps_token:nextTok,traccar_url:API_ORIGIN+'/gps/traccar'});
+}
 if(u.pathname==='/admin-api/assignments'&&req.method==='GET'){
   const out=await env.DB.prepare("SELECT a.*,u.full_name staff_name,u.role staff_role,u.availability staff_availability,b.booking_number,b.status booking_status,e.subject enquiry_subject,(SELECT COUNT(*) FROM staff_checkins c WHERE c.assignment_id=a.id) checkin_count FROM staff_assignments a JOIN staff_users u ON u.id=a.staff_id LEFT JOIN bookings b ON b.id=a.booking_id LEFT JOIN enquiries e ON e.id=a.enquiry_id ORDER BY a.created_at DESC LIMIT 200").all();
   const items=(out.results||[]).map(a=>{let checklist=[];try{checklist=JSON.parse(a.checklist_json||'[]')}catch{}return {...a,checklist}});
@@ -622,9 +789,15 @@ if(u.pathname==='/admin-api/assignments'&&req.method==='POST'){
   if(Array.isArray(b.checklist)&&b.checklist.length){
     checklist=b.checklist.slice(0,25).map((it,i)=>({id:'c'+(i+1),label:clean(typeof it==='string'?it:it.label,180),done:!!(typeof it==='object'&&it.done)})).filter(x=>x.label);
   }
+  const oName=clean(b.origin_name,120)||null,oLat=parseCoord(b.origin_lat,-90,90),oLng=parseCoord(b.origin_lng,-180,180);
+  const tName=clean(b.target_name,120)||null,tLat=parseCoord(b.target_lat,-90,90),tLng=parseCoord(b.target_lng,-180,180);
   const id=crypto.randomUUID(),num=stampNum('SBL-JOB-');
-  await env.DB.prepare('INSERT INTO staff_assignments(id,assignment_number,staff_id,booking_id,enquiry_id,division,title,guest_name,guest_contact,guest_count,route_location,pickup_point,start_date,end_date,status,checklist_json,brief_notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,\'assigned\',?,?)').bind(id,num,staffId,bookingId,enquiryId,division,title,guestName,guestContact,guestCount,routeLoc,pickup,startDate,endDate,JSON.stringify(checklist),briefNotes).run();
-  await env.DB.prepare("INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message) VALUES(?,?,?,'dispatched',?)").bind(crypto.randomUUID(),id,staffId,'Dispatched by Admin to '+w.full_name).run();
+  await env.DB.prepare("INSERT INTO staff_assignments(id,assignment_number,staff_id,booking_id,enquiry_id,division,title,guest_name,guest_contact,guest_count,route_location,pickup_point,start_date,end_date,status,checklist_json,brief_notes,origin_name,origin_lat,origin_lng,target_name,target_lat,target_lng) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'assigned',?,?,?,?,?,?,?,?)").bind(id,num,staffId,bookingId,enquiryId,division,title,guestName,guestContact,guestCount,routeLoc||(oName&&tName?oName+' -> '+tName:tName),pickup,startDate,endDate,JSON.stringify(checklist),briefNotes,oName,oLat,oLng,tName,tLat,tLng).run();
+  if(tName&&tLat!==null&&tLng!==null){
+    await env.DB.prepare("UPDATE staff_users SET mission_origin_name=?,mission_origin_lat=?,mission_origin_lng=?,mission_target_name=?,mission_target_lat=?,mission_target_lng=?,mission_assignment_id=?,mission_updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(oName,oLat,oLng,tName,tLat,tLng,id,staffId).run();
+  }
+  await env.DB.prepare("INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message) VALUES(?,?,?,'dispatched',?)").bind(crypto.randomUUID(),id,staffId,'Dispatched by Admin to '+w.full_name+(tName?' (Target: '+tName+')':'')).run();
+  await logAdminAudit(env,req,'assignment_dispatched','assignment',id,'Dispatched '+num+' ('+title+') to '+w.full_name);
   return res({ok:true,id,assignment_number:num},201);
 }
 const admAsgnM=u.pathname.match(/^\/admin-api\/assignments\/([^/]+)(\/checkins)?$/);
@@ -698,6 +871,7 @@ if(aeqM&&req.method==='DELETE'){
   return res({ok:true});
 }
 
+
 /* ===== ADMIN MOBILITY VEHICLE FLEET ===== */
 if(u.pathname==='/admin-api/vehicles'&&req.method==='GET'){
   const out=await env.DB.prepare("SELECT * FROM mobility_vehicles ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
@@ -752,3 +926,4 @@ if(avM&&req.method==='DELETE'){
 }
 
 return res({error:'Not found'},404)}catch(e){console.error(e);return res({error:'Admin request failed.'},500)}}return res({error:'Not found'},404)}};
+

@@ -1,0 +1,25 @@
+{
+  "name": "SABIL Staff Operations Portal",
+  "short_name": "SABIL Staff",
+  "description": "Internal SABIL field operations, dispatch checklists, live GPS tracking, and inventory portal.",
+  "start_url": "/staff/",
+  "scope": "/staff/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#142b35",
+  "theme_color": "#142b35",
+  "icons": [
+    {
+      "src": "/assets/sabil-icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/sabil-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

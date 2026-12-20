@@ -7,7 +7,7 @@
 <title>SABIL | Administration</title>
 <link rel="icon" href="../assets/sabil-icon.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-<link rel="stylesheet" href="admin.css?v=20261220r">
+<link rel="stylesheet" href="admin.css?v=20261220s">
 </head>
 <body>
 <header class="topbar">
@@ -543,6 +543,14 @@
         </div>
         <div id="asgnCheckinsBody"></div>
       </article>
+
+      <article id="auditLogPanel" class="panel">
+        <div class="panel-head">
+          <div><p class="eyebrow">SECURITY &amp; GOVERNANCE</p><h2>Admin Security Audit Log</h2><p class="muted">Tracks admin sign-ins, failed attempts, worker password resets, GPS token rotations, mission updates, and job dispatches.</p></div>
+          <button id="refreshAuditBtn" class="btn sm secondary" type="button">Refresh log</button>
+        </div>
+        <div id="auditLogTable" class="table-wrap"><div class="loading">Loading security audit log…</div></div>
+      </article>
     </section>
 
     <!-- DEDICATED LIVE TEAM MAP (WHERE EVERYONE IS) -->
@@ -792,8 +800,27 @@
   </main>
 </div>
 
+<div id="adminModal" class="adm-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="admModalTitle">
+  <div class="adm-modal-card">
+    <div class="adm-modal-head">
+      <h3 id="admModalTitle">Confirm Action</h3>
+      <button id="admModalClose" class="text-btn" type="button" aria-label="Close">✕</button>
+    </div>
+    <p id="admModalMsg" class="adm-modal-msg"></p>
+    <div id="admModalInputWrap" class="hidden" style="margin-bottom:14px">
+      <label id="admModalInputLabel" for="admModalInput" style="display:block;font-size:11px;font-weight:700;color:var(--navy);margin-bottom:6px"></label>
+      <input id="admModalInput" type="text" style="width:100%;border:1px solid #cfd9d3;border-radius:6px;padding:10px 12px;font:13px Manrope,Arial,sans-serif">
+      <div id="admModalErr" style="color:#a84c42;font-size:11.5px;margin-top:6px;min-height:15px"></div>
+    </div>
+    <div class="adm-modal-actions">
+      <button id="admModalCancel" class="btn secondary sm" type="button">Cancel</button>
+      <button id="admModalOk" class="btn primary sm" type="button">Confirm</button>
+    </div>
+  </div>
+</div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="../assets/libya-waypoints.js?v=20261220q"></script>
-<script src="admin.js?v=20261220r"></script>
+<script src="admin.js?v=20261220s"></script>
 </body>
 </html>

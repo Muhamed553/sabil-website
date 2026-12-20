@@ -157,6 +157,110 @@ document.addEventListener("keydown", (e) => {
 });
 $("#year").textContent = new Date().getFullYear();
 
+/* ---------- REUSABLE IN-APP MODAL (REPLACES NATIVE CONFIRM/PROMPT) ---------- */
+function openAdminDialog({ title = "Confirm Action", message = "", confirmText = "Confirm", danger = false, promptMode = false, inputLabel = "", inputType = "text", placeholder = "", minLength = 0 }) {
+  return new Promise((resolve) => {
+    const backdrop = $("#adminModal");
+    if (!backdrop) return resolve(promptMode ? null : false);
+    const titleEl = $("#admModalTitle");
+    const msgEl = $("#admModalMsg");
+    const wrapEl = $("#admModalInputWrap");
+    const lblEl = $("#admModalInputLabel");
+    const inpEl = $("#admModalInput");
+    const errEl = $("#admModalErr");
+    const okBtn = $("#admModalOk");
+    const cancelBtn = $("#admModalCancel");
+    const closeBtn = $("#admModalClose");
+
+    titleEl.textContent = title;
+    msgEl.textContent = message;
+    okBtn.textContent = confirmText;
+    okBtn.classList.toggle("danger", !!danger);
+    okBtn.classList.toggle("primary", !danger);
+    errEl.textContent = "";
+
+    if (promptMode) {
+      wrapEl.classList.remove("hidden");
+      lblEl.textContent = inputLabel;
+      inpEl.type = inputType;
+      inpEl.placeholder = placeholder;
+      inpEl.value = "";
+    } else {
+      wrapEl.classList.add("hidden");
+    }
+
+    const cleanup = (val) => {
+      backdrop.classList.add("hidden");
+      okBtn.removeEventListener("click", onOk);
+      cancelBtn.removeEventListener("click", onCancel);
+      closeBtn.removeEventListener("click", onCancel);
+      backdrop.removeEventListener("click", onBackdrop);
+      document.removeEventListener("keydown", onKey);
+      resolve(val);
+    };
+    const onCancel = () => cleanup(promptMode ? null : false);
+    const onBackdrop = (ev) => { if (ev.target === backdrop) onCancel(); };
+    const onOk = () => {
+      if (promptMode) {
+        const val = inpEl.value;
+        if (!val || val.length < minLength) {
+          errEl.textContent = minLength ? `Must be at least ${minLength} characters.` : "This field is required.";
+          inpEl.focus();
+          return;
+        }
+        cleanup(val);
+      } else {
+        cleanup(true);
+      }
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") onCancel();
+      else if (ev.key === "Enter" && promptMode) { ev.preventDefault(); onOk(); }
+    };
+
+    okBtn.addEventListener("click", onOk);
+    cancelBtn.addEventListener("click", onCancel);
+    closeBtn.addEventListener("click", onCancel);
+    backdrop.addEventListener("click", onBackdrop);
+    document.addEventListener("keydown", onKey);
+    backdrop.classList.remove("hidden");
+    setTimeout(() => (promptMode ? inpEl : okBtn).focus(), 30);
+  });
+}
+
+const adminConfirm = (title, message, opts = {}) =>
+  openAdminDialog({ title, message, confirmText: opts.confirmText || "Confirm", danger: !!opts.danger, promptMode: false });
+
+const adminPrompt = (title, message, opts = {}) =>
+  openAdminDialog({ title, message, confirmText: opts.confirmText || "Save", promptMode: true, ...opts });
+
+async function loadAuditLog() {
+  const wrap = $("#auditLogTable");
+  if (!wrap) return;
+  try {
+    const res = await api("/admin-api/audit?limit=60");
+    const items = res.items || [];
+    if (!items.length) {
+      wrap.innerHTML = '<div class="empty">No audit events recorded yet. Admin sign-ins and sensitive updates will appear here automatically.</div>';
+      return;
+    }
+    wrap.innerHTML = `<table><thead><tr><th>Time</th><th>Action</th><th>Summary</th><th>Source IP Hash</th></tr></thead><tbody>${items
+      .map(
+        (r) => `<tr>
+          <td><span class="subline">${esc(fmtDate(r.created_at))}</span></td>
+          <td><span class="badge ${r.action.includes("failed") || r.action.includes("disabled") ? "declined" : "accepted"}">${esc(r.action.replace(/_/g, " "))}</span></td>
+          <td>${esc(r.summary || "—")}</td>
+          <td><code style="font-size:11px;color:var(--muted)">${esc(r.ip_hash || "—")}</code></td>
+        </tr>`
+      )
+      .join("")}</tbody></table>`;
+  } catch (err) {
+    wrap.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  }
+}
+$("#refreshAuditBtn")?.addEventListener("click", loadAuditLog);
+
+
 function enquiryRows(rows) {
   if (!rows.length) return '<div class="empty">No enquiries found.</div>';
   return `<table><thead><tr><th>Customer</th><th>Request</th><th>Received</th><th>Status</th><th></th></tr></thead><tbody>${rows
@@ -357,7 +461,7 @@ async function openEnquiry(id) {
         notify("Write a reply message first.", true);
         return;
       }
-      if (!confirm(`Send this email reply to ${e.email}?`)) return;
+      if (!(await adminConfirm('Send Email Reply', `Send this email reply to ${e.email}?`, { confirmText: 'Send email' }))) return;
       const b = $("#sendDetailReply");
       b.disabled = true;
       b.textContent = "Sending…";
@@ -469,7 +573,7 @@ async function openMailItem(id) {
         notify("Write a message first.", true);
         return;
       }
-      if (!confirm(`Send this email to ${d.email}?`)) return;
+      if (!(await adminConfirm('Send Email', `Send this email to ${d.email}?`, { confirmText: 'Send email' }))) return;
       const btn = $("#mailSendBtn");
       btn.disabled = true;
       btn.textContent = "Sending…";
@@ -1268,6 +1372,7 @@ async function loadTeamDesk() {
     populateDispatchSelects();
     renderStaffTable();
     renderAssignmentsTable();
+    loadAuditLog();
     api("/admin-api/team/locations")
       .then((locRes) => {
         gpsRadar.items = locRes.items || [];
@@ -1378,12 +1483,12 @@ function renderStaffTable() {
 
   wrap.querySelectorAll("[data-stf-reset]").forEach((btn) =>
     btn.addEventListener("click", async () => {
-      const pw = prompt(`Set a new password (8+ characters) for ${btn.dataset.stfName}:`);
+      const pw = await adminPrompt(
+        "Reset Worker Password",
+        `Set a new password for ${btn.dataset.stfName}. Existing staff sessions will be revoked immediately.`,
+        { inputLabel: "New password (8+ characters)", inputType: "password", placeholder: "Enter at least 8 characters", minLength: 8, confirmText: "Update password" }
+      );
       if (!pw) return;
-      if (pw.length < 8) {
-        notify("Password must be at least 8 characters.", true);
-        return;
-      }
       try {
         await api(`/admin-api/staff/${btn.dataset.stfReset}`, {
           method: "PATCH",
@@ -1996,7 +2101,7 @@ function openAdminTraccarDrawer(staffId) {
     })
   );
   $("#rotateGpsTokBtn", body)?.addEventListener("click", async (e) => {
-    if (!confirm(`Rotate background GPS token for ${u.full_name}? Their phone app will need the new Device ID.`)) return;
+    if (!(await adminConfirm('Rotate Background GPS Token', `Rotate background GPS token for ${u.full_name}? Their Traccar phone app will need the new Device ID.`, { confirmText: 'Rotate token', danger: true }))) return;
     e.target.disabled = true;
     try {
       await api(`/admin-api/staff/${u.id}/gps-token`, { method: "POST", body: "{}" });
@@ -2281,7 +2386,7 @@ function renderEquipmentTable() {
   );
   wrap.querySelectorAll("[data-eq-del]").forEach((btn) =>
     btn.addEventListener("click", async () => {
-      if (!confirm(`Delete "${btn.dataset.eqName}" permanently from inventory?`)) return;
+      if (!(await adminConfirm("Delete Equipment", `Delete "${btn.dataset.eqName}" permanently from inventory?`, { confirmText: "Delete item", danger: true }))) return;
       try {
         await api(`/admin-api/equipment/${btn.dataset.eqDel}`, { method: "DELETE" });
         notify("Equipment item deleted.");
@@ -2464,7 +2569,7 @@ function renderFleetTable() {
   );
   wrap.querySelectorAll("[data-veh-del]").forEach((btn) =>
     btn.addEventListener("click", async () => {
-      if (!confirm(`Delete "${btn.dataset.vehName}" permanently from fleet?`)) return;
+      if (!(await adminConfirm("Delete Vehicle", `Delete "${btn.dataset.vehName}" permanently from fleet?`, { confirmText: "Delete vehicle", danger: true }))) return;
       try {
         await api(`/admin-api/vehicles/${btn.dataset.vehDel}`, { method: "DELETE" });
         notify("Vehicle deleted.");
