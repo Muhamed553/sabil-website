@@ -277,7 +277,7 @@ const rawMissions=missionsRes.results||[];
 let checkinsByAsgn={};
 if(rawMissions.length){
   const mIds=rawMissions.map(m=>m.id);
-  const ckOut=await env.DB.prepare(`SELECT assignment_id,checkin_type,message,created_at FROM staff_checkins WHERE assignment_id IN (${mIds.map(()=>'?').join(',')}) AND checkin_type IN ('dispatched','status','arrival') ORDER BY created_at DESC LIMIT 100`).bind(...mIds).all();
+  const ckOut=await env.DB.prepare(`SELECT assignment_id,checkin_type,message,created_at FROM staff_checkins WHERE assignment_id IN (${mIds.map(()=>'?').join(',')}) AND checkin_type IN ('dispatched','status','arrival','milestone') ORDER BY created_at DESC LIMIT 100`).bind(...mIds).all();
   for(const ck of (ckOut.results||[])){
     if(!checkinsByAsgn[ck.assignment_id]) checkinsByAsgn[ck.assignment_id]=[];
     if(checkinsByAsgn[ck.assignment_id].length<5) checkinsByAsgn[ck.assignment_id].push({type:ck.checkin_type,message:ck.message,created_at:ck.created_at});
@@ -778,6 +778,11 @@ if(u.pathname.startsWith('/staff-api/')){
       await env.DB.prepare('INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message,lat,lng) VALUES(?,?,?,?,?,?,?)').bind(id,row.id,staff.id,ctype,message,cLat,cLng).run();
       await env.DB.prepare('UPDATE staff_assignments SET updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
       if(cLat!==null&&cLng!==null){await recordStaffPing(env,staff.id,{lat:cLat,lng:cLng,accuracy:b.accuracy,source:'checkin',assignment_id:row.id},ctx);}
+      if(ctype==='incident'){
+        const incSubj='SABIL INCIDENT: '+(row.assignment_number||row.id)+' \u2014 '+staff.full_name;
+        const incBody='A field incident / delay was reported from the Staff Portal.\n\nWorker: '+staff.full_name+' ('+(staff.role||'staff')+')\nJob: '+(row.assignment_number||row.id)+' \u2014 '+(row.title||'')+'\nRoute: '+(row.route_location||row.target_name||'-')+'\nGuest contact: '+(row.guest_contact||'-')+'\n\nReport:\n'+message+'\n\n'+(cLat!==null&&cLng!==null?'Location: https://www.google.com/maps?q='+cLat+','+cLng+'\n':'Location: not shared\n')+'Live map: '+SITE+'/admin/#livemap';
+        ctx.waitUntil(sendGmail(env,OPS_ALERT_EMAIL,incSubj,incBody));
+      }
       return res({ok:true,id},201);
     }
     if(u.pathname==='/staff-api/enquiries'&&req.method==='GET'){
@@ -809,13 +814,15 @@ if(u.pathname.startsWith('/staff-api/')){
     if(u.pathname==='/staff-api/evisa'&&req.method==='GET'){
       if(!staffCanEvisa(staff))return res({error:'Role does not include eVisa desk access.'},403);
       const out=await env.DB.prepare('SELECT a.id,a.application_number,a.nationality,a.country_of_residence,a.travel_purpose,a.intended_arrival_date,a.intended_departure_date,a.entry_point,a.status,a.authority_reference,a.internal_notes,a.created_at,c.full_name,c.email,c.phone FROM evisa_applications a JOIN customers c ON c.id=a.customer_id ORDER BY a.created_at DESC LIMIT 150').all();
-      return res({items:out.results||[]});
+      const evItems=out.results||[];
+      if(evItems.length){const evIds=evItems.map(x=>x.id),evMap={};for(let k=0;k<evIds.length;k+=90){const chunk=evIds.slice(k,k+90);const evr=await env.DB.prepare(`SELECT application_id,event_type,old_status,new_status,message,visible_to_customer,created_by,created_at FROM evisa_application_events WHERE application_id IN (${chunk.map(()=>'?').join(',')}) ORDER BY created_at DESC`).bind(...chunk).all();for(const e of (evr.results||[])){const l=evMap[e.application_id]||(evMap[e.application_id]=[]);if(l.length<6)l.push(e)}}for(const x of evItems)x.events=evMap[x.id]||[];}
+      return res({items:evItems});
     }
     const sevM=u.pathname.match(/^\/staff-api\/evisa\/([^/]+)$/);
     if(sevM&&req.method==='PATCH'){
       if(!staffCanEvisa(staff))return res({error:'Forbidden.'},403);
       let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
-      const allowed=['under_review','documents_required','ready_for_sponsorship','submitted_to_authority','approved','rejected','withdrawn'];
+      const allowed=['submitted_to_sabil','under_review','documents_required','ready_for_sponsorship','submitted_to_authority','approved','rejected','withdrawn'];
       if(!allowed.includes(b.status))return res({error:'Invalid eVisa status.'},400);
       const app=await env.DB.prepare('SELECT a.*,c.full_name,c.email FROM evisa_applications a LEFT JOIN customers c ON c.id=a.customer_id WHERE a.id=?').bind(sevM[1]).first();
       if(!app)return res({error:'Application not found.'},404);
@@ -827,7 +834,7 @@ if(u.pathname.startsWith('/staff-api/')){
       }
       const decisionAt=['approved','rejected'].includes(b.status)?new Date().toISOString():null;
       const msg=clean(b.message,1000)||('Application status updated to '+b.status.replace(/_/g,' ')+'.');
-      await env.DB.prepare('UPDATE evisa_applications SET status=?,internal_notes=?,authority_reference=?,submitted_to_authority_at=?,decision_at=COALESCE(?,decision_at),updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,clean(b.internal_notes,3000),authorityRef,submittedAt,decisionAt,app.id).run();
+      await env.DB.prepare('UPDATE evisa_applications SET status=?,internal_notes=?,authority_reference=?,submitted_to_authority_at=?,decision_at=COALESCE(?,decision_at),updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,b.internal_notes!==undefined?clean(b.internal_notes,3000):(app.internal_notes||null),authorityRef,submittedAt,decisionAt,app.id).run();
       await env.DB.prepare('INSERT INTO evisa_application_events(id,application_id,event_type,old_status,new_status,message,visible_to_customer,created_by) VALUES(?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),app.id,'status_changed',app.status,b.status,msg,b.visible_to_customer===false?0:1,'staff:'+staff.full_name).run();
       let emailResult=null;
       if(b.send_email===true&&b.visible_to_customer!==false&&app.email){

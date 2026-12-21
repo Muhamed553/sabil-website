@@ -19,6 +19,10 @@
     eqFilter: "all",
     fleet: [],
     fleetFilter: "all",
+    jobFilter: "active",
+    enqStatus: "all",
+    evStatus: "open",
+    search: {},
     gpsWatchId: null,
     gpsWakeLock: null,
     gpsKeepAwake: true,
@@ -88,6 +92,7 @@
     ["closed", "Closed", "مغلق"],
   ];
   const EVISA_STATUSES = [
+    ["submitted_to_sabil", "Submitted to SABIL", "مُقدَّم إلى سبيل"],
     ["under_review", "Under review", "قيد المراجعة"],
     ["documents_required", "Documents required", "مستندات مطلوبة"],
     ["ready_for_sponsorship", "Ready for sponsorship", "جاهز للكفالة"],
@@ -145,6 +150,9 @@
     $("#stBrandTag").textContent = tr("STAFF PORTAL", "بوابة الفريق");
     $("#stBrandSub").textContent = tr("Internal Operations & Field Dispatch", "العمليات الداخلية والمهام الميدانية");
     $("#stRefreshBtn").textContent = tr("Refresh", "تحديث");
+    $("#stOpsLabel").textContent = tr("SABIL OPS", "عمليات سبيل");
+    $("#stOpsCall span").textContent = tr("Call Ops", "اتصل بالعمليات");
+    $("#stOpsWa span").textContent = tr("WhatsApp Ops", "واتساب العمليات");
     $("#stLogoutBtn").textContent = tr("Sign out", "تسجيل الخروج");
 
     $("#stLoginKicker").textContent = tr("SABIL INTERNAL · UNLISTED ACCESS", "سبيل الداخلي · دخول خاص بالفريق");
@@ -254,21 +262,176 @@
     $("#tabFleet").innerHTML = `${tr("Fleet Stock", "أسطول المركبات")} <span class="st-count" id="cntFleet">${state.fleet.length}</span>`;
   }
 
+  // ---------- Shared helpers: contact links, search toolbars ----------
+  const OPS_PHONE = "+218910640201";
+  function phoneDigits(v) {
+    let d = String(v || "").replace(/[^\d+]/g, "");
+    if (!d) return "";
+    if (d.startsWith("+")) d = d.slice(1);
+    else if (d.startsWith("00")) d = d.slice(2);
+    else if (d.startsWith("0") && d.length >= 9 && d.length <= 10) d = "218" + d.slice(1);
+    return d.replace(/\D/g, "");
+  }
+  function extractEmail(v) {
+    const m = String(v || "").match(/[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+/);
+    return m ? m[0] : "";
+  }
+  function extractPhone(v) {
+    const m = String(v || "").match(/\+?[\d][\d\s\-()]{6,}\d/);
+    return m ? m[0] : "";
+  }
+  function contactLinks({ phone, email, name }) {
+    const out = [];
+    const d = phoneDigits(phone);
+    if (d && d.length >= 8) {
+      out.push(`<a class="st-qa st-qa-call" href="tel:+${d}">📞 ${tr("Call", "اتصال")}</a>`);
+      out.push(`<a class="st-qa st-qa-wa" href="https://wa.me/${d}" target="_blank" rel="noopener">💬 WhatsApp</a>`);
+    }
+    if (email) {
+      out.push(`<a class="st-qa st-qa-mail" href="mailto:${esc(email)}?subject=${encodeURIComponent("SABIL — " + (name || ""))}">✉️ ${tr("Email", "بريد")}</a>`);
+    }
+    return out.join("");
+  }
+  function mapsDirUrl(lat, lng, q) {
+    if (lat !== null && lat !== undefined && lng !== null && lng !== undefined && lat !== "" && lng !== "") {
+      return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(lat + "," + lng)}`;
+    }
+    return q ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q + ", Libya")}` : "";
+  }
+  function matchesSearch(key, fields) {
+    const q = (state.search[key] || "").trim().toLowerCase();
+    if (!q) return true;
+    return fields.map((f) => String(f ?? "")).join(" ").toLowerCase().includes(q);
+  }
+  // Toolbar input is created once and never re-rendered, so typing keeps focus; only chips re-render.
+  function mountToolbar(key, listSel, { placeholder, chips, active, onChip, onSearch }) {
+    const list = $(listSel);
+    if (!list) return;
+    let bar = document.getElementById(`stTb_${key}`);
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = `stTb_${key}`;
+      bar.className = "st-toolbar";
+      bar.innerHTML = `<input type="search" class="st-search" autocomplete="off"/><div class="st-toolbar-chips"></div>`;
+      list.parentNode.insertBefore(bar, list.previousElementSibling && list.previousElementSibling.classList.contains("st-meta-chips") ? list.previousElementSibling : list);
+      const inp = bar.querySelector(".st-search");
+      inp.value = state.search[key] || "";
+      inp.addEventListener("input", () => {
+        state.search[key] = inp.value;
+        onSearch();
+      });
+    }
+    const inp = bar.querySelector(".st-search");
+    inp.placeholder = placeholder;
+    inp.setAttribute("aria-label", placeholder);
+    const chipWrap = bar.querySelector(".st-toolbar-chips");
+    if (chips && chips.length) {
+      chipWrap.innerHTML = chips
+        .map(([val, label, cnt]) => `<button type="button" class="st-step-btn ${active === val ? "active" : ""}" data-tb-chip="${esc(val)}">${esc(label)}${cnt !== undefined ? ` (${cnt})` : ""}</button>`)
+        .join("");
+      chipWrap.querySelectorAll("[data-tb-chip]").forEach((b) => b.addEventListener("click", () => onChip(b.dataset.tbChip)));
+    } else {
+      chipWrap.innerHTML = "";
+    }
+  }
+
+  // ---------- Jobs ----------
+  const ACTIVE_JOB = ["assigned", "accepted", "in_progress"];
+  const MILESTONES = [
+    ["picked_up", "Guests picked up", "تم استقبال الضيوف", "🧳"],
+    ["departed", "Departed", "انطلقنا", "🚙"],
+    ["arrived_site", "Arrived at site", "وصلنا إلى الموقع", "🏛️"],
+    ["rest_stop", "Rest / lunch stop", "استراحة / غداء", "☕"],
+    ["delay", "Traffic / checkpoint delay", "تأخير مروري / نقطة تفتيش", "⏳"],
+    ["dropped_off", "Dropped off safely", "تم توصيل الضيوف بأمان", "✅"],
+  ];
+  const INCIDENT_TYPES = [
+    ["vehicle", "Vehicle issue", "عطل في المركبة"],
+    ["checkpoint", "Checkpoint delay", "تأخير في نقطة تفتيش"],
+    ["traffic", "Heavy traffic / road closure", "ازدحام / إغلاق طريق"],
+    ["guest_medical", "Guest assistance / medical", "مساعدة ضيف / حالة طبية"],
+    ["other", "Other issue", "مشكلة أخرى"],
+  ];
+  function gpsPayload(payload) {
+    if (state.gpsLastPos) {
+      payload.lat = state.gpsLastPos.lat;
+      payload.lng = state.gpsLastPos.lng;
+      payload.accuracy = state.gpsLastPos.accuracy;
+    }
+    return payload;
+  }
+  function quickFix() {
+    // Try a one-off GPS fix (max 6s) so milestones/incidents carry a location even when live GPS is off.
+    return new Promise((resolve) => {
+      if (state.gpsLastPos && (state.gpsWatchId !== null || Date.now() - (state.gpsLastPos.ts || 0) < 3 * 60 * 1000)) return resolve();
+      if (!("geolocation" in navigator)) return resolve();
+      let done = false;
+      const t = setTimeout(() => { if (!done) { done = true; resolve(); } }, 6000);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (done) return;
+          done = true;
+          clearTimeout(t);
+          state.gpsLastPos = { ...(state.gpsLastPos || {}), lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy, ts: Date.now() };
+          resolve();
+        },
+        () => { if (!done) { done = true; clearTimeout(t); resolve(); } },
+        { enableHighAccuracy: true, timeout: 5500, maximumAge: 120000 }
+      );
+    });
+  }
+  async function postCheckin(id, payload) {
+    await quickFix();
+    return api(`/staff-api/assignments/${id}/checkin`, { method: "POST", body: JSON.stringify(gpsPayload(payload)) });
+  }
+
   function renderJobs() {
     const wrap = $("#stJobsList");
-    if (!state.jobs.length) {
+    const all = state.jobs;
+    const cnt = {
+      active: all.filter((j) => ACTIVE_JOB.includes(j.status)).length,
+      completed: all.filter((j) => j.status === "completed").length,
+      all: all.length,
+    };
+    mountToolbar("jobs", "#stJobsList", {
+      placeholder: tr("Search jobs, guests, routes…", "ابحث في المهام أو الضيوف أو المسارات…"),
+      chips: [
+        ["active", tr("Active", "النشطة"), cnt.active],
+        ["completed", tr("Completed", "المكتملة"), cnt.completed],
+        ["all", tr("All", "الكل"), cnt.all],
+      ],
+      active: state.jobFilter,
+      onChip: (v) => { state.jobFilter = v; renderJobs(); },
+      onSearch: () => renderJobs(),
+    });
+    if (!all.length) {
       wrap.innerHTML = `<div class="st-empty">${tr(
         "No jobs or trips are assigned to you right now. When Admin dispatches an assignment, it will appear here immediately.",
         "لا توجد مهام أو رحلات مسندة إليك حالياً. ستظهر هنا فور إسنادها من لوحة الإدارة."
       )}</div>`;
       return;
     }
-    wrap.innerHTML = state.jobs
+    const jobs = all.filter((a) => {
+      if (state.jobFilter === "active" && !ACTIVE_JOB.includes(a.status)) return false;
+      if (state.jobFilter === "completed" && a.status !== "completed") return false;
+      return matchesSearch("jobs", [a.assignment_number, a.title, a.division, a.guest_name, a.guest_contact, a.pickup_point, a.route_location, a.target_name, a.booking_number, a.brief_notes]);
+    });
+    if (!jobs.length) {
+      wrap.innerHTML = `<div class="st-empty">${tr("No jobs match this filter.", "لا توجد مهام مطابقة لهذا الفلتر.")}</div>`;
+      return;
+    }
+    wrap.innerHTML = jobs
       .map((a) => {
         const stPair = JOB_STATUS_MAP[a.status] || [a.status, a.status];
         const cl = Array.isArray(a.checklist) ? a.checklist : [];
         const doneCount = cl.filter((x) => x.done).length;
         const cks = Array.isArray(a.checkins) ? a.checkins : [];
+        const isActive = ACTIVE_JOB.includes(a.status);
+        const gEmail = extractEmail(a.guest_contact);
+        const gPhone = extractPhone(a.guest_contact);
+        const navUrl = mapsDirUrl(a.target_lat, a.target_lng, a.route_location || a.target_name || a.pickup_point);
+        const pickUrl = a.pickup_point ? mapsDirUrl(null, null, a.pickup_point) : "";
+        const doneMs = new Set(cks.filter((c) => c.checkin_type === "milestone").map((c) => String(c.message || "").split(" · ")[0]));
         return `<article class="st-card" data-job-card="${esc(a.id)}">
           <div class="st-card-head">
             <div>
@@ -287,7 +450,13 @@
             <span class="st-badge st-badge-${esc(a.status)}">${esc(tr(stPair[0], stPair[1]))}</span>
           </div>
 
-          ${a.brief_notes ? `<div class="st-section-box"><div class="st-section-title">${tr("Operational brief", "تفاصيل المهمة")}</div><p class="st-muted">${esc(a.brief_notes)}</p></div>` : ""}
+          <div class="st-quick-actions">
+            ${contactLinks({ phone: gPhone, email: gEmail, name: a.assignment_number })}
+            ${pickUrl ? `<a class="st-qa st-qa-nav" href="${esc(pickUrl)}" target="_blank" rel="noopener">📍 ${tr("Pickup route", "طريق الاستقبال")}</a>` : ""}
+            ${navUrl ? `<a class="st-qa st-qa-nav" href="${esc(navUrl)}" target="_blank" rel="noopener">🧭 ${tr("Navigate", "الملاحة")}</a>` : ""}
+          </div>
+
+          ${a.brief_notes ? `<div class="st-section-box"><div class="st-section-title">${tr("Operational brief", "تفاصيل المهمة")}</div><p class="st-muted" style="white-space:pre-line">${esc(a.brief_notes)}</p></div>` : ""}
 
           <div>
             <div class="st-section-title" style="margin-bottom:8px">${tr("Update live job status (syncs linked booking)", "تحديث حالة المهمة (يتزامن مع الحجز المرتبط)")}</div>
@@ -297,6 +466,20 @@
               <button class="st-step-btn ${a.status === "completed" ? "active" : ""}" data-job-status="${esc(a.id)}" data-next="completed" type="button">3. ${tr("Mark completed", "إتمام المهمة")}</button>
             </div>
           </div>
+
+          ${
+            isActive
+              ? `<div class="st-section-box">
+                  <div class="st-section-title"><span>${tr("One-tap trip milestones", "محطات الرحلة بلمسة واحدة")}</span><span class="st-muted" style="font-weight:500">${tr("GPS attached when available", "يُرفق الموقع عند توفره")}</span></div>
+                  <div class="st-milestones">
+                    ${MILESTONES.map(
+                      ([k, en, ar, ic]) =>
+                        `<button type="button" class="st-ms-btn ${doneMs.has(en) ? "done" : ""}" data-ms-job="${esc(a.id)}" data-ms-key="${k}">${ic} ${esc(tr(en, ar))}</button>`
+                    ).join("")}
+                  </div>
+                </div>`
+              : ""
+          }
 
           ${
             cl.length
@@ -328,9 +511,9 @@
             ${
               cks.length
                 ? `<div class="st-log-list">${cks
-                    .slice(0, 6)
+                    .slice(0, 8)
                     .map(
-                      (c) => `<div class="st-log-item"><span><strong>${esc(c.staff_name || "")}:</strong> ${esc(c.message)}</span><small dir="ltr">${esc(
+                      (c) => `<div class="st-log-item ${c.checkin_type === "incident" ? "st-log-incident" : c.checkin_type === "milestone" ? "st-log-milestone" : ""}"><span>${c.checkin_type === "incident" ? "🚨 " : c.checkin_type === "milestone" ? "🚩 " : ""}<strong>${esc(c.staff_name || "")}:</strong> ${esc(c.message)}${c.lat !== null && c.lat !== undefined ? ` <a href="https://www.google.com/maps?q=${esc(c.lat)},${esc(c.lng)}" target="_blank" rel="noopener" title="${tr("Location", "الموقع")}">📍</a>` : ""}</span><small dir="ltr">${esc(
                         (c.created_at || "").slice(0, 16).replace("T", " ")
                       )}</small></div>`
                     )
@@ -338,6 +521,37 @@
                 : ""
             }
           </div>
+
+          <div class="st-section-box">
+            <div class="st-section-title">${tr("Private field notes (visible to Admin only)", "ملاحظات ميدانية خاصة (تظهر للإدارة فقط)")}</div>
+            <textarea rows="2" data-fn-input="${esc(a.id)}" maxlength="4000" placeholder="${tr("Fuel, mileage, guest preferences, follow-ups…", "الوقود، المسافة، تفضيلات الضيوف، متابعات…")}">${esc(a.field_notes || "")}</textarea>
+            <div style="margin-top:6px"><button class="st-btn st-btn-sm" data-fn-save="${esc(a.id)}" type="button">${tr("Save notes", "حفظ الملاحظات")}</button></div>
+          </div>
+
+          ${
+            isActive
+              ? `<div class="st-incident">
+                  <button type="button" class="st-btn st-btn-sm st-btn-danger" data-inc-toggle="${esc(a.id)}">🚨 ${tr("Report delay / issue", "الإبلاغ عن تأخير / مشكلة")}</button>
+                  <div class="st-incident-form hidden" data-inc-form="${esc(a.id)}">
+                    <label class="st-field">
+                      <span>${tr("Issue type", "نوع المشكلة")}</span>
+                      <select data-inc-type="${esc(a.id)}">
+                        ${INCIDENT_TYPES.map(([k, en, ar]) => `<option value="${k}">${esc(tr(en, ar))}</option>`).join("")}
+                      </select>
+                    </label>
+                    <label class="st-field">
+                      <span>${tr("What happened? (ETA impact, help needed)", "ماذا حدث؟ (تأثيره على الوصول، المساعدة المطلوبة)")}</span>
+                      <textarea rows="2" maxlength="1200" data-inc-note="${esc(a.id)}"></textarea>
+                    </label>
+                    <p class="st-muted" style="margin:0;font-size:12px">${tr("SABIL Operations is alerted by email immediately with your GPS location. For emergencies, also call Ops.", "سيتم تنبيه عمليات سبيل بالبريد فوراً مع موقعك. في الحالات الطارئة اتصل بالعمليات أيضاً.")}</p>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                      <button type="button" class="st-btn st-btn-sm st-btn-danger" data-inc-send="${esc(a.id)}">${tr("Send alert to Ops", "إرسال التنبيه للعمليات")}</button>
+                      <a class="st-qa st-qa-call" href="tel:${OPS_PHONE}">📞 ${tr("Call Ops", "اتصل بالعمليات")}</a>
+                    </div>
+                  </div>
+                </div>`
+              : ""
+          }
         </article>`;
       })
       .join("");
@@ -391,15 +605,9 @@
         if (!message) return;
         btn.disabled = true;
         try {
-          const payload = { message, checkin_type: "field_update" };
-          if (state.gpsLastPos) {
-            payload.lat = state.gpsLastPos.lat;
-            payload.lng = state.gpsLastPos.lng;
-            payload.accuracy = state.gpsLastPos.accuracy;
-          }
           await api(`/staff-api/assignments/${id}/checkin`, {
             method: "POST",
-            body: JSON.stringify(payload),
+            body: JSON.stringify(gpsPayload({ message, checkin_type: "field_update" })),
           });
           inp.value = "";
           notify(tr("Field check-in logged!", "تم تسجيل التحديث الميداني!"));
@@ -411,17 +619,98 @@
         }
       })
     );
+
+    // One-tap milestones (bilingual message so the client hub reads well in both languages)
+    wrap.querySelectorAll("[data-ms-job]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const ms = MILESTONES.find((m) => m[0] === btn.dataset.msKey);
+        if (!ms) return;
+        btn.disabled = true;
+        try {
+          await postCheckin(btn.dataset.msJob, { message: `${ms[1]} · ${ms[2]}`, checkin_type: "milestone" });
+          notify(tr(`Milestone logged: ${ms[1]}`, `تم تسجيل المحطة: ${ms[2]}`));
+          await loadAllData();
+        } catch (err) {
+          notify(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      })
+    );
+
+    // Private field notes
+    wrap.querySelectorAll("[data-fn-save]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.fnSave;
+        const field_notes = wrap.querySelector(`[data-fn-input="${id}"]`).value;
+        btn.disabled = true;
+        try {
+          await api(`/staff-api/assignments/${id}`, { method: "PATCH", body: JSON.stringify({ field_notes }) });
+          const job = state.jobs.find((j) => j.id === id);
+          if (job) job.field_notes = field_notes;
+          notify(tr("Field notes saved.", "تم حفظ الملاحظات الميدانية."));
+        } catch (err) {
+          notify(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      })
+    );
+
+    // Incident / delay reporting
+    wrap.querySelectorAll("[data-inc-toggle]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        wrap.querySelector(`[data-inc-form="${btn.dataset.incToggle}"]`)?.classList.toggle("hidden");
+      })
+    );
+    wrap.querySelectorAll("[data-inc-send]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.incSend;
+        const type = INCIDENT_TYPES.find((t) => t[0] === wrap.querySelector(`[data-inc-type="${id}"]`).value) || INCIDENT_TYPES[4];
+        const note = wrap.querySelector(`[data-inc-note="${id}"]`).value.trim();
+        if (!confirm(tr("Send this incident alert to SABIL Operations now?", "هل تريد إرسال تنبيه المشكلة إلى عمليات سبيل الآن؟"))) return;
+        btn.disabled = true;
+        try {
+          await postCheckin(id, { message: `[${type[1]}] ${note || type[1]}`, checkin_type: "incident" });
+          notify(tr("Incident sent — Operations has been alerted.", "تم إرسال البلاغ وتنبيه العمليات."));
+          await loadAllData();
+        } catch (err) {
+          notify(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      })
+    );
   }
 
+  // ---------- Enquiries ----------
   function renderEnquiries() {
     const wrap = $("#stEnqList");
-    if (!state.enquiries.length) {
+    const all = state.enquiries;
+    mountToolbar("enq", "#stEnqList", {
+      placeholder: tr("Search name, email, phone, subject…", "ابحث بالاسم أو البريد أو الهاتف أو الموضوع…"),
+      chips: [["all", tr("All", "الكل"), all.length], ...ENQ_STATUSES.map(([v, en, ar]) => [v, tr(en, ar), all.filter((e) => e.status === v).length])],
+      active: state.enqStatus,
+      onChip: (v) => { state.enqStatus = v; renderEnquiries(); },
+      onSearch: () => renderEnquiries(),
+    });
+    if (!all.length) {
       wrap.innerHTML = `<div class="st-empty">${tr("No enquiries in your assigned division queue.", "لا توجد استفسارات في قطاعك حالياً.")}</div>`;
       return;
     }
-    wrap.innerHTML = state.enquiries
-      .map(
-        (e) => `<article class="st-card">
+    const items = all.filter(
+      (e) => (state.enqStatus === "all" || e.status === state.enqStatus) && matchesSearch("enq", [e.full_name, e.email, e.phone, e.subject, e.message, e.division_name, e.assigned_to])
+    );
+    if (!items.length) {
+      wrap.innerHTML = `<div class="st-empty">${tr("No enquiries match this filter.", "لا توجد استفسارات مطابقة لهذا الفلتر.")}</div>`;
+      return;
+    }
+    wrap.innerHTML = items
+      .map((e) => {
+        const msg = e.message || "";
+        const long = msg.length > 600;
+        const stPair = (ENQ_STATUSES.find((s) => s[0] === e.status) || [e.status, e.status, e.status]).slice(1);
+        return `<article class="st-card">
           <div class="st-card-head">
             <div>
               <div class="st-kicker">${esc(e.division_name || "SABIL")} · ${esc((e.created_at || "").slice(0, 10))}</div>
@@ -432,9 +721,18 @@
                 ${e.assigned_to ? `<span class="st-chip st-chip-link">${tr("Handled by", "المسؤول")}: ${esc(e.assigned_to)}</span>` : ""}
               </div>
             </div>
-            <span class="st-badge st-badge-${esc(e.status)}">${esc(e.status.replace(/_/g, " "))}</span>
+            <span class="st-badge st-badge-${esc(e.status)}">${esc(tr(stPair[0], stPair[1]))}</span>
           </div>
-          <p class="st-muted" style="white-space:pre-line">${esc((e.message || "").slice(0, 600))}</p>
+          <div class="st-quick-actions">${contactLinks({ phone: e.phone, email: e.email, name: e.subject || "Enquiry" })}</div>
+          <div class="st-brief">
+            <p class="st-muted" style="white-space:pre-line" data-brief-short="${esc(e.id)}">${esc(long ? msg.slice(0, 600) + "…" : msg)}</p>
+            ${
+              long
+                ? `<p class="st-muted hidden" style="white-space:pre-line" data-brief-full="${esc(e.id)}">${esc(msg)}</p>
+                   <button type="button" class="st-link-btn" data-brief-toggle="${esc(e.id)}">${tr("Read full brief ▾", "عرض التفاصيل كاملة ▾")}</button>`
+                : ""
+            }
+          </div>
           <div class="st-inline-form">
             <label class="st-field">
               <span>${tr("Status", "الحالة")}</span>
@@ -450,9 +748,21 @@
               <textarea rows="2" data-enq-notes="${esc(e.id)}">${esc(e.internal_notes || "")}</textarea>
             </label>
           </div>
-        </article>`
-      )
+        </article>`;
+      })
       .join("");
+
+    wrap.querySelectorAll("[data-brief-toggle]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.briefToggle;
+        const full = wrap.querySelector(`[data-brief-full="${id}"]`);
+        const short = wrap.querySelector(`[data-brief-short="${id}"]`);
+        const open = full.classList.contains("hidden");
+        full.classList.toggle("hidden", !open);
+        short.classList.toggle("hidden", open);
+        btn.textContent = open ? tr("Show less ▴", "عرض أقل ▴") : tr("Read full brief ▾", "عرض التفاصيل كاملة ▾");
+      })
+    );
 
     wrap.querySelectorAll("[data-enq-save]").forEach((btn) =>
       btn.addEventListener("click", async () => {
@@ -476,15 +786,43 @@
     );
   }
 
+  // ---------- eVisa ----------
+  function evisaLabel(st) {
+    const p = EVISA_STATUSES.find((s) => s[0] === st);
+    return p ? tr(p[1], p[2]) : String(st || "").replace(/_/g, " ");
+  }
   function renderEvisa() {
     const wrap = $("#stEvisaList");
-    if (!state.evisa.length) {
+    const all = state.evisa;
+    const OPEN = (a) => !["approved", "rejected", "withdrawn"].includes(a.status);
+    mountToolbar("evisa", "#stEvisaList", {
+      placeholder: tr("Search applicant, nationality, ref…", "ابحث بمقدم الطلب أو الجنسية أو المرجع…"),
+      chips: [
+        ["open", tr("Open", "المفتوحة"), all.filter(OPEN).length],
+        ["all", tr("All", "الكل"), all.length],
+        ...EVISA_STATUSES.filter(([v]) => all.some((a) => a.status === v)).map(([v, en, ar]) => [v, tr(en, ar), all.filter((a) => a.status === v).length]),
+      ],
+      active: state.evStatus,
+      onChip: (v) => { state.evStatus = v; renderEvisa(); },
+      onSearch: () => renderEvisa(),
+    });
+    if (!all.length) {
       wrap.innerHTML = `<div class="st-empty">${tr("No eVisa applications found.", "لا توجد طلبات تأشيرة إلكترونية حالياً.")}</div>`;
       return;
     }
-    wrap.innerHTML = state.evisa
-      .map(
-        (a) => `<article class="st-card">
+    const items = all.filter((a) => {
+      if (state.evStatus === "open" && !OPEN(a)) return false;
+      if (!["open", "all"].includes(state.evStatus) && a.status !== state.evStatus) return false;
+      return matchesSearch("evisa", [a.application_number, a.full_name, a.email, a.phone, a.nationality, a.country_of_residence, a.travel_purpose, a.authority_reference, a.entry_point]);
+    });
+    if (!items.length) {
+      wrap.innerHTML = `<div class="st-empty">${tr("No applications match this filter.", "لا توجد طلبات مطابقة لهذا الفلتر.")}</div>`;
+      return;
+    }
+    wrap.innerHTML = items
+      .map((a) => {
+        const evs = Array.isArray(a.events) ? a.events : [];
+        return `<article class="st-card">
           <div class="st-card-head">
             <div>
               <div class="st-kicker">${esc(a.application_number)} · ${esc(a.travel_purpose || "")}</div>
@@ -494,10 +832,30 @@
                 ${a.intended_arrival_date ? `<span class="st-chip">📅 ${esc(a.intended_arrival_date)} → ${esc(a.intended_departure_date || "")}</span>` : ""}
                 ${a.entry_point ? `<span class="st-chip">✈️ ${esc(a.entry_point)}</span>` : ""}
                 ${a.email ? `<span class="st-chip" dir="ltr">${esc(a.email)}</span>` : ""}
+                ${a.phone ? `<span class="st-chip" dir="ltr">${esc(a.phone)}</span>` : ""}
               </div>
             </div>
-            <span class="st-badge st-badge-${esc(a.status)}">${esc(a.status.replace(/_/g, " "))}</span>
+            <span class="st-badge st-badge-${esc(a.status)}">${esc(evisaLabel(a.status))}</span>
           </div>
+          <div class="st-quick-actions">${contactLinks({ phone: a.phone, email: a.email, name: a.application_number })}</div>
+          ${
+            evs.length
+              ? `<div class="st-section-box">
+                  <div class="st-section-title">${tr("Recent timeline", "آخر التحديثات")}</div>
+                  <ul class="st-timeline">
+                    ${evs
+                      .map(
+                        (ev) => `<li>
+                          <div><strong>${esc(ev.new_status ? evisaLabel(ev.new_status) : String(ev.event_type || "").replace(/_/g, " "))}</strong>${ev.visible_to_customer ? "" : ` <span class="st-chip" style="padding:1px 6px;font-size:10px">${tr("internal", "داخلي")}</span>`}</div>
+                          ${ev.message ? `<div class="st-muted">${esc(ev.message)}</div>` : ""}
+                          <small dir="ltr">${esc((ev.created_at || "").slice(0, 16).replace("T", " "))}${ev.created_by ? " · " + esc(ev.created_by) : ""}</small>
+                        </li>`
+                      )
+                      .join("")}
+                  </ul>
+                </div>`
+              : ""
+          }
           <div class="st-inline-form">
             <label class="st-field">
               <span>${tr("New eVisa status", "الحالة الجديدة")}</span>
@@ -513,6 +871,10 @@
               <span>${tr("Customer-visible timeline update", "رسالة تحديث تظهر للعميل في /evisa")}</span>
               <input type="text" data-ev-msg="${esc(a.id)}" placeholder="${tr("e.g. Sponsorship letter prepared; awaiting passport scan…", "مثلاً: تم تجهيز خطاب الكفالة وبانتظار نسخة الجواز…")}"/>
             </label>
+            <label class="st-field st-wide">
+              <span>${tr("Internal notes (staff & Admin only)", "ملاحظات داخلية (للموظفين والإدارة فقط)")}</span>
+              <textarea rows="2" data-ev-notes="${esc(a.id)}" maxlength="3000">${esc(a.internal_notes || "")}</textarea>
+            </label>
             <label class="st-checkbox-line st-wide">
               <input type="checkbox" data-ev-mail="${esc(a.id)}"/>
               <span>${tr("Also notify applicant by email via SABIL Gmail", "إرسال إشعار بالبريد الإلكتروني لمقدم الطلب أيضاً")}</span>
@@ -523,8 +885,8 @@
             </div>
             <div class="st-wide hidden" data-ev-docs-box="${esc(a.id)}" style="margin-top:6px;padding:10px;border:1px solid #d7e1dc;border-radius:8px;background:#f8faf9;font-size:13px"></div>
           </div>
-        </article>`
-      )
+        </article>`;
+      })
       .join("");
 
     wrap.querySelectorAll("[data-ev-docs]").forEach((btn) =>
@@ -568,12 +930,13 @@
         const status = wrap.querySelector(`[data-ev-status="${id}"]`).value;
         const authority_reference = wrap.querySelector(`[data-ev-ref="${id}"]`).value.trim();
         const message = wrap.querySelector(`[data-ev-msg="${id}"]`).value.trim();
+        const internal_notes = wrap.querySelector(`[data-ev-notes="${id}"]`).value;
         const send_email = wrap.querySelector(`[data-ev-mail="${id}"]`).checked;
         btn.disabled = true;
         try {
           const out = await api(`/staff-api/evisa/${id}`, {
             method: "PATCH",
-            body: JSON.stringify({ status, authority_reference, message, send_email, visible_to_customer: true }),
+            body: JSON.stringify({ status, authority_reference, message, internal_notes, send_email, visible_to_customer: true }),
           });
           notify(
             out.email_sent
@@ -590,40 +953,75 @@
     );
   }
 
-  function renderEquipment() {
-    const fWrap = $("#stEqFilters");
-    const wrap = $("#stEqList");
-    if (!wrap) return;
+  // ---------- Smart multi-unit stock logic ----------
+  // A status button moves ONE unit (e.g. 1 of 3 cameras goes On Shoot) instead of zeroing the whole stock.
+  function smartStock(item, next, outKey) {
+    const total = Math.max(1, Number(item.quantity_total) || 1);
+    const avail = Math.max(0, Math.min(total, Number(item.quantity_available) || 0));
+    const derive = (q, zeroStatus) => (q === 0 ? zeroStatus : q < total ? "limited" : "available");
+    if (next === "available") return { status: "available", qty: total };
+    if (next === "limited") {
+      let q = Math.max(1, avail);
+      if (q >= total && total > 1) q = total - 1;
+      return { status: "limited", qty: q };
+    }
+    // outKey (on_shoot / on_trip) or maintenance: one unit leaves the available pool
+    const q = Math.max(0, avail - 1);
+    return { status: derive(q, next), qty: q };
+  }
+  function smartDelta(item, delta, outKey) {
+    const total = Math.max(1, Number(item.quantity_total) || 1);
+    const q = Math.max(0, Math.min(total, (Number(item.quantity_available) || 0) + delta));
+    const cur = item.availability_status;
+    const status = q === 0 ? (cur === outKey || cur === "maintenance" ? cur : outKey) : q < total ? "limited" : "available";
+    return { status, qty: q };
+  }
+  function stockToast(item, label) {
+    return tr(
+      `${label}: ${item.quantity_available}/${item.quantity_total} available — synced live.`,
+      `${label}: المتاح ${item.quantity_available}/${item.quantity_total} — تمت المزامنة مباشرة.`
+    );
+  }
 
-    const cats = EQ_CATS.filter(([id]) => id === "all" || state.equipment.some((x) => x.category === id));
+  function renderStockSection(cfg) {
+    const { key, filtersSel, listSel, items: allItems, cats, statusMap, outKey, filterKey, apiPath, dataAttr, kickerFn, emptyCat, searchPh, renderSelf } = cfg;
+    const fWrap = $(filtersSel);
+    const wrap = $(listSel);
+    if (!wrap) return;
+    mountToolbar(key, listSel, { placeholder: searchPh, chips: [], onSearch: renderSelf });
+
+    const visCats = cats.filter(([id]) => id === "all" || allItems.some((x) => x.category === id));
     if (fWrap) {
-      fWrap.innerHTML = cats
+      fWrap.innerHTML = visCats
         .map(([id, en, ar]) => {
-          const cnt = id === "all" ? state.equipment.length : state.equipment.filter((x) => x.category === id).length;
-          return `<button type="button" class="st-step-btn ${state.eqFilter === id ? "active" : ""}" data-eq-cat="${id}">${esc(tr(en, ar))} (${cnt})</button>`;
+          const cnt = id === "all" ? allItems.length : allItems.filter((x) => x.category === id).length;
+          return `<button type="button" class="st-step-btn ${state[filterKey] === id ? "active" : ""}" data-${dataAttr}-cat="${id}">${esc(tr(en, ar))} (${cnt})</button>`;
         })
         .join("");
-      fWrap.querySelectorAll("[data-eq-cat]").forEach((b) =>
+      fWrap.querySelectorAll(`[data-${dataAttr}-cat]`).forEach((b) =>
         b.addEventListener("click", () => {
-          state.eqFilter = b.dataset.eqCat;
-          renderEquipment();
+          state[filterKey] = b.getAttribute(`data-${dataAttr}-cat`);
+          renderSelf();
         })
       );
     }
 
-    const items = state.equipment.filter((x) => state.eqFilter === "all" || x.category === state.eqFilter);
+    const items = allItems.filter(
+      (x) =>
+        (state[filterKey] === "all" || x.category === state[filterKey]) &&
+        matchesSearch(key, [x.sku, x.brand, x.name_en, x.name_ar, x.specs_en, x.specs_ar, x.category, x.drivetrain])
+    );
     if (!items.length) {
-      wrap.innerHTML = `<div class="st-empty">${tr("No equipment items in this category.", "لا توجد معدات في هذه الفئة.")}</div>`;
+      wrap.innerHTML = `<div class="st-empty">${emptyCat}</div>`;
       return;
     }
-
     wrap.innerHTML = items
       .map((it) => {
-        const stPair = EQ_STATUS_MAP[it.availability_status] || [it.availability_status, it.availability_status];
+        const stPair = statusMap[it.availability_status] || [it.availability_status, it.availability_status];
         return `<article class="st-card">
           <div class="st-card-head">
             <div>
-              <div class="st-kicker" dir="ltr">${esc(it.sku)} · ${esc(it.brand || it.category)}</div>
+              <div class="st-kicker" dir="ltr">${kickerFn(it)}</div>
               <h3>${esc(tr(it.name_en, it.name_ar || it.name_en))}</h3>
               <p class="st-muted" style="margin:4px 0 0">${esc(tr(it.specs_en, it.specs_ar || it.specs_en))}</p>
             </div>
@@ -631,185 +1029,94 @@
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px">
             <div class="st-status-steps">
-              ${Object.entries(EQ_STATUS_MAP)
+              ${Object.entries(statusMap)
                 .map(
-                  ([key, [en, ar]]) =>
-                    `<button type="button" class="st-step-btn ${it.availability_status === key ? "active" : ""}" data-st-eq-status="${esc(it.id)}" data-next="${key}">${esc(tr(en, ar))}</button>`
+                  ([k, [en, ar]]) =>
+                    `<button type="button" class="st-step-btn ${it.availability_status === k ? "active" : ""}" data-stk-status="${esc(it.id)}" data-next="${k}" title="${
+                      k === outKey || k === "maintenance" ? esc(tr("Moves one unit out of available stock", "ينقل وحدة واحدة من المخزون المتاح")) : ""
+                    }">${esc(tr(en, ar))}</button>`
                 )
                 .join("")}
             </div>
             <div style="display:flex;align-items:center;gap:6px">
               <span class="st-muted" style="font-size:12px">${tr("Available", "المتاح")}:</span>
-              <button type="button" class="st-step-btn" data-st-eq-qty="${esc(it.id)}" data-delta="-1" style="padding:4px 10px">−</button>
-              <strong style="min-width:34px;text-align:center">${it.quantity_available}/${it.quantity_total}</strong>
-              <button type="button" class="st-step-btn" data-st-eq-qty="${esc(it.id)}" data-delta="1" style="padding:4px 10px">+</button>
+              <button type="button" class="st-step-btn" data-stk-qty="${esc(it.id)}" data-delta="-1" style="padding:4px 10px" aria-label="-1">−</button>
+              <strong style="min-width:34px;text-align:center" dir="ltr">${it.quantity_available}/${it.quantity_total}</strong>
+              <button type="button" class="st-step-btn" data-stk-qty="${esc(it.id)}" data-delta="1" style="padding:4px 10px" aria-label="+1">+</button>
             </div>
           </div>
         </article>`;
       })
       .join("");
 
-    wrap.querySelectorAll("[data-st-eq-status]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        const id = btn.dataset.stEqStatus;
-        const nextStatus = btn.dataset.next;
-        const item = state.equipment.find((x) => x.id === id);
-        if (!item) return;
-        const nextQty = nextStatus === "on_shoot" || nextStatus === "maintenance" ? 0 : Math.max(1, item.quantity_available || item.quantity_total || 1);
-        btn.disabled = true;
-        try {
-          const out = await api(`/staff-api/equipment/${id}`, {
-            method: "PATCH",
-            body: JSON.stringify({ availability_status: nextStatus, quantity_available: nextQty }),
-          });
-          item.availability_status = out.availability_status;
-          item.quantity_available = out.quantity_available;
-          notify(tr("Equipment status synced live to website!", "تمت مزامنة حالة المعدة مع الموقع فوراً!"));
-          renderEquipment();
-        } catch (err) {
-          notify(err.message);
-        } finally {
-          btn.disabled = false;
-        }
+    const send = async (btn, item, plan) => {
+      btn.disabled = true;
+      try {
+        const out = await api(`${apiPath}/${item.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ availability_status: plan.status, quantity_available: plan.qty }),
+        });
+        item.availability_status = out.availability_status;
+        item.quantity_available = out.quantity_available;
+        const sp = statusMap[item.availability_status] || [item.availability_status, item.availability_status];
+        notify(stockToast(item, tr(sp[0], sp[1])));
+        renderSelf();
+      } catch (err) {
+        notify(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    wrap.querySelectorAll("[data-stk-status]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const item = allItems.find((x) => x.id === btn.dataset.stkStatus);
+        if (item) send(btn, item, smartStock(item, btn.dataset.next, outKey));
       })
     );
-
-    wrap.querySelectorAll("[data-st-eq-qty]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        const id = btn.dataset.stEqQty;
-        const delta = Number(btn.dataset.delta);
-        const item = state.equipment.find((x) => x.id === id);
-        if (!item) return;
-        const nextQty = Math.max(0, Math.min(Number(item.quantity_total) || 99, Number(item.quantity_available) + delta));
-        const nextStatus = nextQty === 0 ? "on_shoot" : item.availability_status === "on_shoot" || item.availability_status === "maintenance" ? "available" : item.availability_status;
-        btn.disabled = true;
-        try {
-          const out = await api(`/staff-api/equipment/${id}`, {
-            method: "PATCH",
-            body: JSON.stringify({ availability_status: nextStatus, quantity_available: nextQty }),
-          });
-          item.availability_status = out.availability_status;
-          item.quantity_available = out.quantity_available;
-          notify(tr("Stock count synced live!", "تم تحديث الكمية المتاحة مباشرة!"));
-          renderEquipment();
-        } catch (err) {
-          notify(err.message);
-        } finally {
-          btn.disabled = false;
-        }
+    wrap.querySelectorAll("[data-stk-qty]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const item = allItems.find((x) => x.id === btn.dataset.stkQty);
+        if (item) send(btn, item, smartDelta(item, Number(btn.dataset.delta), outKey));
       })
     );
   }
 
+  function renderEquipment() {
+    renderStockSection({
+      key: "eq",
+      filtersSel: "#stEqFilters",
+      listSel: "#stEqList",
+      items: state.equipment,
+      cats: EQ_CATS,
+      statusMap: EQ_STATUS_MAP,
+      outKey: "on_shoot",
+      filterKey: "eqFilter",
+      apiPath: "/staff-api/equipment",
+      dataAttr: "eq",
+      kickerFn: (it) => `${esc(it.sku)} · ${esc(it.brand || it.category)}`,
+      emptyCat: tr("No equipment items match this filter.", "لا توجد معدات مطابقة لهذا الفلتر."),
+      searchPh: tr("Search gear by name, SKU, brand…", "ابحث عن المعدات بالاسم أو الرمز أو العلامة…"),
+      renderSelf: renderEquipment,
+    });
+  }
+
   function renderFleet() {
-    const fWrap = $("#stFleetFilters");
-    const wrap = $("#stFleetList");
-    if (!wrap) return;
-
-    const cats = VEH_CATS.filter(([id]) => id === "all" || state.fleet.some((x) => x.category === id));
-    if (fWrap) {
-      fWrap.innerHTML = cats
-        .map(([id, en, ar]) => {
-          const cnt = id === "all" ? state.fleet.length : state.fleet.filter((x) => x.category === id).length;
-          return `<button type="button" class="st-step-btn ${state.fleetFilter === id ? "active" : ""}" data-fl-cat="${id}">${esc(tr(en, ar))} (${cnt})</button>`;
-        })
-        .join("");
-      fWrap.querySelectorAll("[data-fl-cat]").forEach((b) =>
-        b.addEventListener("click", () => {
-          state.fleetFilter = b.dataset.flCat;
-          renderFleet();
-        })
-      );
-    }
-
-    const items = state.fleet.filter((x) => state.fleetFilter === "all" || x.category === state.fleetFilter);
-    if (!items.length) {
-      wrap.innerHTML = `<div class="st-empty">${tr("No vehicles in this category.", "لا توجد مركبات في هذه الفئة.")}</div>`;
-      return;
-    }
-
-    wrap.innerHTML = items
-      .map((it) => {
-        const stPair = VEH_STATUS_MAP[it.availability_status] || [it.availability_status, it.availability_status];
-        return `<article class="st-card">
-          <div class="st-card-head">
-            <div>
-              <div class="st-kicker" dir="ltr">${esc(it.sku)} · ${it.seats} seats · ${esc(it.drivetrain)}</div>
-              <h3>${esc(tr(it.name_en, it.name_ar || it.name_en))}</h3>
-              <p class="st-muted" style="margin:4px 0 0">${esc(tr(it.specs_en, it.specs_ar || it.specs_en))}</p>
-            </div>
-            <span class="st-badge st-badge-${it.availability_status === "available" ? "completed" : it.availability_status === "limited" ? "in_progress" : "cancelled"}">${esc(tr(stPair[0], stPair[1]))}</span>
-          </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px">
-            <div class="st-status-steps">
-              ${Object.entries(VEH_STATUS_MAP)
-                .map(
-                  ([key, [en, ar]]) =>
-                    `<button type="button" class="st-step-btn ${it.availability_status === key ? "active" : ""}" data-st-veh-status="${esc(it.id)}" data-next="${key}">${esc(tr(en, ar))}</button>`
-                )
-                .join("")}
-            </div>
-            <div style="display:flex;align-items:center;gap:6px">
-              <span class="st-muted" style="font-size:12px">${tr("Available", "المتاح")}:</span>
-              <button type="button" class="st-step-btn" data-st-veh-qty="${esc(it.id)}" data-delta="-1" style="padding:4px 10px">−</button>
-              <strong style="min-width:34px;text-align:center">${it.quantity_available}/${it.quantity_total}</strong>
-              <button type="button" class="st-step-btn" data-st-veh-qty="${esc(it.id)}" data-delta="1" style="padding:4px 10px">+</button>
-            </div>
-          </div>
-        </article>`;
-      })
-      .join("");
-
-    wrap.querySelectorAll("[data-st-veh-status]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        const id = btn.dataset.stVehStatus;
-        const nextStatus = btn.dataset.next;
-        const item = state.fleet.find((x) => x.id === id);
-        if (!item) return;
-        const nextQty = nextStatus === "on_trip" || nextStatus === "maintenance" ? 0 : Math.max(1, item.quantity_available || item.quantity_total || 1);
-        btn.disabled = true;
-        try {
-          const out = await api(`/staff-api/vehicles/${id}`, {
-            method: "PATCH",
-            body: JSON.stringify({ availability_status: nextStatus, quantity_available: nextQty }),
-          });
-          item.availability_status = out.availability_status;
-          item.quantity_available = out.quantity_available;
-          notify(tr("Vehicle status synced live to /mobility!", "تمت مزامنة حالة المركبة مع الموقع فوراً!"));
-          renderFleet();
-        } catch (err) {
-          notify(err.message);
-        } finally {
-          btn.disabled = false;
-        }
-      })
-    );
-
-    wrap.querySelectorAll("[data-st-veh-qty]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        const id = btn.dataset.stVehQty;
-        const delta = Number(btn.dataset.delta);
-        const item = state.fleet.find((x) => x.id === id);
-        if (!item) return;
-        const nextQty = Math.max(0, Math.min(Number(item.quantity_total) || 99, Number(item.quantity_available) + delta));
-        const nextStatus = nextQty === 0 ? "on_trip" : item.availability_status === "on_trip" || item.availability_status === "maintenance" ? "available" : item.availability_status;
-        btn.disabled = true;
-        try {
-          const out = await api(`/staff-api/vehicles/${id}`, {
-            method: "PATCH",
-            body: JSON.stringify({ availability_status: nextStatus, quantity_available: nextQty }),
-          });
-          item.availability_status = out.availability_status;
-          item.quantity_available = out.quantity_available;
-          notify(tr("Fleet count synced live!", "تم تحديث عدد المركبات المتاحة مباشرة!"));
-          renderFleet();
-        } catch (err) {
-          notify(err.message);
-        } finally {
-          btn.disabled = false;
-        }
-      })
-    );
+    renderStockSection({
+      key: "fleet",
+      filtersSel: "#stFleetFilters",
+      listSel: "#stFleetList",
+      items: state.fleet,
+      cats: VEH_CATS,
+      statusMap: VEH_STATUS_MAP,
+      outKey: "on_trip",
+      filterKey: "fleetFilter",
+      apiPath: "/staff-api/vehicles",
+      dataAttr: "fl",
+      kickerFn: (it) => `${esc(it.sku)} · ${esc(it.seats)} ${tr("seats", "مقاعد")} · ${esc(it.drivetrain)}`,
+      emptyCat: tr("No vehicles match this filter.", "لا توجد مركبات مطابقة لهذا الفلتر."),
+      searchPh: tr("Search vehicles by name, SKU…", "ابحث عن المركبات بالاسم أو الرمز…"),
+      renderSelf: renderFleet,
+    });
   }
 
   async function readBatteryPct() {
@@ -874,8 +1181,13 @@
 
   async function requestWakeLock() {
     if (!state.gpsKeepAwake || !("wakeLock" in navigator)) return;
+    if (state.gpsWakeLock && !state.gpsWakeLock.released) return;
     try {
-      state.gpsWakeLock = await navigator.wakeLock.request("screen");
+      const lock = await navigator.wakeLock.request("screen");
+      state.gpsWakeLock = lock;
+      lock.addEventListener("release", () => {
+        if (state.gpsWakeLock === lock) state.gpsWakeLock = null;
+      });
     } catch {}
   }
 
@@ -887,6 +1199,14 @@
       }
     } catch {}
   }
+
+  // Browsers drop the screen Wake Lock whenever the tab is hidden or the screen turns off.
+  // Re-acquire it automatically when the worker returns to the portal while live GPS is running.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && state.gpsWatchId !== null && state.gpsKeepAwake) {
+      requestWakeLock();
+    }
+  });
 
   async function startWebGps() {
     if (!("geolocation" in navigator)) {
@@ -1249,13 +1569,13 @@
       $("#stLoginScreen").classList.add("hidden");
       $("#stWorkspace").classList.remove("hidden");
       $("#stRefreshBtn").classList.remove("hidden");
-      $("#stLogoutBtn").classList.remove("hidden");
+      $("#stLogoutBtn").classList.remove("hidden"); $("#stOpsBar").classList.remove("hidden");
       showTab(state.tab);
     } catch {
       $("#stWorkspace").classList.add("hidden");
       $("#stLoginScreen").classList.remove("hidden");
       $("#stRefreshBtn").classList.add("hidden");
-      $("#stLogoutBtn").classList.add("hidden");
+      $("#stLogoutBtn").classList.add("hidden"); $("#stOpsBar").classList.add("hidden");
     }
   }
 
@@ -1283,7 +1603,7 @@
     $("#stWorkspace").classList.add("hidden");
     $("#stLoginScreen").classList.remove("hidden");
     $("#stRefreshBtn").classList.add("hidden");
-    $("#stLogoutBtn").classList.add("hidden");
+    $("#stLogoutBtn").classList.add("hidden"); $("#stOpsBar").classList.add("hidden");
     notify(tr("Signed out.", "تم تسجيل الخروج."));
   });
 
