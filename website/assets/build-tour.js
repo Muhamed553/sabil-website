@@ -369,6 +369,7 @@
         const stop = state.stops.find((x) => x.id === site.id);
         const picked = !!stop;
         const reg = regionById(site.region);
+        const signedIn = canViewPrices();
         const actsHtml =
           picked && site.activities && site.activities.length
             ? `<div class="tb-pick-acts">
@@ -376,11 +377,12 @@
                 ${site.activities
                   .map((a) => {
                     const checked = stop.activities.includes(a.id);
+                    const priceTag = signedIn && (a.price_en || a.price_ar) ? ` · <b>${esc(tr(a.price_en || a.price_ar, a.price_ar || a.price_en))}</b>` : "";
                     return `<label class="tb-act-check"><input type="checkbox" data-act-site="${esc(site.id)}" data-act-id="${esc(
                       a.id
                     )}" ${checked ? "checked" : ""}/><span>${esc(tr(a.title_en, a.title_ar))} <small>(${esc(
                       a.duration
-                    )})</small></span></label>`;
+                    )}${priceTag})</small></span></label>`;
                   })
                   .join("")}
               </div>`
@@ -772,6 +774,7 @@
                   const qty = R.selectedVehicles[v.id] || 0;
                   const title = tr(v.name_en, v.name_ar || v.name_en);
                   const avail = (v.availability_status === "available" || v.availability_status === "limited") && Number(v.quantity_available) > 0;
+                  const rateTxt = fmtRentalRate(v);
                   return `<div class="tbr-card ${qty > 0 ? "is-picked" : ""}">
                     <div class="tbr-veh-img">
                       <img src="${esc(getVehImg(v))}" alt="${esc(title)}" loading="lazy"/>
@@ -784,6 +787,7 @@
                         <span>${ar ? `${v.seats} مقاعد` : `${v.seats} seats`}</span>
                         <span dir="ltr">${esc(v.drivetrain)}</span>
                         <span>${Number(v.self_drive_allowed) === 1 ? tr("Self-drive / Driver", "ذاتية / سائق") : tr("Driver only", "بسائق فقط")}</span>
+                        ${rateTxt ? `<span style="background:#fdf6e3;color:#7a500c;font-weight:800">${esc(rateTxt)}</span>` : ""}
                       </div>
                       <div class="tbr-card-foot">
                         ${
@@ -859,6 +863,7 @@
                   const qty = R.selectedEquipment[e.id] || 0;
                   const title = tr(e.name_en, e.name_ar || e.name_en);
                   const avail = (e.availability_status === "available" || e.availability_status === "limited") && Number(e.quantity_available) > 0;
+                  const rateTxt = fmtRentalRate(e);
                   return `<div class="tbr-card ${qty > 0 ? "is-picked" : ""}">
                     <div class="tbr-veh-img">
                       <img src="${esc(getEqImg(e))}" alt="${esc(title)}" loading="lazy" width="960" height="640"/>
@@ -868,6 +873,7 @@
                     <div class="tbr-card-body">
                       <h4>${esc(title)}</h4>
                       <p class="tbr-eq-spec">${esc(tr(e.specs_en, e.specs_ar || e.specs_en))}</p>
+                      ${rateTxt ? `<div class="tbr-meta"><span style="background:#fdf6e3;color:#7a500c;font-weight:800">${esc(rateTxt)}</span></div>` : ""}
                       ${e.requires_permit ? `<div class="tbr-eq-flag">${tr("Permit &amp; certified operator required", "يتطلب تصريحاً ومشغّلاً معتمداً")}</div>` : ""}
                       <div class="tbr-card-foot">
                         ${
@@ -1071,18 +1077,36 @@
     );
   }
 
+  function canViewPrices() {
+    return !!(window.SabilAuth?.isSignedIn?.() || state.rentals.pricesVisible);
+  }
+
+  function fmtRentalRate(item) {
+    if (!canViewPrices()) return "";
+    if (!item || !item.show_price || !Number(item.daily_rate_minor)) return "";
+    const amt = (Number(item.daily_rate_minor) / 100).toLocaleString(isAr() ? "ar-LY" : "en-US", {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    });
+    const cur = item.currency || "LYD";
+    return isAr() ? `${amt} ${cur} / يوم` : `${amt} ${cur} / day`;
+  }
+
   async function loadLiveRentals() {
     state.rentals.loading = true;
     renderRentalsPanel();
+    const prevVis = !!state.rentals.pricesVisible;
     try {
       const [vr, er] = await Promise.all([
-        fetch(API + "/api/vehicles").then((r) => r.json()).catch(() => ({ items: [] })),
-        fetch(API + "/api/equipment").then((r) => r.json()).catch(() => ({ items: [] })),
+        fetch(API + "/api/vehicles", { credentials: "include" }).then((r) => r.json()).catch(() => ({ items: [] })),
+        fetch(API + "/api/equipment", { credentials: "include" }).then((r) => r.json()).catch(() => ({ items: [] })),
       ]);
       state.rentals.vehicles = Array.isArray(vr.items) ? vr.items : [];
       state.rentals.equipment = Array.isArray(er.items) ? er.items : [];
+      state.rentals.pricesVisible = !!(vr.pricesVisible || er.pricesVisible);
     } catch {}
     state.rentals.loading = false;
+    if (!!state.rentals.pricesVisible !== prevVis) renderSitePicker();
     renderRentalsPanel();
     renderRentalsSummary();
   }
@@ -1449,8 +1473,17 @@
   const today = new Date().toISOString().slice(0, 10);
   if (byId("tbStartDate")) byId("tbStartDate").min = today;
 
+  let lastTbSignedIn = !!window.SabilAuth?.isSignedIn?.();
   window.addEventListener("sabil:lang-changed", renderAll);
-  window.addEventListener("sabil:auth-changed", prefillFromAccount);
+  window.addEventListener("sabil:auth-changed", () => {
+    prefillFromAccount();
+    const nowSignedIn = !!window.SabilAuth?.isSignedIn?.();
+    if (nowSignedIn !== lastTbSignedIn) {
+      lastTbSignedIn = nowSignedIn;
+      renderSitePicker();
+      loadLiveRentals();
+    }
+  });
 
   loadInitialStops();
   renderAll();

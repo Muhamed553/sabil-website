@@ -919,7 +919,7 @@
     state.error = "";
     render();
     try {
-      const resp = await fetch(`${API_BASE}/api/equipment`);
+      const resp = await fetch(`${API_BASE}/api/equipment`, { credentials: "include" });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.error || "Failed to load equipment");
       state.items = Array.isArray(data.items) ? data.items : [];
@@ -932,17 +932,24 @@
     }
   };
 
+  let lastAuthSignedIn = !!window.SabilAuth?.isSignedIn?.();
   const syncAuthPrefill = () => {
+    const nowSignedIn = !!window.SabilAuth?.isSignedIn?.();
     const u = window.SabilAuth?.getUser?.();
-    if (!u || !u.id) return;
-    let dirty = false;
-    if (!state.name && u.fullName) { state.name = u.fullName; dirty = true; }
-    if (!state.contact && u.email) { state.contact = u.email; dirty = true; }
-    if (dirty) {
-      const nEl = root.querySelector("#mcName");
-      const cEl = root.querySelector("#mcContact");
-      if (nEl && !nEl.value) nEl.value = state.name;
-      if (cEl && !cEl.value) cEl.value = state.contact;
+    if (u && u.id) {
+      let dirty = false;
+      if (!state.name && u.fullName) { state.name = u.fullName; dirty = true; }
+      if (!state.contact && u.email) { state.contact = u.email; dirty = true; }
+      if (dirty) {
+        const nEl = root.querySelector("#mcName");
+        const cEl = root.querySelector("#mcContact");
+        if (nEl && !nEl.value) nEl.value = state.name;
+        if (cEl && !cEl.value) cEl.value = state.contact;
+      }
+    }
+    if (nowSignedIn !== lastAuthSignedIn) {
+      lastAuthSignedIn = nowSignedIn;
+      loadCatalog();
     }
   };
   window.addEventListener("sabil:auth-changed", syncAuthPrefill);

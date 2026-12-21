@@ -477,8 +477,10 @@ const EQ_STATUSES=['available','limited','on_shoot','maintenance'];
 const staffCanEquipment=st=>!!st&&(st.role==='coordinator'||staffDivs(st).includes('all')||staffDivs(st).includes('media-equipment'));
 if(u.pathname==='/api/equipment'&&req.method==='GET'){
   try{
+    const canSeePrices=!!(await customerSession(req,env)||await valid(req,env)||await staffSession(req,env));
     const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,requires_permit,requires_operator,image_url,sort_order FROM media_equipment WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
-    return res({items:out.results||[]});
+    const items=(out.results||[]).map(it=>canSeePrices?it:{...it,daily_rate_minor:null,show_price:0});
+    return res({items,pricesVisible:canSeePrices});
   }catch(e){console.error(e);return res({error:'Could not load equipment catalog.'},500)}
 }
 
@@ -488,8 +490,10 @@ const VEH_STATUSES=['available','limited','on_trip','maintenance'];
 const staffCanFleet=st=>!!st&&(st.role==='coordinator'||st.role==='driver'||staffDivs(st).includes('all')||staffDivs(st).includes('mobility'));
 if(u.pathname==='/api/vehicles'&&req.method==='GET'){
   try{
+    const canSeePrices=!!(await customerSession(req,env)||await valid(req,env)||await staffSession(req,env));
     const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,seats,transmission,drivetrain,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,self_drive_allowed,image_url,sort_order FROM mobility_vehicles WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
-    return res({items:out.results||[]});
+    const items=(out.results||[]).map(it=>canSeePrices?it:{...it,daily_rate_minor:null,show_price:0});
+    return res({items,pricesVisible:canSeePrices});
   }catch(e){console.error(e);return res({error:'Could not load vehicle fleet.'},500)}
 }
 
