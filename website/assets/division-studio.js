@@ -584,6 +584,11 @@
   // Prefill from My SABIL customer profile if already signed in
   function prefillFromCustomer() {
     try {
+      const u = window.SabilAuth?.getUser?.();
+      if (u && u.id) {
+        if (!state.name && u.fullName) state.name = u.fullName;
+        if (!state.contact && u.email) state.contact = u.email;
+      }
       const nameEl = document.getElementById("accountName");
       const emailEl = document.getElementById("accountEmail");
       if (!state.name && nameEl && nameEl.textContent.trim()) state.name = nameEl.textContent.trim();
@@ -674,6 +679,7 @@
   async function submitBrief(e) {
     e.preventDefault();
     if (state.submitting) return;
+    if (window.SabilAuth && !window.SabilAuth.requireSignIn()) return;
     const picked = selectedItemsList();
     if (!picked.length) {
       state.error = tr("Please select at least one option above before submitting.", "يرجى اختيار خدمة أو عنصر واحد على الأقل قبل الإرسال.");
@@ -719,7 +725,7 @@
       "cf-turnstile-response": tsToken,
     };
     if (contactVal.includes("@")) payload.email = contactVal;
-    else payload.phone = contactVal;
+    else if (contactVal) payload.phone = contactVal;
 
     try {
       const res = await fetch(`${API_BASE}/api/enquiries`, {
@@ -729,6 +735,10 @@
         body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        window.SabilAuth?.open("register");
+        throw new Error(data.error || tr("Please sign in or create a My SABIL account to submit.", "يرجى تسجيل الدخول أو إنشاء حساب في سبيل لإرسال الطلب."));
+      }
       if (!res.ok) throw new Error(data.error || tr("Submission failed. Please try again.", "تعذر إرسال الطلب، يرجى المحاولة مرة أخرى."));
       state.submittedRef = data.reference || data.enquiryId || "SBL-ENQ";
       state.error = "";
@@ -921,6 +931,7 @@
                       </div>`
                     : `<form class="tb-submit-box" id="dsSubmitForm">
                         <h4>${tr("Send this brief to SABIL", "أرسل هذا الطلب إلى سبيل")}</h4>
+                        <div class="sabil-auth-gate-slot" id="dsAuthGate"></div>
                         <div class="ds-form-fields">
                           ${
                             divKey === "business"
@@ -1002,6 +1013,9 @@
     const form = document.getElementById("dsSubmitForm");
     if (form) form.addEventListener("submit", submitBrief);
 
+    const dsAuthSlot = document.getElementById("dsAuthGate");
+    if (dsAuthSlot && window.SabilAuth) window.SabilAuth.renderGate(dsAuthSlot);
+
     const dsTsSlot = document.getElementById("dsTurnstileSlot");
     if (dsTsSlot && window.SabilTurnstile && !state.submitting) {
       window.SabilTurnstile.mount(`division-studio-${divKey}`, dsTsSlot, "division_enquiry", { delayMs: 250 });
@@ -1051,6 +1065,13 @@
     });
   }
 
+  window.addEventListener("sabil:auth-changed", () => {
+    prefillFromCustomer();
+    const nEl = document.getElementById("dsName");
+    const cEl = document.getElementById("dsContact");
+    if (nEl && !nEl.value && state.name) nEl.value = state.name;
+    if (cEl && !cEl.value && state.contact) cEl.value = state.contact;
+  });
   window.addEventListener("sabil:lang-changed", render);
   bindOverviewCards();
   render();

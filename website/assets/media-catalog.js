@@ -587,6 +587,7 @@
                 </div>
 
                 <div class="mc-divider"></div>
+                <div class="sabil-auth-gate-slot" id="mcAuthGate"></div>
 
                 <label class="mc-field">
                   <span>${tr("Your name / Production company *", "الاسم أو شركة الإنتاج *")}</span>
@@ -631,6 +632,8 @@
     `;
 
     bindEvents();
+    const mcAuthSlot = root.querySelector("#mcAuthGate");
+    if (mcAuthSlot && window.SabilAuth) window.SabilAuth.renderGate(mcAuthSlot);
     const mcTsSlot = root.querySelector("#mcTurnstileSlot");
     if (mcTsSlot && window.SabilTurnstile && !state.submitting) {
       window.SabilTurnstile.mount("media-catalog", mcTsSlot, "equipment_enquiry", { delayMs: 250 });
@@ -750,6 +753,7 @@
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
         if (state.submitting) return;
+        if (window.SabilAuth && !window.SabilAuth.requireSignIn()) return;
         const name = state.name.trim();
         const contact = state.contact.trim();
         if (!name || !contact) {
@@ -830,6 +834,7 @@
         try {
           const resp = await fetch(`${API_BASE}/api/enquiries`, {
             method: "POST",
+            credentials: "include",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               name,
@@ -843,6 +848,10 @@
             }),
           });
           const data = await resp.json().catch(() => ({}));
+          if (resp.status === 401) {
+            window.SabilAuth?.open("register");
+            throw new Error(data.error || tr("Please sign in or create a My SABIL account to submit.", "يرجى تسجيل الدخول أو إنشاء حساب في سبيل لإرسال الطلب."));
+          }
           if (!resp.ok) throw new Error(data.error || "Request failed");
 
           state.submitting = false;
@@ -923,7 +932,22 @@
     }
   };
 
+  const syncAuthPrefill = () => {
+    const u = window.SabilAuth?.getUser?.();
+    if (!u || !u.id) return;
+    let dirty = false;
+    if (!state.name && u.fullName) { state.name = u.fullName; dirty = true; }
+    if (!state.contact && u.email) { state.contact = u.email; dirty = true; }
+    if (dirty) {
+      const nEl = root.querySelector("#mcName");
+      const cEl = root.querySelector("#mcContact");
+      if (nEl && !nEl.value) nEl.value = state.name;
+      if (cEl && !cEl.value) cEl.value = state.contact;
+    }
+  };
+  window.addEventListener("sabil:auth-changed", syncAuthPrefill);
   window.addEventListener("sabil:lang-changed", () => render());
+  syncAuthPrefill();
   wireOverviewCards();
   loadCatalog();
 })();

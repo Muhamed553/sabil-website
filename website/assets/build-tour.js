@@ -1323,6 +1323,7 @@
   });
 
   const tbQuoteFormEl = byId("tbQuoteForm");
+  if (tbQuoteFormEl && window.SabilAuth) window.SabilAuth.ensureGate(tbQuoteFormEl);
   const tbTsHandle =
     tbQuoteFormEl && window.SabilTurnstile
       ? window.SabilTurnstile.mount(
@@ -1335,8 +1336,9 @@
   tbQuoteFormEl?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
-    if (!form.reportValidity()) return;
     const msgEl = byId("tbFormMsg");
+    if (window.SabilAuth && !window.SabilAuth.requireSignIn(msgEl)) return;
+    if (!form.reportValidity()) return;
     if (!state.stops.length) {
       msgEl.textContent = tr(
         "Please add at least one Libyan site (or select a blueprint) before requesting a quote.",
@@ -1371,15 +1373,20 @@
       "cf-turnstile-response": tsToken,
     };
     if (contact.includes("@")) payload.email = contact;
-    else payload.phone = contact;
+    else if (contact) payload.phone = contact;
 
     try {
       const r = await fetch(API + "/api/enquiries", {
         method: "POST",
+        credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
       const out = await r.json().catch(() => ({}));
+      if (r.status === 401) {
+        window.SabilAuth?.open("register");
+        throw new Error(out.error || tr("Please sign in or create a My SABIL account to submit your itinerary.", "يرجى تسجيل الدخول أو إنشاء حساب في سبيل لإرسال المسار."));
+      }
       if (!r.ok) throw new Error(out.error || tr("Could not submit itinerary.", "تعذر إرسال المسار."));
       const ref = out.reference || out.enquiryId || "submitted";
       msgEl.textContent = tr(
