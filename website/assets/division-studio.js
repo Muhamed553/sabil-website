@@ -1038,6 +1038,7 @@
           activate();
         }
       });
+    });
     document.querySelectorAll("[data-ds-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const p = cfg.presets.find((x) => x.id === btn.dataset.dsPreset);
