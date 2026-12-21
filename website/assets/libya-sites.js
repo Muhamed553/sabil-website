@@ -104,7 +104,7 @@ window.SABIL_LIBYA_SITES = [
       "assets/media/leptis-arch-trajan.webp",
       "assets/media/leptis-severus-twilight.webp",
       "assets/media/leptis-harbor.webp",
-      "assets/media/leptis-tea-workshop.webp",
+      "assets/media/leptis-tea-workshop.webp?v=2",
       "assets/media/hero-heritage.webp"
     ],
     summary_en: "Widely regarded as the best-preserved Roman city in the Mediterranean, expanded under native-born Emperor Septimius Severus into a breathtaking marble metropolis overlooking the sea.",

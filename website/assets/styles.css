@@ -1187,7 +1187,7 @@ body[dir=rtl] .sabil-wa-float{right:auto;left:20px}
 /* Signature Experience Feature Card (Discovery) */
 .sig-exp-card{display:grid;grid-template-columns:1.08fr .92fr;background:#fff;border:1px solid #d4dcd7;border-top:3px solid var(--bronze);margin:0 0 38px;overflow:hidden;box-shadow:0 14px 36px rgba(20,43,53,.06)}
 .sig-exp-media{position:relative;min-height:320px;background:var(--navy);overflow:hidden}
-.sig-exp-media img{width:100%;height:100%;object-fit:cover;display:block}
+.sig-exp-media img{width:100%;height:100%;object-fit:cover;object-position:center 62%;display:block}
 .sig-exp-price-pill{position:absolute;top:16px;left:16px;background:rgba(20,43,53,.92);color:#f0dfb3;border:1px solid rgba(184,155,95,.55);padding:7px 14px;font:800 13px Manrope,'IBM Plex Sans Arabic',sans-serif;letter-spacing:.03em;backdrop-filter:blur(6px)}
 body[dir=rtl] .sig-exp-price-pill{left:auto;right:16px}
 .sig-exp-body{padding:28px 30px;display:flex;flex-direction:column;gap:14px;justify-content:center}

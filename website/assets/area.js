@@ -590,7 +590,7 @@
           location_en: "On Demand — Leptis Magna · $35 / person",
           location_ar: "حسب الطلب — لبدة الكبرى · 35$ للشخص",
           coords: "32.638° N, 14.291° E",
-          image: "assets/media/leptis-tea-workshop.webp",
+          image: "assets/media/leptis-tea-workshop.webp?v=2",
           theme: "classical",
           siteId: "leptis-magna",
           summary_en: "Gather on traditional woven carpets at the ruins for an intimate, hands-on masterclass in Libyan hospitality. Learn the art of the high-pour (al-kashka) from a local tea master, brew the ceremonial three rounds, and enjoy freshly frothed tea served with roasted peanuts.",
