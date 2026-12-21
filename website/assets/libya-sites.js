@@ -225,10 +225,15 @@ window.SABIL_LIBYA_SITES = [
     access_ar: "المسار الغربي الأساسي · امتداد صحراوي مثالي ليومين أو ثلاثة",
     tags: ["unesco", "oasis", "sahara", "culture"],
     theme: "desert",
-    image: "assets/media/ghadames-rooftops.webp",
+    image: "assets/media/ghadames-mosque-aerial.webp",
     gallery: [
-      "assets/media/ghadames-rooftops.webp",
-      "assets/media/ghadames-interior.webp"
+      "assets/media/ghadames-mosque-aerial.webp",
+      "assets/media/ghadames-aerial-honeycomb.webp",
+      "assets/media/ghadames-ain-alfaras.webp",
+      "assets/media/ghadames-interior.webp",
+      "assets/media/ghadames-painted-door.webp",
+      "assets/media/ghadames-heritage-crafts.webp",
+      "assets/media/ghadames-rooftops.webp"
     ],
     summary_en: "A UNESCO-listed mud-brick masterpiece at the meeting point of Libya, Tunisia, and Algeria — famous for its shaded labyrinthine walkways, rooftop terraces, crimson-and-white hand-painted interiors, and surrounding sand dunes.",
     summary_ar: "تحفة معمارية طينية مدرجة على قائمة التراث العالمي لليونسكو، تشتهر بأزقتها المسقوفة الباردة وأسطحها المتصلة وغرفها المزخرفة يدوياً وواحة نخيلها وكثبانها المحيطة.",
