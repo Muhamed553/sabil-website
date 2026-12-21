@@ -121,7 +121,7 @@ window.SABIL_LIBYA_SITES = [
     ],
     activities: [
       { id: "leptis-full", duration: "Full day", title_en: "Full-Day Archaeological Tour of Leptis Magna", title_ar: "جولة أثرية ليوم كامل في لبدة الكبرى" },
-      { id: "leptis-tea", duration: "1 hour · $35/person", title_en: "Signature Experience: Traditional Libyan Tea Workshop (2–10 guests · snacks & souvenir)", title_ar: "تجربة مميزة: ورشة الشاي الليبي التقليدي (2–10 ضيوف · 35$ للشخص شاملة الضيافة والتذكار)" },
+      { id: "leptis-tea", duration: "1 hour", title_en: "Signature Experience: Traditional Libyan Tea Workshop (2–10 guests · snacks & souvenir)", title_ar: "تجربة مميزة: ورشة الشاي الليبي التقليدي (2–10 ضيوف · شاملة الضيافة والتذكار)" },
       { id: "leptis-villa", duration: "2 hours", title_en: "Villa Silin Coastal Mosaics Extension", title_ar: "زيارة فيلا سيلين والفسيفساء الساحلية" }
     ]
   },

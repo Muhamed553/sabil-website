@@ -158,11 +158,14 @@
             <h4 data-ar="أرسل هذا المسار للحصول على عرض سعر مخصص" data-en="Send this route for a tailored SABIL quote">Send this route for a tailored SABIL quote</h4>
             <p class="evisa-muted" data-ar="لا يُطلب أي دفع الآن. سيراجع فريق سبيل المسار والتصاريح والتكلفة الدقيقة ويتواصل معك." data-en="No deposit is charged now. Our team reviews logistics, permits and timing, then sends a clear quotation.">No deposit is charged now. Our team reviews logistics, permits and timing, then sends a clear quotation.</p>
             <form class="evisa-form" id="tbQuoteForm">
-              <label><span data-ar="الاسم الكامل *" data-en="Full name *">Full name *</span><input id="tbName" maxlength="120" name="name" placeholder="Full name" required=""/></label>
-              <label><span data-ar="البريد الإلكتروني أو الهاتف (واتساب) *" data-en="Email or phone (WhatsApp) *">Email or phone (WhatsApp) *</span><input id="tbContact" maxlength="160" name="contact" placeholder="How can we reach you?" required=""/></label>
-              <label><span data-ar="ملاحظات إضافية (الجنسية، تفضيلات غذائية، مهرجانات)" data-en="Additional notes (nationality, dates flexibility, special requests)">Additional notes (nationality, dates flexibility, special requests)</span><textarea id="tbNotes" maxlength="1200" name="notes" placeholder="Share your passport nationality, preferred month, or any special requests…" rows="3"></textarea></label>
-              <button class="button button-bronze" data-ar="إرسال المسار وطلب عرض السعر &larr;" data-en="Send itinerary for tailored quote &rarr;" id="tbSubmitBtn" type="submit">Send itinerary for tailored quote &rarr;</button>
-              <p aria-live="polite" class="form-note" id="tbFormMsg" role="status"></p>
+              <div id="tbProceedGate"></div>
+              <div id="tbFormFieldsWrap" style="display:grid;gap:14px">
+                <label><span data-ar="الاسم الكامل *" data-en="Full name *">Full name *</span><input id="tbName" maxlength="120" name="name" placeholder="Full name" required=""/></label>
+                <label><span data-ar="البريد الإلكتروني أو الهاتف (واتساب) *" data-en="Email or phone (WhatsApp) *">Email or phone (WhatsApp) *</span><input id="tbContact" maxlength="160" name="contact" placeholder="How can we reach you?" required=""/></label>
+                <label><span data-ar="ملاحظات إضافية (الجنسية، تفضيلات غذائية، مهرجانات)" data-en="Additional notes (nationality, dates flexibility, special requests)">Additional notes (nationality, dates flexibility, special requests)</span><textarea id="tbNotes" maxlength="1200" name="notes" placeholder="Share your passport nationality, preferred month, or any special requests…" rows="3"></textarea></label>
+                <button class="button button-bronze" data-ar="إرسال المسار وطلب عرض السعر &larr;" data-en="Send itinerary for tailored quote &rarr;" id="tbSubmitBtn" type="submit">Send itinerary for tailored quote &rarr;</button>
+                <p aria-live="polite" class="form-note" id="tbFormMsg" role="status"></p>
+              </div>
             </form>
             <div class="tb-evisa-link-row">
               <a class="text-link" data-ar="هل تحتاج إلى التأشيرة الإلكترونية أيضاً؟ قدّم عبر نموذج سبيل &larr;" data-en="Need your Libya eVisa too? Apply via SABIL &rarr;" href="evisa.html#evisa-apply">Need your Libya eVisa too? Apply via SABIL &rarr;</a>
@@ -220,9 +223,9 @@
 </section>
 <div class="toast" id="toast" role="status"></div>
 <script async="" defer="" src="https://accounts.google.com/gsi/client"></script>
-<script src="assets/app.js?v=20261221e"></script>
-<script src="assets/libya-sites.js?v=20261221c"></script>
+<script src="assets/app.js?v=20261221f"></script>
+<script src="assets/libya-sites.js?v=20261221f"></script>
 <script src="assets/libya-map.js?v=20261220h"></script>
 <script src="assets/sabil-export.js?v=20261220v"></script>
-<script src="assets/build-tour.js?v=20261221e"></script>
+<script src="assets/build-tour.js?v=20261221f"></script>
 </body></html>

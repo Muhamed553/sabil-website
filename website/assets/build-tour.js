@@ -1323,21 +1323,61 @@
   });
 
   const tbQuoteFormEl = byId("tbQuoteForm");
-  if (tbQuoteFormEl && window.SabilAuth) window.SabilAuth.ensureGate(tbQuoteFormEl);
-  const tbTsHandle =
-    tbQuoteFormEl && window.SabilTurnstile
-      ? window.SabilTurnstile.mount(
-          "tour-builder",
-          window.SabilTurnstile.ensureSlot(tbQuoteFormEl, byId("tbSubmitBtn")),
-          "tour_builder"
-        )
-      : null;
+  const tbProceedGateEl = byId("tbProceedGate");
+  const tbFormFieldsWrap = byId("tbFormFieldsWrap");
+  let tbTsHandle = null;
+
+  function syncTourSubmitGate() {
+    const signedIn = !!window.SabilAuth?.isSignedIn?.();
+    if (tbFormFieldsWrap) {
+      tbFormFieldsWrap.hidden = !signedIn;
+      tbFormFieldsWrap.style.display = signedIn ? "grid" : "none";
+    }
+    if (tbProceedGateEl) {
+      if (signedIn) {
+        const u = window.SabilAuth.getUser();
+        tbProceedGateEl.innerHTML = `<div class="sabil-auth-gate is-signed-in"><div><strong>✓ ${tr("Signed in with My SABIL", "مسجّل الدخول بحسابي في سبيل")}</strong><small>${esc(u?.fullName || "")} · <span dir="ltr">${esc(u?.email || "")}</span></small></div></div>`;
+        if (!tbTsHandle && tbFormFieldsWrap && window.SabilTurnstile) {
+          tbTsHandle = window.SabilTurnstile.mount(
+            "tour-builder",
+            window.SabilTurnstile.ensureSlot(tbFormFieldsWrap, byId("tbSubmitBtn")),
+            "tour_builder"
+          );
+        }
+      } else {
+        tbProceedGateEl.innerHTML = `
+          <div class="sabil-auth-gate" style="margin-bottom:0;flex-direction:column;align-items:flex-start;gap:10px">
+            <div>
+              <strong>${tr("Ready to proceed with your custom tour?", "جاهز للمتابعة وإرسال مسار رحلتك؟")}</strong>
+              <small>${tr("Sign up or sign in with My SABIL to continue your enquiry. Your entire route and selected rentals stay saved — you'll return right here to submit.", "أنشئ حساباً أو سجّل الدخول عبر «حسابي في سبيل» لمتابعة طلبك. سيبقى مسارك وكافة اختياراتك محفوظة، وسنعيدك مباشرةً إلى هنا لإكمال الإرسال.")}</small>
+            </div>
+            <div class="sabil-auth-gate-actions">
+              <button type="button" class="button button-bronze" data-tb-auth="register">${tr("Sign up to proceed →", "أنشئ حساباً للمتابعة ←")}</button>
+              <button type="button" class="button button-dark" data-tb-auth="login">${tr("Sign in", "تسجيل الدخول")}</button>
+            </div>
+          </div>`;
+        tbProceedGateEl.querySelectorAll("[data-tb-auth]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (!state.stops.length) {
+              if (typeof window.toast === "function") {
+                window.toast(tr("Add at least one destination first, or sign in now to save your spot.", "أضف وجهة واحدة على الأقل أولاً، أو سجّل الدخول الآن للمتابعة."));
+              }
+            }
+            window.SabilAuth?.open(btn.dataset.tbAuth, tbQuoteFormEl);
+          });
+        });
+      }
+    }
+  }
+  syncTourSubmitGate();
+  window.addEventListener("sabil:auth-changed", syncTourSubmitGate);
+  window.addEventListener("sabil:lang-changed", syncTourSubmitGate);
 
   tbQuoteFormEl?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
     const msgEl = byId("tbFormMsg");
-    if (window.SabilAuth && !window.SabilAuth.requireSignIn(msgEl)) return;
+    if (window.SabilAuth && !window.SabilAuth.requireSignIn(msgEl, tbQuoteFormEl)) return;
     if (!form.reportValidity()) return;
     if (!state.stops.length) {
       msgEl.textContent = tr(

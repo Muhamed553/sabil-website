@@ -402,6 +402,7 @@ const signedIn=$("#accountSignedIn");
 const profileForm=$("#accountProfileForm");
 let switchAuthModeFn=null;
 let initialAuthPromise=null;
+let pendingReturnTarget=null;
 const customerRequest=async(path,options={})=>{
   const response=await fetch(CUSTOMER_API+path,{...options,credentials:"include",headers:{"content-type":"application/json",...(options.headers||{})}});
   const data=await response.json().catch(()=>({error:t("Unexpected server response.","استجابة غير متوقعة من الخادم.")}));
@@ -412,19 +413,46 @@ function accountNotice(message,isError=false){
   accountMessage.textContent=message;
   accountMessage.style.color=isError?"#a43d32":"var(--teal)";
 }
-function openAccount(mode){
+function openAccount(mode,returnTarget=null){
   if(!overlay)return;
+  pendingReturnTarget=returnTarget||null;
   overlay.classList.add("open");
   overlay.setAttribute("aria-hidden","false");
   document.body.style.overflow="hidden";
   if(mode&&typeof switchAuthModeFn==="function") switchAuthModeFn(mode);
-  refreshAccount();
+  refreshAccount().then(()=>{
+    if(pendingReturnTarget&&!customerProfile&&accountMessage){
+      accountNotice(t(
+        "Sign in or create your free My SABIL account — we'll return you straight back to continue your enquiry.",
+        "سجّل الدخول أو أنشئ حسابك المجاني في سبيل — وسنعيدك مباشرةً لمتابعة إرسال طلبك."
+      ));
+    }
+  });
 }
 function closeAccount(){
   if(!overlay)return;
+  pendingReturnTarget=null;
   overlay.classList.remove("open");
   overlay.setAttribute("aria-hidden","true");
   document.body.style.overflow="";
+}
+function completeAuthReturn(){
+  if(!pendingReturnTarget||!customerProfile?.id) return false;
+  const target=pendingReturnTarget;
+  pendingReturnTarget=null;
+  if(overlay){
+    overlay.classList.remove("open");
+    overlay.setAttribute("aria-hidden","true");
+    document.body.style.overflow="";
+  }
+  if(target instanceof Element&&target.isConnected){
+    setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"center"}),120);
+  }
+  toast(t(
+    "Welcome! You're signed in — continue and submit your enquiry below.",
+    "أهلاً بك! تم تسجيل دخولك — يمكنك الآن متابعة وإرسال طلبك أدناه."
+  ));
+  return true;
 }
 if($("#accountOpen")) $("#accountOpen").addEventListener("click",()=>openAccount());
 if($("#accountClose")) $("#accountClose").addEventListener("click",closeAccount);
@@ -500,8 +528,8 @@ window.SabilAuth=(()=>{
       slotEl.innerHTML=`<div class="sabil-auth-gate is-signed-in"><div><strong>✓ ${t("Signed in with My SABIL","مسجّل الدخول بحسابي في سبيل")}</strong><small>${escHtml(u.fullName||"")} · <span dir="ltr">${escHtml(u.email||"")}</span></small></div></div>`;
       return;
     }
-    slotEl.innerHTML=`<div class="sabil-auth-gate"><div><strong>${t("My SABIL account required to submit","يلزم التسجيل في «حسابي في سبيل» لإرسال الطلب")}</strong><small>${t("Sign in or register for free so our team can reach you and send your quotation.","سجّل الدخول أو أنشئ حساباً مجانياً حتى يتمكن فريقنا من التواصل معك وإرسال عرض السعر.")}</small></div><div class="sabil-auth-gate-actions"><button type="button" class="button button-small button-dark" data-gate-act="login">${t("Sign in","تسجيل الدخول")}</button><button type="button" class="button button-small button-bronze" data-gate-act="register">${t("Create account","إنشاء حساب")}</button></div></div>`;
-    slotEl.querySelectorAll("[data-gate-act]").forEach(btn=>btn.addEventListener("click",()=>openAccount(btn.dataset.gateAct)));
+    slotEl.innerHTML=`<div class="sabil-auth-gate"><div><strong>${t("My SABIL account required to submit","يلزم التسجيل في «حسابي في سبيل» لإرسال الطلب")}</strong><small>${t("Sign in or register for free — you'll return right here to continue your enquiry.","سجّل الدخول أو أنشئ حساباً مجانياً — وسنعيدك مباشرة إلى هنا لمتابعة إرسال طلبك.")}</small></div><div class="sabil-auth-gate-actions"><button type="button" class="button button-small button-dark" data-gate-act="login">${t("Sign in","تسجيل الدخول")}</button><button type="button" class="button button-small button-bronze" data-gate-act="register">${t("Create account","إنشاء حساب")}</button></div></div>`;
+    slotEl.querySelectorAll("[data-gate-act]").forEach(btn=>btn.addEventListener("click",()=>openAccount(btn.dataset.gateAct,slotEl.closest("form")||slotEl)));
   }
   function ensureGate(formEl){
     if(!formEl)return null;
@@ -522,15 +550,15 @@ window.SabilAuth=(()=>{
   }
   window.addEventListener("sabil:auth-changed",syncAll);
   window.addEventListener("sabil:lang-changed",syncAll);
-  function requireSignIn(noteEl){
+  function requireSignIn(noteEl,returnEl){
     if(customerProfile&&customerProfile.id) return customerProfile;
     const msg=t(
-      "Please sign in or create a free My SABIL account before submitting your enquiry so our team can reach you.",
-      "يرجى تسجيل الدخول أو إنشاء حساب مجاني في «حسابي في سبيل» قبل إرسال الطلب حتى يتمكن فريقنا من التواصل معك."
+      "Please sign in or create a free My SABIL account — you'll return right here to continue your enquiry.",
+      "يرجى تسجيل الدخول أو إنشاء حساب مجاني في سبيل — وسنعيدك مباشرة إلى هنا لمتابعة إرسال طلبك."
     );
     if(noteEl) noteEl.textContent=msg;
     toast(msg);
-    openAccount("register");
+    openAccount("register",returnEl||noteEl?.closest?.("form")||true);
     return null;
   }
   return {
@@ -1117,7 +1145,7 @@ function drawGoogleButton(){
     try{
       const result=await customerRequest("/customer-api/google",{method:"POST",body:JSON.stringify({credential:response.credential})});
       await refreshAccount();
-      toast(result.message||t("Signed in.","تم تسجيل الدخول."));
+      if(!completeAuthReturn()) toast(result.message||t("Signed in.","تم تسجيل الدخول."));
     }catch(error){accountNotice(error.message,true);}
   }});
   google.accounts.id.renderButton($("#googleSignInButton"),{type:"standard",theme:"outline",size:"large",text:"continue_with",shape:"rectangular",width:280});
@@ -1219,7 +1247,7 @@ function initEmailAuthUI(){
       const result=await customerRequest("/customer-api/login",{method:"POST",body:JSON.stringify(body)});
       f.reset();
       await refreshAccount();
-      toast(result.message||t("Signed in.","تم تسجيل الدخول."));
+      if(!completeAuthReturn()) toast(result.message||t("Signed in.","تم تسجيل الدخول."));
     }catch(err){accountNotice(err.message,true);}
     finally{btn.disabled=false;}
   });
@@ -1240,7 +1268,7 @@ function initEmailAuthUI(){
       const result=await customerRequest("/customer-api/register",{method:"POST",body:JSON.stringify(body)});
       f.reset();
       await refreshAccount();
-      toast(result.message||t("Account created.","تم إنشاء الحساب."));
+      if(!completeAuthReturn()) toast(result.message||t("Account created.","تم إنشاء الحساب."));
     }catch(err){accountNotice(err.message,true);}
     finally{window.SabilTurnstile.get("account-register").reset();btn.disabled=false;}
   });
@@ -1274,7 +1302,7 @@ function initEmailAuthUI(){
       f.reset();
       showMode("login");
       await refreshAccount();
-      toast(out.message||t("Password updated.","تم تحديث كلمة المرور."));
+      if(!completeAuthReturn()) toast(out.message||t("Password updated.","تم تحديث كلمة المرور."));
     }catch(err){accountNotice(err.message,true);}
     finally{btn.disabled=false;}
   });
