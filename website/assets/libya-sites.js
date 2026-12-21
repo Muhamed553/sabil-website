@@ -104,6 +104,7 @@ window.SABIL_LIBYA_SITES = [
       "assets/media/leptis-arch-trajan.webp",
       "assets/media/leptis-severus-twilight.webp",
       "assets/media/leptis-harbor.webp",
+      "assets/media/leptis-tea-workshop.webp",
       "assets/media/hero-heritage.webp"
     ],
     summary_en: "Widely regarded as the best-preserved Roman city in the Mediterranean, expanded under native-born Emperor Septimius Severus into a breathtaking marble metropolis overlooking the sea.",
@@ -120,6 +121,7 @@ window.SABIL_LIBYA_SITES = [
     ],
     activities: [
       { id: "leptis-full", duration: "Full day", title_en: "Full-Day Archaeological Tour of Leptis Magna", title_ar: "جولة أثرية ليوم كامل في لبدة الكبرى" },
+      { id: "leptis-tea", duration: "1 hour · $35/person", title_en: "Signature Experience: Traditional Libyan Tea Workshop (2–10 guests · snacks & souvenir)", title_ar: "تجربة مميزة: ورشة الشاي الليبي التقليدي (2–10 ضيوف · 35$ للشخص شاملة الضيافة والتذكار)" },
       { id: "leptis-villa", duration: "2 hours", title_en: "Villa Silin Coastal Mosaics Extension", title_ar: "زيارة فيلا سيلين والفسيفساء الساحلية" }
     ]
   },

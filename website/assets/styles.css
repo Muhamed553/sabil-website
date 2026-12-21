@@ -1184,6 +1184,28 @@ body[dir=rtl] .sabil-wa-float{right:auto;left:20px}
   .th-step small{font-size:9px}
 }
 
+/* Signature Experience Feature Card (Discovery) */
+.sig-exp-card{display:grid;grid-template-columns:1.08fr .92fr;background:#fff;border:1px solid #d4dcd7;border-top:3px solid var(--bronze);margin:0 0 38px;overflow:hidden;box-shadow:0 14px 36px rgba(20,43,53,.06)}
+.sig-exp-media{position:relative;min-height:320px;background:var(--navy);overflow:hidden}
+.sig-exp-media img{width:100%;height:100%;object-fit:cover;display:block}
+.sig-exp-price-pill{position:absolute;top:16px;left:16px;background:rgba(20,43,53,.92);color:#f0dfb3;border:1px solid rgba(184,155,95,.55);padding:7px 14px;font:800 13px Manrope,'IBM Plex Sans Arabic',sans-serif;letter-spacing:.03em;backdrop-filter:blur(6px)}
+body[dir=rtl] .sig-exp-price-pill{left:auto;right:16px}
+.sig-exp-body{padding:28px 30px;display:flex;flex-direction:column;gap:14px;justify-content:center}
+.sig-exp-kicker{font-size:10.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--bronze)}
+.sig-exp-body h3{font:800 clamp(22px,2.4vw,28px)/1.2 Manrope,'IBM Plex Sans Arabic',sans-serif;color:var(--navy);margin:0}
+.sig-exp-desc{font-size:13.5px;line-height:1.78;color:#3d5056;margin:0}
+.sig-exp-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px 14px;background:#f7f8f4;border:1px solid #e1e6e1}
+.sig-exp-meta-item{display:grid;gap:2px}
+.sig-exp-meta-item small{font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.sig-exp-meta-item strong{font-size:12.5px;color:var(--navy)}
+.sig-exp-meta-item.wide{grid-column:1/-1;padding-top:6px;border-top:1px dashed #d6ddd8}
+.sig-exp-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:4px}
+@media(max-width:860px){
+  .sig-exp-card{grid-template-columns:1fr}
+  .sig-exp-media{min-height:240px;aspect-ratio:16/11}
+  .sig-exp-body{padding:22px 20px}
+}
+
 
 
 

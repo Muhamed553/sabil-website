@@ -210,6 +210,7 @@
       subEn: "Select workshops, preferred heritage locations, audience type, and facilitator language — ideal for travelers, schools, universities, and teams.",
       subAr: "اختر الورش التفاعلية والمواقع التراثية وفئة المشاركين ولغة التيسير — للأفراد والمدارس والجامعات والفرق.",
       presets: [
+        { id: "libyan-tea", titleEn: "Traditional Libyan Tea Workshop ($35/pp)", titleAr: "ورشة الشاي الليبي التقليدي (35$ للشخص)", descEn: "On Demand at Leptis Magna · 1 hr · 2–10 guests · tea master, snacks & souvenir", descAr: "حسب الطلب في لبدة الكبرى · ساعة واحدة · 2–10 ضيوف · خبير شاي، ضيافة وتذكار", items: { "libyan-tea": 1 }, mode: "private", locations: ["leptis"], addons: ["materials"], days: 1, people: 4 },
         { id: "heritage-day", titleEn: "Archaeology & Heritage Day", titleAr: "يوم التراث والآثار", descEn: "Guided interpretation + architectural sketching at Leptis or Sabratha", descAr: "تفسير أثري وتوثيق معماري في لبدة أو صبراتة", items: { archaeology: 1, "photo-lab": 1 }, mode: "private", locations: ["leptis"], addons: ["transport"], days: 1, people: 8 },
         { id: "craft-culinary", titleEn: "Ghadames & Nafusa Craft Immersion", titleAr: "انغماس حرفي في غدامس ونفوسة", descEn: "Pottery, weaving & traditional Libyan culinary storytelling", descAr: "الفخار والمنسوجات وتراث الطعام والحكايات المحلية", items: { pottery: 1, culinary: 1 }, mode: "private", locations: ["nafusa", "ghadames"], addons: ["transport", "materials"], days: 2, people: 6 },
         { id: "photo-film", titleEn: "Visual Storytelling Field Lab", titleAr: "مختبر التصوير وصناعة الأفلام", descEn: "On-location photography & documentary session in historic towns", descAr: "جلسة تصوير وصناعة أفلام ميدانية في المدن التاريخية", items: { "photo-lab": 1, nature: 1 }, mode: "corporate", locations: ["tripoli-medina", "nafusa"], addons: ["gear", "permits"], days: 2, people: 10 },
@@ -219,6 +220,7 @@
       itemsLabelAr: "1. اختر الورش والتجارب",
       quantifiable: false,
       items: [
+        { id: "libyan-tea", cardIdx: 4, tagEn: "SIGNATURE · $35/PERSON", tagAr: "تجربة مميزة · 35$ للشخص", nameEn: "Traditional Libyan Tea Workshop (Leptis Magna)", nameAr: "ورشة الشاي الليبي التقليدي (لبدة الكبرى)", descEn: "On-demand hands-on masterclass on traditional carpets at the ruins: al-kashka high-pour, 3 ceremonial rounds, roasted peanuts & souvenir.", descAr: "ورشة عملية حسب الطلب على السجاد الليبي عند آثار لبدة: فن الكشكشة والدورات الثلاث والفول السوداني المحمّص وتذكار خاص.", metaEn: "1 hour · 2–10 guests · $35/person", metaAr: "ساعة واحدة · 2–10 ضيوف · 35$ للشخص" },
         { id: "archaeology", cardIdx: 0, tagEn: "HERITAGE", tagAr: "التراث", nameEn: "Archaeology & Site Interpretation", nameAr: "ورشة التوعية بالآثار والتراث", descEn: "Interactive site walks led by heritage specialists on Roman, Punic & Islamic history.", descAr: "جولات تفسيرية تفاعلية مع مختصين في التاريخ الروماني والبونيقي والإسلامي.", metaEn: "Half / full day", metaAr: "نصف يوم / يوم كامل" },
         { id: "photo-lab", cardIdx: 1, tagEn: "CREATIVE", tagAr: "إبداعي", nameEn: "Photography & Filmmaking Field Lab", nameAr: "ورشة التصوير وصناعة الأفلام", descEn: "Practical shooting sessions inside historic medinas, granaries & desert landscapes.", descAr: "جلسات تصوير تطبيقية داخل المدن القديمة والقصور والطبيعة الليبية.", metaEn: "Full day", metaAr: "يوم كامل" },
         { id: "pottery", cardIdx: 2, tagEn: "CRAFTS", tagAr: "حرف يدوية", nameEn: "Pottery, Textiles & Calligraphy", nameAr: "الفخار والمنسوجات والخط العربي", descEn: "Hands-on studio workshops with local artisans in Gharyan, Tripoli & Ghadames.", descAr: "ورش عملية مع حرفيين محليين في غريان وطرابلس وغدامس.", metaEn: "3–4 hours", metaAr: "3–4 ساعات" },
@@ -1034,6 +1036,15 @@
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           activate();
+        }
+      });
+    document.querySelectorAll("[data-ds-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const p = cfg.presets.find((x) => x.id === btn.dataset.dsPreset);
+        if (p) {
+          state.submittedRef = "";
+          applyPreset(p);
+          document.getElementById("studio")?.scrollIntoView({ behavior: "smooth", block: "start" });
         }
       });
     });
