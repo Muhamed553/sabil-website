@@ -94,13 +94,43 @@ async function api(path, options = {}) {
   return data;
 }
 
+async function compressCatalogImage(file, maxDim = 1400, quality = 0.82) {
+  if (!file || !/^image\/(jpeg|png|webp)$/i.test(file.type || "")) return file;
+  if (file.size <= 220 * 1024) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(bmp, 0, 0, w, h);
+    if (typeof bmp.close === "function") bmp.close();
+    const outType = "image/webp";
+    let blob = await new Promise((res) => canvas.toBlob(res, outType, quality));
+    if (!blob || blob.type !== outType) {
+      blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", quality));
+    }
+    if (!blob || blob.size >= file.size) return file;
+    const ext = blob.type === "image/webp" ? ".webp" : ".jpg";
+    const base = (file.name || "photo").replace(/\.[^.]+$/, "");
+    return new File([blob], base + ext, { type: blob.type });
+  } catch {
+    return file;
+  }
+}
+
 async function uploadCatalogPhoto(entityType, entityId, file) {
   if (!file) return null;
-  if (file.size > 5 * 1024 * 1024) throw new Error("Photo must be 5 MB or smaller.");
+  if (file.size > 12 * 1024 * 1024) throw new Error("Photo must be 12 MB or smaller.");
+  const optimized = await compressCatalogImage(file);
+  if (optimized.size > 5 * 1024 * 1024) throw new Error("Photo must be 5 MB or smaller after compression.");
   const fd = new FormData();
   fd.append("entity_type", entityType);
   if (entityId) fd.append("entity_id", entityId);
-  fd.append("file", file);
+  fd.append("file", optimized);
   const r = await fetch(API + "/admin-api/catalog/upload", { method: "POST", credentials: "include", body: fd });
   const data = await r.json().catch(() => ({ error: "Upload failed." }));
   if (!r.ok) throw new Error(data.error || "Photo upload failed.");

@@ -602,16 +602,18 @@
         {
           name_en: "Signature Experience: Traditional Libyan Tea Workshop",
           name_ar: "تجربة مميزة: ورشة الشاي الليبي التقليدي",
-          location_en: "On Demand — Leptis Magna · $35 / person",
-          location_ar: "حسب الطلب — لبدة الكبرى · 35$ للشخص",
+          location_en: "On Demand — Leptis Magna",
+          location_ar: "حسب الطلب — لبدة الكبرى",
+          price_en: "$35 / person",
+          price_ar: "35$ للشخص",
           coords: "32.638° N, 14.291° E",
           image: "assets/media/leptis-tea-workshop.webp?v=2",
           theme: "classical",
           siteId: "leptis-magna",
           summary_en: "Gather on traditional woven carpets at the ruins for an intimate, hands-on masterclass in Libyan hospitality. Learn the art of the high-pour (al-kashka) from a local tea master, brew the ceremonial three rounds, and enjoy freshly frothed tea served with roasted peanuts.",
           summary_ar: "اجتمع على السجاد الليبي المنسوج في رحاب الآثار لخوض تجربة عملية دافئة في فنون الضيافة الليبية. تعلّم مهارة «الكشكشة» (الصبّ المرتفع) على يد خبير شاي محلي، وحضّر الدورات الثلاث التقليدية، واستمتع بالشاي ذي الرغوة الطازجة مع الفول السوداني المحمّص.",
-          highlights_en: ["Duration: 1 hour · Group: 2–10 guests", "Price: $35 per person (On Demand)", "Local tea master demonstration & al-kashka high-pour", "Includes ceremonial 3-round tasting, roasted peanuts, snacks & souvenir"],
-          highlights_ar: ["المدة: ساعة واحدة · المجموعة: 2–10 ضيوف", "السعر: 35$ للشخص (حسب الطلب)", "عرض عملي لخبير شاي محلي ومهارة الصبّ المرتفع (الكشكشة)", "تشمل تذوّق الدورات الثلاث والفول السوداني والضيافة وتذكاراً خاصاً"],
+          highlights_en: ["Duration: 1 hour · Group: 2–10 guests", "Local tea master demonstration & al-kashka high-pour", "Includes ceremonial 3-round tasting, roasted peanuts, snacks & souvenir"],
+          highlights_ar: ["المدة: ساعة واحدة · المجموعة: 2–10 ضيوف", "عرض عملي لخبير شاي محلي ومهارة الصبّ المرتفع (الكشكشة)", "تشمل تذوّق الدورات الثلاث والفول السوداني والضيافة وتذكاراً خاصاً"],
         },
         {
           name_en: "Sabratha Grand Theatre & Seafront Quarter",
@@ -996,15 +998,21 @@
       `المناطق والمعالم داخل ${col.title_ar} (${col.areas.length})`
     );
 
+    const signedIn = !!window.SabilAuth?.isSignedIn?.();
     const grid = byId("areaGrid");
     grid.innerHTML = col.areas
       .map((item, idx) => {
         const saved = shortlist.includes(item.siteId);
-        const hl = (isAr() ? item.highlights_ar : item.highlights_en) || [];
+        const rawHl = (isAr() ? item.highlights_ar : item.highlights_en) || [];
+        const hasPrice = signedIn && (item.price_en || item.price_ar);
+        const priceTxt = hasPrice ? tr(item.price_en || item.price_ar, item.price_ar || item.price_en) : "";
+        const hl = hasPrice
+          ? [tr(`Price: ${item.price_en} (On Demand)`, `السعر: ${item.price_ar} (حسب الطلب)`), ...rawHl]
+          : rawHl;
         return `<article class="site-card area-sub-card ${saved ? "is-saved" : ""}">
           ${cardMediaHtml(item)}
           <div class="site-card-body">
-            <div class="site-card-sub">${tr(`AREA 0${idx + 1}`, `منطقة 0${idx + 1}`)} · ${esc(tr(item.location_en, item.location_ar))}</div>
+            <div class="site-card-sub">${tr(`AREA 0${idx + 1}`, `منطقة 0${idx + 1}`)} · ${esc(tr(item.location_en, item.location_ar))}${priceTxt ? ` · ${esc(priceTxt)}` : ""}</div>
             <h3>${esc(tr(item.name_en, item.name_ar))}</h3>
             <p class="area-sub-desc">${esc(tr(item.summary_en, item.summary_ar))}</p>
             <ul class="area-highlights">
@@ -1036,5 +1044,6 @@
 
   window.addEventListener("popstate", render);
   window.addEventListener("sabil:lang-changed", render);
+  window.addEventListener("sabil:auth-changed", render);
   render();
 })();
