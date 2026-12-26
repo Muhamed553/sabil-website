@@ -194,12 +194,16 @@
     if (!item.show_price || !Number(item.daily_rate_minor)) {
       return tr("Quote on request", "السعر حسب الطلب");
     }
-    const amt = (Number(item.daily_rate_minor) / 100).toLocaleString(isAr() ? "ar-LY" : "en-US", {
+    const withOp = state.operatorMode !== "dry_hire";
+    const opMinor = withOp ? Math.max(0, Number(item.operator_rate_minor) || 0) : 0;
+    const totalMinor = Number(item.daily_rate_minor) + opMinor;
+    const amt = (totalMinor / 100).toLocaleString(isAr() ? "ar-LY" : "en-US", {
       minimumFractionDigits: 0,
       maximumFractionDigits: 2,
     });
     const cur = item.currency || "USD";
-    return isAr() ? `${amt} ${cur} / يوم` : `${amt} ${cur} / day`;
+    const opTag = opMinor > 0 ? (isAr() ? " (شامل المشغّل)" : " (incl. operator)") : "";
+    return (isAr() ? `${amt} ${cur} / يوم` : `${amt} ${cur} / day`) + opTag;
   };
 
   const isInStock = (item) =>
@@ -311,7 +315,8 @@
     entries.forEach(({ item, qty }) => {
       if (item.show_price && Number(item.daily_rate_minor) > 0) {
         const cur = item.currency || "USD";
-        pricedByCur[cur] = (pricedByCur[cur] || 0) + Number(item.daily_rate_minor) * qty * Math.max(1, Number(state.days) || 1);
+        const opAdd = state.operatorMode !== "dry_hire" ? Math.max(0, Number(item.operator_rate_minor) || 0) : 0;
+        pricedByCur[cur] = (pricedByCur[cur] || 0) + (Number(item.daily_rate_minor) + opAdd) * qty * Math.max(1, Number(state.days) || 1);
       } else {
         hasUnpriced = true;
       }

@@ -560,8 +560,8 @@ if(u.pathname==='/api/webhooks/stripe'&&req.method==='POST'){
 if(u.pathname==='/api/equipment'&&req.method==='GET'){
   try{
     const canSeePrices=!!(await customerSession(req,env)||await valid(req,env)||await staffSession(req,env));
-    const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,requires_permit,requires_operator,image_url,sort_order FROM media_equipment WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
-    const items=(out.results||[]).map(it=>canSeePrices?it:{...it,daily_rate_minor:null,show_price:0});
+    const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,specs_en,specs_ar,daily_rate_minor,operator_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,requires_permit,requires_operator,image_url,sort_order FROM media_equipment WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
+    const items=(out.results||[]).map(it=>canSeePrices?it:{...it,daily_rate_minor:null,operator_rate_minor:null,show_price:0});
     return res({items,pricesVisible:canSeePrices});
   }catch(e){console.error(e);return res({error:'Could not load equipment catalog.'},500)}
 }
@@ -573,8 +573,8 @@ const staffCanFleet=st=>!!st&&(st.role==='coordinator'||st.role==='driver'||staf
 if(u.pathname==='/api/vehicles'&&req.method==='GET'){
   try{
     const canSeePrices=!!(await customerSession(req,env)||await valid(req,env)||await staffSession(req,env));
-    const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,seats,transmission,drivetrain,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,self_drive_allowed,image_url,sort_order FROM mobility_vehicles WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
-    const items=(out.results||[]).map(it=>canSeePrices?it:{...it,daily_rate_minor:null,show_price:0});
+    const out=await env.DB.prepare("SELECT id,sku,category,name_en,name_ar,brand,seats,transmission,drivetrain,specs_en,specs_ar,daily_rate_minor,driver_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,self_drive_allowed,image_url,sort_order FROM mobility_vehicles WHERE is_published=1 ORDER BY sort_order ASC, category ASC, name_en ASC LIMIT 300").all();
+    const items=(out.results||[]).map(it=>canSeePrices?it:{...it,daily_rate_minor:null,driver_rate_minor:null,show_price:0});
     return res({items,pricesVisible:canSeePrices});
   }catch(e){console.error(e);return res({error:'Could not load vehicle fleet.'},500)}
 }
@@ -1530,7 +1530,7 @@ if(u.pathname==='/admin-api/equipment'&&req.method==='POST'){
   const cur=CURRENCIES.includes(b.currency)?b.currency:'LYD';
   const st=EQ_STATUSES.includes(b.availability_status)?b.availability_status:'available';
   const imgUrl=clean(b.image_url||'',500)||null;
-  await env.DB.prepare("INSERT INTO media_equipment(id,sku,category,name_en,name_ar,brand,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,requires_permit,requires_operator,is_published,sort_order,image_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,sku,cat,nameEn,nameAr,clean(b.brand,80),clean(b.specs_en,400),clean(b.specs_ar,400),Number.isNaN(rate)?0:rate,cur,b.show_price?1:0,qtyTot,qtyAv,st,b.requires_permit?1:0,b.requires_operator?1:0,b.is_published===false?0:1,parseInt(b.sort_order,10)||100,imgUrl).run();
+  await env.DB.prepare("INSERT INTO media_equipment(id,sku,category,name_en,name_ar,brand,specs_en,specs_ar,daily_rate_minor,operator_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,requires_permit,requires_operator,is_published,sort_order,image_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,sku,cat,nameEn,nameAr,clean(b.brand,80),clean(b.specs_en,400),clean(b.specs_ar,400),Number.isNaN(rate)?0:rate,minorInt(b.operator_rate_minor??0)||0,cur,b.show_price?1:0,qtyTot,qtyAv,st,b.requires_permit?1:0,b.requires_operator?1:0,b.is_published===false?0:1,parseInt(b.sort_order,10)||100,imgUrl).run();
   return res({ok:true,id,sku},201);
 }
 const aeqM=u.pathname.match(/^\/admin-api\/equipment\/([^/]+)$/);
@@ -1554,7 +1554,7 @@ if(aeqM&&req.method==='PATCH'){
   const reqOp=b.requires_operator!==undefined?(b.requires_operator?1:0):row.requires_operator;
   const pub=b.is_published!==undefined?(b.is_published?1:0):row.is_published;
   const imgUrl=b.image_url!==undefined?(clean(b.image_url||'',500)||null):row.image_url;
-  await env.DB.prepare("UPDATE media_equipment SET category=?,name_en=?,name_ar=?,brand=?,specs_en=?,specs_ar=?,daily_rate_minor=?,currency=?,show_price=?,quantity_total=?,quantity_available=?,availability_status=?,requires_permit=?,requires_operator=?,is_published=?,image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cat,nameEn,nameAr,brand,specsEn,specsAr,Number.isNaN(rate)?row.daily_rate_minor:rate,cur,showPrice,qtyTot,qtyAv,st,reqPerm,reqOp,pub,imgUrl,row.id).run();
+  await env.DB.prepare("UPDATE media_equipment SET category=?,name_en=?,name_ar=?,brand=?,specs_en=?,specs_ar=?,daily_rate_minor=?,operator_rate_minor=?,currency=?,show_price=?,quantity_total=?,quantity_available=?,availability_status=?,requires_permit=?,requires_operator=?,is_published=?,image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cat,nameEn,nameAr,brand,specsEn,specsAr,Number.isNaN(rate)?row.daily_rate_minor:rate,b.operator_rate_minor!==undefined?(minorInt(b.operator_rate_minor)||0):(row.operator_rate_minor||0),cur,showPrice,qtyTot,qtyAv,st,reqPerm,reqOp,pub,imgUrl,row.id).run();
   return res({ok:true});
 }
 if(aeqM&&req.method==='DELETE'){
@@ -1584,7 +1584,7 @@ if(u.pathname==='/admin-api/vehicles'&&req.method==='POST'){
   const cur=CURRENCIES.includes(b.currency)?b.currency:'LYD';
   const st=VEH_STATUSES.includes(b.availability_status)?b.availability_status:'available';
   const imgUrl=clean(b.image_url||'',500)||null;
-  await env.DB.prepare("INSERT INTO mobility_vehicles(id,sku,category,name_en,name_ar,brand,seats,transmission,drivetrain,specs_en,specs_ar,daily_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,self_drive_allowed,is_published,sort_order,image_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,sku,cat,nameEn,nameAr,clean(b.brand,80),seats,trans,drive,clean(b.specs_en,400),clean(b.specs_ar,400),Number.isNaN(rate)?0:rate,cur,b.show_price?1:0,qtyTot,qtyAv,st,b.self_drive_allowed===false?0:1,b.is_published===false?0:1,parseInt(b.sort_order,10)||100,imgUrl).run();
+  await env.DB.prepare("INSERT INTO mobility_vehicles(id,sku,category,name_en,name_ar,brand,seats,transmission,drivetrain,specs_en,specs_ar,daily_rate_minor,driver_rate_minor,currency,show_price,quantity_total,quantity_available,availability_status,self_drive_allowed,is_published,sort_order,image_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,sku,cat,nameEn,nameAr,clean(b.brand,80),seats,trans,drive,clean(b.specs_en,400),clean(b.specs_ar,400),Number.isNaN(rate)?0:rate,minorInt(b.driver_rate_minor??0)||0,cur,b.show_price?1:0,qtyTot,qtyAv,st,b.self_drive_allowed===false?0:1,b.is_published===false?0:1,parseInt(b.sort_order,10)||100,imgUrl).run();
   return res({ok:true,id,sku},201);
 }
 const avM=u.pathname.match(/^\/admin-api\/vehicles\/([^/]+)$/);
@@ -1610,7 +1610,7 @@ if(avM&&req.method==='PATCH'){
   const selfDrive=b.self_drive_allowed!==undefined?(b.self_drive_allowed?1:0):row.self_drive_allowed;
   const pub=b.is_published!==undefined?(b.is_published?1:0):row.is_published;
   const imgUrl=b.image_url!==undefined?(clean(b.image_url||'',500)||null):row.image_url;
-  await env.DB.prepare("UPDATE mobility_vehicles SET category=?,name_en=?,name_ar=?,brand=?,seats=?,transmission=?,drivetrain=?,specs_en=?,specs_ar=?,daily_rate_minor=?,currency=?,show_price=?,quantity_total=?,quantity_available=?,availability_status=?,self_drive_allowed=?,is_published=?,image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cat,nameEn,nameAr,brand,seats,trans,drive,specsEn,specsAr,Number.isNaN(rate)?row.daily_rate_minor:rate,cur,showPrice,qtyTot,qtyAv,st,selfDrive,pub,imgUrl,row.id).run();
+  await env.DB.prepare("UPDATE mobility_vehicles SET category=?,name_en=?,name_ar=?,brand=?,seats=?,transmission=?,drivetrain=?,specs_en=?,specs_ar=?,daily_rate_minor=?,driver_rate_minor=?,currency=?,show_price=?,quantity_total=?,quantity_available=?,availability_status=?,self_drive_allowed=?,is_published=?,image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cat,nameEn,nameAr,brand,seats,trans,drive,specsEn,specsAr,Number.isNaN(rate)?row.daily_rate_minor:rate,b.driver_rate_minor!==undefined?(minorInt(b.driver_rate_minor)||0):(row.driver_rate_minor||0),cur,showPrice,qtyTot,qtyAv,st,selfDrive,pub,imgUrl,row.id).run();
   return res({ok:true});
 }
 if(avM&&req.method==='DELETE'){

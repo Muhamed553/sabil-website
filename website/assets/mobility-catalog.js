@@ -204,12 +204,16 @@
     if (!item.show_price || !Number(item.daily_rate_minor)) {
       return tr("Quote on request", "السعر حسب الطلب");
     }
-    const amt = (Number(item.daily_rate_minor) / 100).toLocaleString(isAr() ? "ar-LY" : "en-US", {
+    const withDriver = state.driveMode === "with_driver";
+    const drvMinor = withDriver ? Math.max(0, Number(item.driver_rate_minor) || 0) : 0;
+    const totalMinor = Number(item.daily_rate_minor) + drvMinor;
+    const amt = (totalMinor / 100).toLocaleString(isAr() ? "ar-LY" : "en-US", {
       minimumFractionDigits: 0,
       maximumFractionDigits: 2,
     });
     const cur = item.currency || "USD";
-    return isAr() ? `${amt} ${cur} / يوم` : `${amt} ${cur} / day`;
+    const drvTag = drvMinor > 0 ? (isAr() ? " (شامل السائق)" : " (incl. driver)") : "";
+    return (isAr() ? `${amt} ${cur} / يوم` : `${amt} ${cur} / day`) + drvTag;
   };
 
   const isInStock = (item) =>
@@ -312,7 +316,8 @@
     entries.forEach(({ item, qty }) => {
       if (item.show_price && Number(item.daily_rate_minor) > 0) {
         const cur = item.currency || "USD";
-        pricedByCur[cur] = (pricedByCur[cur] || 0) + Number(item.daily_rate_minor) * qty * Math.max(1, Number(state.days) || 1);
+        const drvAdd = state.driveMode === "with_driver" ? Math.max(0, Number(item.driver_rate_minor) || 0) : 0;
+        pricedByCur[cur] = (pricedByCur[cur] || 0) + (Number(item.daily_rate_minor) + drvAdd) * qty * Math.max(1, Number(state.days) || 1);
       } else {
         hasUnpriced = true;
       }

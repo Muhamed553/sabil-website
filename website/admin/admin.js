@@ -2616,6 +2616,7 @@ function renderEquipmentTable() {
       $("#eqQtyTotal").value = it.quantity_total ?? 1;
       $("#eqQtyAvail").value = it.quantity_available ?? 1;
       $("#eqRate").value = it.daily_rate_minor ? (Number(it.daily_rate_minor) / 100).toFixed(2) : "";
+      if ($("#eqOpRate")) $("#eqOpRate").value = it.operator_rate_minor ? (Number(it.operator_rate_minor) / 100).toFixed(2) : "0";
       $("#eqCurrency").value = it.currency || "USD";
       $("#eqSpecsEn").value = it.specs_en || "";
       $("#eqSpecsAr").value = it.specs_ar || "";
@@ -2659,6 +2660,7 @@ $("#newEqForm")?.addEventListener("submit", async (e) => {
       quantity_total: parseInt($("#eqQtyTotal").value, 10) || 1,
       quantity_available: parseInt($("#eqQtyAvail").value, 10) || 0,
       daily_rate_minor: rateMinor,
+      operator_rate_minor: Math.round((parseFloat($("#eqOpRate")?.value) || 0) * 100),
       currency: $("#eqCurrency").value || "USD",
       specs_en: $("#eqSpecsEn").value.trim(),
       specs_ar: $("#eqSpecsAr").value.trim(),
@@ -2881,6 +2883,7 @@ function renderFleetTable() {
       $("#vehQtyTotal").value = it.quantity_total ?? 1;
       $("#vehQtyAvail").value = it.quantity_available ?? 1;
       $("#vehRate").value = it.daily_rate_minor ? (Number(it.daily_rate_minor) / 100).toFixed(2) : "";
+      if ($("#vehDriverRate")) $("#vehDriverRate").value = it.driver_rate_minor ? (Number(it.driver_rate_minor) / 100).toFixed(2) : "0";
       $("#vehCurrency").value = it.currency || "USD";
       $("#vehSpecsEn").value = it.specs_en || "";
       $("#vehSpecsAr").value = it.specs_ar || "";
@@ -2926,6 +2929,7 @@ $("#newVehForm")?.addEventListener("submit", async (e) => {
       quantity_total: parseInt($("#vehQtyTotal").value, 10) || 1,
       quantity_available: parseInt($("#vehQtyAvail").value, 10) || 0,
       daily_rate_minor: rateMinor,
+      driver_rate_minor: Math.round((parseFloat($("#vehDriverRate")?.value) || 0) * 100),
       currency: $("#vehCurrency").value || "USD",
       specs_en: $("#vehSpecsEn").value.trim(),
       specs_ar: $("#vehSpecsAr").value.trim(),
