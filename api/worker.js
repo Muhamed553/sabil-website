@@ -228,7 +228,7 @@ if(u.pathname==='/customer-api/payments/upload'&&req.method==='POST'){
     if(ctx?.waitUntil){
       const subj='SABIL Payment Slip Uploaded — '+(amountMinor/100).toFixed(2)+' '+currency+' ('+(s.full_name||'Customer')+')';
       const body='A customer uploaded a payment transfer slip via My SABIL.\n\nCustomer: '+(s.full_name||'—')+' ('+(s.email||'—')+')\nAmount: '+(amountMinor/100).toFixed(2)+' '+currency+'\nMethod: '+method+'\nReference: '+reference+'\nFile: '+up.originalName+'\n\nReview and verify in Admin Payments:\n'+SITE+'/admin/#payments';
-      ctx.waitUntil(sendGmail(env,'leptisplatform@gmail.com',subj,body));
+      ctx.waitUntil(sendGmail(env,'info@lm.com.ly',subj,body));
     }
     return res({ok:true,id:payId,receipt_file_id:fileId,status:'submitted'},201);
   }catch(e){console.error('pay-upload',e);return res({error:clean(e?.message||'Could not upload payment receipt.',260)},e?.status||502)}
@@ -290,7 +290,7 @@ if(cqRespM&&req.method==='POST'){
       if(ctx?.waitUntil){
         const opsSubj='SABIL Quote Accepted: '+q.quote_number+' -> '+bk.booking_number;
         const opsBody='A customer accepted their quotation in 1 click via My SABIL!\n\nCustomer: '+(s.full_name||'—')+' ('+(s.email||'—')+(s.phone?' · '+s.phone:'')+')\nQuotation: '+q.quote_number+'\nAuto-Created Booking: '+bk.booking_number+' ('+bkType+')\nTotal: '+amtStr+(startDate?'\nPreferred dates: '+startDate+(endDate?' to '+endDate:''):'')+'\n\nManage & dispatch in Admin Bookings:\n'+SITE+'/admin/#bookings';
-        ctx.waitUntil(sendGmail(env,'leptisplatform@gmail.com',opsSubj,opsBody));
+        ctx.waitUntil(sendGmail(env,'info@lm.com.ly',opsSubj,opsBody));
         if(s.email){
           const isAr=q.preferred_language==='ar';
           const cSubj=isAr?('سبيل — تم تأكيد حجزك ('+bk.booking_number+')'):('SABIL Booking Confirmed — '+bk.booking_number+' (from '+q.quote_number+')');
@@ -311,7 +311,7 @@ if(cqRespM&&req.method==='POST'){
       if(ctx?.waitUntil){
         const opsSubj='SABIL Quote Declined: '+q.quote_number+' ('+(s.full_name||'Customer')+')';
         const opsBody='A customer declined quotation '+q.quote_number+' in My SABIL.\n\nCustomer: '+(s.full_name||'—')+' ('+(s.email||'—')+')\nSubject: '+(q.enquiry_subject||'—')+'\nReason / Note: '+(reason||'No reason provided')+'\n\nFollow up or issue a revised quote in Admin:\n'+SITE+'/admin/#quotations';
-        ctx.waitUntil(sendGmail(env,'leptisplatform@gmail.com',opsSubj,opsBody));
+        ctx.waitUntil(sendGmail(env,'info@lm.com.ly',opsSubj,opsBody));
       }
       return res({ok:true,status:'rejected'},200);
     }
@@ -584,7 +584,7 @@ if(u.pathname==='/api/vehicles'&&req.method==='GET'){
 const makeGpsToken=()=>'sbl_'+crypto.randomUUID().replace(/-/g,'').slice(0,16);
 const parseCoord=(v,min,max)=>{if(v===null||v===undefined||v==='')return null;const n=Number(v);return Number.isFinite(n)&&n>=min&&n<=max?n:null;};
 const parseOptNum=(v,min,max)=>{if(v===null||v===undefined||v==='')return null;const n=Number(v);return Number.isFinite(n)&&n>=min&&n<=max?Math.round(n*10)/10:null;};
-const OPS_ALERT_EMAIL='leptisplatform@gmail.com';
+const OPS_ALERT_EMAIL='info@lm.com.ly';
 function haversineKm(a1,o1,a2,o2){
   const R=6371,dLat=(a2-a1)*Math.PI/180,dLng=(o2-o1)*Math.PI/180;
   const s=Math.sin(dLat/2)**2+Math.cos(a1*Math.PI/180)*Math.cos(a2*Math.PI/180)*Math.sin(dLng/2)**2;
