@@ -17,10 +17,12 @@
 /staff/*
   X-Robots-Tag: noindex, nofollow, noarchive
   Cache-Control: no-store
+  Permissions-Policy: camera=(self), microphone=(), payment=(), usb=(), geolocation=(self)
 
 /staff
   X-Robots-Tag: noindex, nofollow, noarchive
   Cache-Control: no-store
+  Permissions-Policy: camera=(self), microphone=(), payment=(), usb=(), geolocation=(self)
 
 /assets/media/*
   Cache-Control: public, max-age=2592000, immutable
