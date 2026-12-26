@@ -152,6 +152,58 @@ if(cevUpM&&req.method==='POST'){
 }
 const cevGetM=u.pathname.match(/^\/customer-api\/evisa\/([^/]+)$/);
 if(cevGetM&&req.method==='GET'){const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);const id=cevGetM[1],app=await env.DB.prepare('SELECT id,application_number,nationality,country_of_residence,travel_purpose,intended_arrival_date,intended_departure_date,entry_point,accommodation_details,applicant_notes,status,payment_status,created_at,updated_at FROM evisa_applications WHERE id=? AND customer_id=?').bind(id,s.customer_id).first();if(!app)return res({error:'Application not found.'},404);const [ev,files]=await Promise.all([env.DB.prepare('SELECT event_type,old_status,new_status,message,created_at FROM evisa_application_events WHERE application_id=? AND visible_to_customer=1 ORDER BY created_at DESC').bind(id).all(),env.DB.prepare("SELECT id,label,original_name,mime_type,size_bytes,created_at FROM uploaded_files WHERE entity_type='evisa' AND entity_id=? ORDER BY created_at DESC").bind(id).all()]);return res({application:app,events:ev.results||[],files:files.results||[]})}
+if(u.pathname==='/customer-api/payments/submit'&&req.method==='POST'){
+  const s=await custSession(req,env);if(!s)return res({error:'Sign in required.'},401);
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+  const methRaw=clean(b.method,30).toLowerCase();
+  const method=['cash','bank_transfer'].includes(methRaw)?methRaw:'bank_transfer';
+  const amountMajor=parseFloat(String(b.amount||'0').replace(/,/g,''));
+  const amountMinor=Number.isFinite(amountMajor)&&amountMajor>0?Math.round(amountMajor*100):0;
+  const currency=clean(b.currency,10).toUpperCase()||'USD';
+  const reference=clean(b.reference,180)||(method==='cash'?'Cash payment confirmation':'IBAN wire transfer');
+  const bookingId=clean(b.booking_id,80)||null,quotationId=clean(b.quotation_id,80)||null;
+  if(bookingId){const own=await env.DB.prepare('SELECT id FROM bookings WHERE id=? AND customer_id=?').bind(bookingId,s.customer_id).first();if(!own)return res({error:'Booking not found.'},404);}
+  if(quotationId){const own=await env.DB.prepare('SELECT q.id FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE q.id=? AND e.customer_id=?').bind(quotationId,s.customer_id).first();if(!own)return res({error:'Quotation not found.'},404);}
+  const payId=crypto.randomUUID();
+  const status=method==='cash'?'pending':'submitted';
+  await env.DB.prepare('INSERT INTO payments(id,booking_id,quotation_id,amount_minor,currency,method,status,reference) VALUES(?,?,?,?,?,?,?,?)')
+    .bind(payId,bookingId,quotationId,amountMinor,currency,method,status,reference).run();
+  ctx.waitUntil(sendGmail(env,OPS_ALERT_EMAIL,'SABIL Payment ('+(method==='cash'?'Cash':'IBAN Wire')+'): '+(amountMinor?(amountMinor/100).toFixed(2)+' '+currency:'Amount TBD'),'Customer '+s.full_name+' ('+s.email+') submitted a '+(method==='cash'?'Cash':'IBAN Wire Transfer')+' payment.\nReference: '+reference+'\nReview in Admin Desk: '+SITE+'/admin/#payments'));
+  return res({ok:true,paymentId:payId,method,status},201);
+}
+if(u.pathname==='/customer-api/payments/checkout'&&req.method==='POST'){
+  const s=await custSession(req,env);if(!s)return res({error:'Sign in required.'},401);
+  if(!env.STRIPE_SECRET_KEY)return res({configured:false,error:'Credit card checkout is ready and awaiting Stripe merchant activation. Please use IBAN Wire Transfer or Cash for now.'},503);
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+  const amountMajor=parseFloat(String(b.amount||'0').replace(/,/g,''));
+  const amountMinor=Number.isFinite(amountMajor)&&amountMajor>0?Math.round(amountMajor*100):0;
+  if(amountMinor<100)return res({error:'Enter a valid payment amount (minimum 1.00).'},400);
+  const currency=(clean(b.currency,10)||'USD').toLowerCase();
+  const bookingId=clean(b.booking_id,80)||null,quotationId=clean(b.quotation_id,80)||null;
+  let label=clean(b.label,140)||'SABIL Services Payment';
+  if(bookingId){const own=await env.DB.prepare('SELECT id,booking_number FROM bookings WHERE id=? AND customer_id=?').bind(bookingId,s.customer_id).first();if(!own)return res({error:'Booking not found.'},404);label='SABIL Booking '+(own.booking_number||own.id);}
+  if(quotationId){const own=await env.DB.prepare('SELECT q.id,q.quote_number FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE q.id=? AND e.customer_id=?').bind(quotationId,s.customer_id).first();if(!own)return res({error:'Quotation not found.'},404);label='SABIL Quote '+(own.quote_number||own.id);}
+  const payId=crypto.randomUUID();
+  const form=new URLSearchParams();
+  form.set('mode','payment');
+  form.set('payment_method_types[0]','card');
+  form.set('customer_email',s.email);
+  form.set('line_items[0][price_data][currency]',currency);
+  form.set('line_items[0][price_data][unit_amount]',String(amountMinor));
+  form.set('line_items[0][price_data][product_data][name]',label);
+  form.set('line_items[0][quantity]','1');
+  form.set('metadata[payment_id]',payId);
+  if(bookingId)form.set('metadata[booking_id]',bookingId);
+  if(quotationId)form.set('metadata[quotation_id]',quotationId);
+  form.set('success_url',SITE+'/?payment=success#account');
+  form.set('cancel_url',SITE+'/?payment=cancelled#account');
+  const sr=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{Authorization:'Bearer '+env.STRIPE_SECRET_KEY,'Content-Type':'application/x-www-form-urlencoded'},body:form});
+  const sd=await sr.json();
+  if(!sr.ok||!sd.url)return res({error:sd.error?.message||'Could not start card checkout.'},502);
+  await env.DB.prepare("INSERT INTO payments(id,booking_id,quotation_id,amount_minor,currency,method,status,reference) VALUES(?,?,?,?,?,'online','pending',?)")
+    .bind(payId,bookingId,quotationId,amountMinor,currency.toUpperCase(),'stripe:'+sd.id).run();
+  return res({ok:true,checkoutUrl:sd.url,paymentId:payId});
+}
 if(u.pathname==='/customer-api/payments/upload'&&req.method==='POST'){
   const s=await customerSession(req,env);if(!s)return res({error:'Please sign in first.'},401);
   try{
@@ -475,6 +527,36 @@ async function syncBookingFromAssignment(env,asgn,newStatus){
 const EQ_CATS=['cameras','lenses','gimbals','drones','lighting','audio','monitors_power','support'];
 const EQ_STATUSES=['available','limited','on_shoot','maintenance'];
 const staffCanEquipment=st=>!!st&&(st.role==='coordinator'||staffDivs(st).includes('all')||staffDivs(st).includes('media-equipment'));
+if(u.pathname==='/api/payment-settings'&&req.method==='GET'){
+  const row=await env.DB.prepare('SELECT bank_name,account_holder,iban,swift_bic,bank_currency,wire_instructions_en,wire_instructions_ar,cash_instructions_en,cash_instructions_ar,updated_at FROM payment_settings WHERE id=1').first();
+  return res({...(row||{}),card_ready:Boolean(env.STRIPE_SECRET_KEY)});
+}
+if(u.pathname==='/api/webhooks/stripe'&&req.method==='POST'){
+  if(!env.STRIPE_WEBHOOK_SECRET)return res({error:'Webhook not configured'},503);
+  const rawBody=await req.text();
+  const sig=req.headers.get('Stripe-Signature')||'';
+  const parts=Object.fromEntries(sig.split(',').map(p=>p.split('=')));
+  if(!parts.t||!parts.v1)return res({error:'Invalid signature'},400);
+  const key=await crypto.subtle.importKey('raw',enc.encode(env.STRIPE_WEBHOOK_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const mac=await crypto.subtle.sign('HMAC',key,enc.encode(parts.t+'.'+rawBody));
+  const expected=Array.from(new Uint8Array(mac)).map(x=>x.toString(16).padStart(2,'0')).join('');
+  if(!safeEq(expected,parts.v1))return res({error:'Signature mismatch'},400);
+  let ev;try{ev=JSON.parse(rawBody)}catch{return res({error:'Bad JSON'},400)}
+  if(ev.type==='checkout.session.completed'){
+    const sess=ev.data?.object||{};
+    const payId=sess.metadata?.payment_id;
+    const ref='stripe:'+(sess.id||'');
+    if(payId){
+      await env.DB.prepare("UPDATE payments SET status='verified',reference=?,received_at=CURRENT_TIMESTAMP WHERE id=?").bind(ref,payId).run();
+    }else if(sess.id){
+      await env.DB.prepare("UPDATE payments SET status='verified',received_at=CURRENT_TIMESTAMP WHERE reference=?").bind(ref).run();
+    }
+    if(sess.metadata?.booking_id){
+      await env.DB.prepare("UPDATE bookings SET status=CASE WHEN status='pending' THEN 'confirmed' ELSE status END,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(sess.metadata.booking_id).run();
+    }
+  }
+  return res({received:true});
+}
 if(u.pathname==='/api/equipment'&&req.method==='GET'){
   try{
     const canSeePrices=!!(await customerSession(req,env)||await valid(req,env)||await staffSession(req,env));
@@ -1178,6 +1260,16 @@ if(bkm&&req.method==='PATCH'&&!bkm[2]){
   return res({ok:true,customer_notified:notified});
 }
 
+if(u.pathname==='/admin-api/payment-settings'&&req.method==='GET'){
+  const row=await env.DB.prepare('SELECT * FROM payment_settings WHERE id=1').first();
+  return res({...(row||{}),card_ready:Boolean(env.STRIPE_SECRET_KEY),webhook_ready:Boolean(env.STRIPE_WEBHOOK_SECRET)});
+}
+if(u.pathname==='/admin-api/payment-settings'&&req.method==='PUT'){
+  let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}
+  await env.DB.prepare('UPDATE payment_settings SET bank_name=?,account_holder=?,iban=?,swift_bic=?,bank_currency=?,wire_instructions_en=?,wire_instructions_ar=?,cash_instructions_en=?,cash_instructions_ar=?,updated_at=CURRENT_TIMESTAMP WHERE id=1')
+    .bind(clean(b.bank_name,160),clean(b.account_holder,160),clean(b.iban,80),clean(b.swift_bic,40),clean(b.bank_currency,40),clean(b.wire_instructions_en,1000),clean(b.wire_instructions_ar,1000),clean(b.cash_instructions_en,1000),clean(b.cash_instructions_ar,1000)).run();
+  return res({ok:true});
+}
 if(u.pathname==='/admin-api/payments'&&req.method==='GET'){
   const out=await env.DB.prepare("SELECT p.*,b.booking_number,q.quote_number,COALESCE(cb.full_name,cq.full_name,cu.full_name) customer_name,COALESCE(cb.email,cq.email,cu.email) customer_email FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id LEFT JOIN customers cb ON cb.id=b.customer_id LEFT JOIN quotations q ON q.id=p.quotation_id LEFT JOIN enquiries e ON e.id=q.enquiry_id LEFT JOIN customers cq ON cq.id=e.customer_id LEFT JOIN uploaded_files uf ON uf.id=p.receipt_file_id LEFT JOIN customers cu ON 'customer:'||cu.id=uf.uploaded_by ORDER BY p.created_at DESC LIMIT 200").all();
   return res({items:out.results||[]});

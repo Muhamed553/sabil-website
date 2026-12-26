@@ -643,48 +643,137 @@ function renderPaymentSlipUploader(d){
   toggleBtn.type="button";
   toggleBtn.className="account-text-button";
   toggleBtn.style.cssText="font-size:12px;font-weight:700";
-  toggleBtn.textContent=t("+ Upload payment slip","+ رفع إيصال تحويل بنكي");
+  toggleBtn.textContent=t("💳 Make a payment (Card / IBAN / Cash)","💳 إتمام الدفع (بطاقة / تحويل IBAN / نقداً)");
   const form=document.createElement("form");
   form.hidden=true;
-  form.style.cssText="display:grid;gap:8px;margin-top:8px;padding:10px;border:1px solid rgba(20,43,53,.14);border-radius:8px;background:#fafaf7";
+  form.style.cssText="display:grid;gap:10px;margin-top:8px;padding:12px;border:1px solid rgba(20,43,53,.16);border-radius:10px;background:#fafaf7";
   const bOpts=(d.bookings||[]).map(b=>`<option value="b:${b.id}">${b.booking_number||b.booking_type}</option>`).join("");
   const qOpts=(d.quotations||[]).map(q=>`<option value="q:${q.id}">${q.quote_number||"Quotation"}</option>`).join("");
   form.innerHTML=`
-    ${(bOpts||qOpts)?`<select name="link_ref" style="padding:7px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px"><option value="">${t("Link to booking / quote (optional)","ربط بحجز أو عرض سعر (اختياري)")}</option>${bOpts}${qOpts}</select>`:""}
-    <div style="display:grid;grid-template-columns:1fr 90px;gap:6px">
-      <input name="amount" type="number" step="0.01" min="0.01" required placeholder="${t("Amount paid","المبلغ المحوّل")}" style="padding:7px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px">
-      <select name="currency" style="padding:7px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px"><option value="LYD">LYD</option><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option></select>
+    <div data-pay-tabs style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
+      <button type="button" data-pm="card" style="padding:8px 6px;border-radius:7px;border:2px solid #142b35;background:#142b35;color:#fff;font-weight:700;font-size:11.5px;cursor:pointer">💳 ${t("Credit Card","بطاقة ائتمان")}</button>
+      <button type="button" data-pm="iban" style="padding:8px 6px;border-radius:7px;border:1px solid #cbd5d0;background:#fff;color:#142b35;font-weight:700;font-size:11.5px;cursor:pointer">🏦 ${t("IBAN Wire","تحويل IBAN")}</button>
+      <button type="button" data-pm="cash" style="padding:8px 6px;border-radius:7px;border:1px solid #cbd5d0;background:#fff;color:#142b35;font-weight:700;font-size:11.5px;cursor:pointer">💵 ${t("Cash","نقداً")}</button>
     </div>
-    <input name="reference" type="text" maxlength="120" placeholder="${t("Bank / transfer reference (optional)","رقم المرجع البنكي (اختياري)")}" style="padding:7px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px">
-    <input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf" required style="font-size:12px">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-      <small data-slip-status style="color:#142b35;font-size:11px"></small>
-      <button type="submit" class="button button-small button-dark">${t("Submit slip","إرسال الإيصال")}</button>
+    ${(bOpts||qOpts)?`<select name="link_ref" style="padding:8px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px"><option value="">${t("Link to booking / quote (optional)","ربط بحجز أو عرض سعر (اختياري)")}</option>${bOpts}${qOpts}</select>`:""}
+    <div style="display:grid;grid-template-columns:1fr 90px;gap:6px">
+      <input name="amount" type="number" step="0.01" min="0.01" required placeholder="${t("Amount","المبلغ")}" style="padding:8px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px">
+      <select name="currency" style="padding:8px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px"><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option><option value="LYD">LYD</option></select>
+    </div>
+    <div data-pm-box="card" style="padding:10px;border-radius:8px;background:#eef5f3;border:1px solid #c5ddd7;font-size:12px;color:#142b35">
+      <strong>${t("Pay securely by Credit / Debit Card (Visa & Mastercard)","الدفع الآمن ببطاقة الائتمان / الخصم (فيزا وماستركارد)")}</strong>
+      <p data-card-note style="margin:4px 0 0;color:#4a5e66;font-size:11.5px">${t("You will be redirected to our encrypted Stripe Checkout page. Payment confirms automatically.","سيتم تحويلك إلى صفحة الدفع المشفّرة عبر Stripe، ويتم تأكيد الدفع تلقائياً.")}</p>
+    </div>
+    <div data-pm-box="iban" hidden style="display:grid;gap:8px;padding:10px;border-radius:8px;background:#f4f7f9;border:1px solid #cfdbe4;font-size:12px;color:#142b35">
+      <div data-iban-details style="display:grid;gap:4px"><span style="color:#5c6c72">${t("Loading bank details…","جارٍ تحميل بيانات الحساب البنكي…")}</span></div>
+      <input name="reference" type="text" maxlength="120" placeholder="${t("Bank / wire transfer reference","رقم مرجع التحويل البنكي")}" style="padding:8px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px">
+      <label style="font-size:11.5px;color:#4a5e66">${t("Transfer receipt slip (optional, JPG/PNG/PDF, max 6 MB)","إيصال التحويل (اختياري، صورة أو PDF بحد أقصى 6 ميجابايت)")}
+        <input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf" style="display:block;margin-top:4px;font-size:12px">
+      </label>
+    </div>
+    <div data-pm-box="cash" hidden style="display:grid;gap:8px;padding:10px;border-radius:8px;background:#fef9ec;border:1px solid #e9d7a7;font-size:12px;color:#142b35">
+      <div data-cash-details>${t("Loading cash instructions…","جارٍ تحميل تعليمات الدفع النقدي…")}</div>
+      <input name="cash_note" type="text" maxlength="120" placeholder="${t("Preferred drop-off / arrival note (optional)","ملاحظة موعد أو مكان الدفع النقدي (اختياري)")}" style="padding:8px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px">
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+      <small data-slip-status style="color:#142b35;font-size:11.5px"></small>
+      <button type="submit" class="button button-small button-dark" data-pay-submit>${t("Pay by Credit Card →","ادفع بالبطاقة ←")}</button>
     </div>`;
-  toggleBtn.addEventListener("click",()=>{form.hidden=!form.hidden;});
+
+  let activePm="card", paySettingsLoaded=false;
+  const setPm=(pm)=>{
+    activePm=pm;
+    form.querySelectorAll("[data-pm]").forEach(b=>{
+      const on=b.dataset.pm===pm;
+      b.style.background=on?"#142b35":"#fff";
+      b.style.color=on?"#fff":"#142b35";
+      b.style.border=on?"2px solid #142b35":"1px solid #cbd5d0";
+    });
+    form.querySelectorAll("[data-pm-box]").forEach(box=>{box.hidden=box.dataset.pmBox!==pm;});
+    const sub=form.querySelector("[data-pay-submit]");
+    if(sub) sub.textContent=pm==="card"?t("Pay by Credit Card →","ادفع بالبطاقة ←"):pm==="iban"?t("Submit IBAN Transfer","تأكيد التحويل البنكي"):t("Confirm Cash Payment","تأكيد الدفع نقداً");
+  };
+  form.querySelectorAll("[data-pm]").forEach(b=>b.addEventListener("click",()=>setPm(b.dataset.pm)));
+
+  const loadPaySettings=async()=>{
+    if(paySettingsLoaded) return;
+    paySettingsLoaded=true;
+    try{
+      const r=await fetch(CUSTOMER_API+"/api/payment-settings");
+      const ps=await r.json();
+      const cn=form.querySelector("[data-card-note]");
+      if(cn&&!ps.card_ready){
+        cn.textContent=t("Credit card gateway is being activated. You can use IBAN Wire Transfer or Cash right now.","بوابة الدفع بالبطاقة قيد التفعيل حالياً. يمكنك استخدام التحويل البنكي (IBAN) أو الدفع نقداً الآن.");
+      }
+      const ib=form.querySelector("[data-iban-details]");
+      if(ib){
+        const wireNote=currentLang()==="ar"?(ps.wire_instructions_ar||ps.wire_instructions_en):(ps.wire_instructions_en||"");
+        ib.innerHTML=`
+          ${ps.bank_name?`<div><strong>${t("Bank","البنك")}:</strong> ${escHtml(ps.bank_name)}</div>`:""}
+          ${ps.account_holder?`<div><strong>${t("Account Holder","اسم المستفيد")}:</strong> ${escHtml(ps.account_holder)}</div>`:""}
+          ${ps.iban?`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>IBAN:</strong> <code dir="ltr" style="background:#fff;padding:2px 6px;border-radius:4px;border:1px solid #cbd5d0">${escHtml(ps.iban)}</code> <button type="button" data-copy-iban style="padding:2px 8px;font-size:11px;border:1px solid #142b35;border-radius:4px;background:#fff;cursor:pointer">${t("Copy","نسخ")}</button></div>`:`<div style="color:#855b0b">${t("IBAN details will be confirmed by SABIL Finance shortly.","سيتم تأكيد رقم الـ IBAN من قسم المالية لدى سبيل.")}</div>`}
+          ${ps.swift_bic?`<div><strong>SWIFT / BIC:</strong> <code dir="ltr">${escHtml(ps.swift_bic)}</code></div>`:""}
+          ${wireNote?`<p style="margin:4px 0 0;color:#4a5e66;font-size:11.5px">${escHtml(wireNote)}</p>`:""}`;
+        const cp=ib.querySelector("[data-copy-iban]");
+        if(cp) cp.addEventListener("click",()=>{navigator.clipboard?.writeText(ps.iban||"");cp.textContent=t("Copied ✓","تم النسخ ✓");setTimeout(()=>cp.textContent=t("Copy","نسخ"),2000);});
+      }
+      const cd=form.querySelector("[data-cash-details]");
+      if(cd){
+        const cashNote=currentLang()==="ar"?(ps.cash_instructions_ar||ps.cash_instructions_en):(ps.cash_instructions_en||"");
+        cd.textContent=cashNote||t("Pay in cash at our Tripoli office or upon arrival.","الدفع نقداً في مكتبنا بطرابلس أو عند الوصول.");
+      }
+    }catch{}
+  };
+
+  toggleBtn.addEventListener("click",()=>{form.hidden=!form.hidden;if(!form.hidden) loadPaySettings();});
   form.addEventListener("submit",async e=>{
     e.preventDefault();
-    const f=form.elements.file?.files?.[0];
     const st=form.querySelector("[data-slip-status]");
     const btn=form.querySelector('button[type="submit"]');
-    if(!f){return;}
-    if(f.size>6*1024*1024){st.textContent=t("Max file size is 6 MB.","الحد الأقصى 6 ميجابايت.");return;}
+    const amount=form.elements.amount.value;
+    const currency=form.elements.currency.value;
+    const lr=form.elements.link_ref?.value||"";
+    const booking_id=lr.startsWith("b:")?lr.slice(2):null;
+    const quotation_id=lr.startsWith("q:")?lr.slice(2):null;
     btn.disabled=true;
-    st.textContent=t("Uploading receipt…","جارٍ رفع الإيصال…");
     try{
-      const fd=new FormData();
-      fd.append("amount",form.elements.amount.value);
-      fd.append("currency",form.elements.currency.value);
-      fd.append("method","bank_transfer");
-      fd.append("reference",form.elements.reference.value||"");
-      const lr=form.elements.link_ref?.value||"";
-      if(lr.startsWith("b:")) fd.append("booking_id",lr.slice(2));
-      if(lr.startsWith("q:")) fd.append("quotation_id",lr.slice(2));
-      fd.append("file",f);
-      const r=await fetch(CUSTOMER_API+"/customer-api/payments/upload",{method:"POST",credentials:"include",body:fd});
-      const out=await r.json().catch(()=>({error:t("Upload failed.","تعذر رفع الإيصال.")}));
-      if(!r.ok) throw new Error(out.error||t("Upload failed.","تعذر رفع الإيصال."));
-      toast(t("Payment slip submitted for verification.","تم إرسال إيصال الدفع للمراجعة."));
+      if(activePm==="card"){
+        st.textContent=t("Starting secure card checkout…","جارٍ فتح صفحة الدفع الآمن بالبطاقة…");
+        const r=await fetch(CUSTOMER_API+"/customer-api/payments/checkout",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({amount,currency,booking_id,quotation_id})});
+        const out=await r.json().catch(()=>({error:t("Could not start checkout.","تعذر بدء الدفع.")}));
+        if(!r.ok) throw new Error(out.error||t("Could not start checkout.","تعذر بدء الدفع."));
+        window.location.href=out.checkoutUrl;
+        return;
+      }
+      if(activePm==="iban"){
+        const f=form.elements.file?.files?.[0];
+        if(f){
+          if(f.size>6*1024*1024) throw new Error(t("Max file size is 6 MB.","الحد الأقصى 6 ميجابايت."));
+          st.textContent=t("Uploading receipt…","جارٍ رفع الإيصال…");
+          const fd=new FormData();
+          fd.append("amount",amount);fd.append("currency",currency);fd.append("method","bank_transfer");
+          fd.append("reference",form.elements.reference?.value||"");
+          if(booking_id) fd.append("booking_id",booking_id);
+          if(quotation_id) fd.append("quotation_id",quotation_id);
+          fd.append("file",f);
+          const r=await fetch(CUSTOMER_API+"/customer-api/payments/upload",{method:"POST",credentials:"include",body:fd});
+          const out=await r.json().catch(()=>({error:t("Upload failed.","تعذر رفع الإيصال.")}));
+          if(!r.ok) throw new Error(out.error||t("Upload failed.","تعذر رفع الإيصال."));
+        }else{
+          st.textContent=t("Submitting wire transfer…","جارٍ تسجيل التحويل البنكي…");
+          const r=await fetch(CUSTOMER_API+"/customer-api/payments/submit",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({method:"bank_transfer",amount,currency,booking_id,quotation_id,reference:form.elements.reference?.value||""})});
+          const out=await r.json().catch(()=>({error:t("Submission failed.","تعذر الإرسال.")}));
+          if(!r.ok) throw new Error(out.error||t("Submission failed.","تعذر الإرسال."));
+        }
+        toast(t("IBAN wire transfer submitted for verification.","تم إرسال التحويل البنكي للمراجعة."));
+        await loadCustomerDashboard();
+        return;
+      }
+      st.textContent=t("Confirming cash payment…","جارٍ تسجيل خيار الدفع النقدي…");
+      const r=await fetch(CUSTOMER_API+"/customer-api/payments/submit",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({method:"cash",amount,currency,booking_id,quotation_id,reference:form.elements.cash_note?.value||"Cash payment"})});
+      const out=await r.json().catch(()=>({error:t("Submission failed.","تعذر الإرسال.")}));
+      if(!r.ok) throw new Error(out.error||t("Submission failed.","تعذر الإرسال."));
+      toast(t("Cash payment option confirmed — SABIL Ops notified.","تم تأكيد الدفع النقدي وإشعار عمليات سبيل."));
       await loadCustomerDashboard();
     }catch(err){
       st.textContent=err.message;
@@ -695,11 +784,12 @@ function renderPaymentSlipUploader(d){
     const pre=pendingSlipPrefill;
     pendingSlipPrefill=null;
     form.hidden=false;
+    loadPaySettings();
     if(form.elements.link_ref&&pre.bookingId) form.elements.link_ref.value="b:"+pre.bookingId;
     if(form.elements.amount&&pre.totalMinor>0) form.elements.amount.value=(Number(pre.totalMinor)/100).toFixed(2);
     if(form.elements.currency&&pre.currency) form.elements.currency.value=pre.currency;
     const st=form.querySelector("[data-slip-status]");
-    if(st) st.textContent=t(`Booking ${pre.bookingNumber} confirmed! Attach your transfer slip when ready.`,`تم تأكيد الحجز ${pre.bookingNumber}! أرفق إيصال التحويل عند الجاهزية.`);
+    if(st) st.textContent=t(`Booking ${pre.bookingNumber} confirmed! Choose Credit Card, IBAN Wire, or Cash below.`,`تم تأكيد الحجز ${pre.bookingNumber}! اختر الدفع بالبطاقة أو التحويل البنكي أو نقداً أدناه.`);
     setTimeout(()=>form.scrollIntoView({behavior:"smooth",block:"nearest"}),120);
   }
   wrap.append(toggleBtn,form);

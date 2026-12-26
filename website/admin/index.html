@@ -459,6 +459,30 @@
           <button id="refreshPayments" class="btn secondary" type="button">Refresh</button>
         </div>
       </div>
+      <article class="panel" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <div>
+            <h3 style="margin:0">Payment Methods &amp; IBAN Settings</h3>
+            <p class="muted" style="margin:2px 0 0;font-size:12.5px">Shown live to signed-in customers in My SABIL Checkout (Credit Card, IBAN Wire Transfer, Cash).</p>
+          </div>
+          <span id="payCardStatusBadge" class="badge">Checking Stripe…</span>
+        </div>
+        <form id="paySettingsForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
+          <label class="field"><span>Bank Name</span><input id="psBankName" type="text" placeholder="e.g. Jumhouria Bank / Wise / Mercury"/></label>
+          <label class="field"><span>Account Holder</span><input id="psAccHolder" type="text" placeholder="SABIL Integrated Services Group"/></label>
+          <label class="field"><span>IBAN</span><input id="psIban" type="text" dir="ltr" placeholder="LY00 0000 0000 0000 0000 0000"/></label>
+          <label class="field"><span>SWIFT / BIC</span><input id="psSwift" type="text" dir="ltr" placeholder="e.g. JUMB LYLT"/></label>
+          <label class="field"><span>Accepted Wire Currencies</span><input id="psCurrency" type="text" placeholder="USD / EUR"/></label>
+          <label class="field" style="grid-column:1/-1"><span>Wire Transfer Instructions (EN)</span><textarea id="psWireEn" rows="2"></textarea></label>
+          <label class="field" style="grid-column:1/-1"><span>Wire Transfer Instructions (AR)</span><textarea id="psWireAr" rows="2" dir="rtl"></textarea></label>
+          <label class="field" style="grid-column:1/-1"><span>Cash Payment Instructions (EN)</span><textarea id="psCashEn" rows="2"></textarea></label>
+          <label class="field" style="grid-column:1/-1"><span>Cash Payment Instructions (AR)</span><textarea id="psCashAr" rows="2" dir="rtl"></textarea></label>
+          <div style="grid-column:1/-1;display:flex;gap:10px;align-items:center">
+            <button id="psSaveBtn" class="btn primary sm" type="submit">Save Payment Settings</button>
+            <span id="psSaveMsg" class="muted" style="font-size:12px"></span>
+          </div>
+        </form>
+      </article>
       <article id="newPaymentPanel" class="panel hidden">
         <div class="panel-head">
           <div><p class="eyebrow">PAYMENT RECEIPT</p><h2>Record payment</h2></div>
@@ -983,7 +1007,7 @@
 
     <div id="notice" class="notice hidden" role="status"></div>
     <footer>© <span id="year"></span> SABIL · Unified Administration Workspace</footer>
-    <section id="view-stafflog" class="view">
+    <section id="stafflogView" class="view hidden">
       <div class="section-head">
         <div>
           <h2>Staff Activity Log Sheet</h2>

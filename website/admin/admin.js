@@ -167,7 +167,7 @@ function updateGmailUI(g) {
 }
 
 function showView(name, updateHash = true) {
-  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "schedule", "payments", "analytics", "customers", "livemap", "team", "equipment", "fleet"];
+  const validViews = ["overview", "enquiries", "mail", "evisa", "quotations", "bookings", "schedule", "payments", "analytics", "customers", "livemap", "team", "equipment", "fleet", "stafflog"];
   const target = validViews.includes(name) ? name : "overview";
   state.view = target;
   $$(".view").forEach((v) => v.classList.add("hidden"));
@@ -181,7 +181,7 @@ function showView(name, updateHash = true) {
   if (target === "quotations") loadQuotations();
   if (target === "bookings") loadBookings();
   if (target === "schedule") loadScheduleView();
-  if (target === "payments") loadPayments();
+  if (target === "payments") { loadPayments(); loadPaymentSettings(); }
   if (target === "analytics") loadAnalyticsView();
   if (target === "customers") loadCustomers();
   if (target === "livemap") loadLiveMapView();
@@ -3546,5 +3546,63 @@ async function loadStaffActivityLog() {
       .join("");
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="5" style="color:#a84c42">${esc(err.message)}</td></tr>`;
+  }
+}
+
+// ===== PAYMENT SETTINGS (IBAN, WIRE, CASH & STRIPE STATUS) =====
+let paySettingsBound = false;
+async function loadPaymentSettings() {
+  if (!paySettingsBound) {
+    paySettingsBound = true;
+    $("#paySettingsForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = $("#psSaveBtn"), msg = $("#psSaveMsg");
+      if (btn) btn.disabled = true;
+      if (msg) msg.textContent = "Saving…";
+      try {
+        await api("/admin-api/payment-settings", {
+          method: "PUT",
+          body: JSON.stringify({
+            bank_name: $("#psBankName")?.value || "",
+            account_holder: $("#psAccHolder")?.value || "",
+            iban: $("#psIban")?.value || "",
+            swift_bic: $("#psSwift")?.value || "",
+            bank_currency: $("#psCurrency")?.value || "",
+            wire_instructions_en: $("#psWireEn")?.value || "",
+            wire_instructions_ar: $("#psWireAr")?.value || "",
+            cash_instructions_en: $("#psCashEn")?.value || "",
+            cash_instructions_ar: $("#psCashAr")?.value || "",
+          }),
+        });
+        if (msg) msg.textContent = "Saved! Live in My SABIL Checkout.";
+        showNotice("Payment settings updated.");
+      } catch (err) {
+        if (msg) msg.textContent = err.message;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+  try {
+    const s = await api("/admin-api/payment-settings");
+    if ($("#psBankName")) $("#psBankName").value = s.bank_name || "";
+    if ($("#psAccHolder")) $("#psAccHolder").value = s.account_holder || "";
+    if ($("#psIban")) $("#psIban").value = s.iban || "";
+    if ($("#psSwift")) $("#psSwift").value = s.swift_bic || "";
+    if ($("#psCurrency")) $("#psCurrency").value = s.bank_currency || "USD / EUR";
+    if ($("#psWireEn")) $("#psWireEn").value = s.wire_instructions_en || "";
+    if ($("#psWireAr")) $("#psWireAr").value = s.wire_instructions_ar || "";
+    if ($("#psCashEn")) $("#psCashEn").value = s.cash_instructions_en || "";
+    if ($("#psCashAr")) $("#psCashAr").value = s.cash_instructions_ar || "";
+    const badge = $("#payCardStatusBadge");
+    if (badge) {
+      badge.textContent = s.card_ready
+        ? (s.webhook_ready ? "Stripe Card Gateway: LIVE ✓" : "Stripe Keys Set (Add Webhook Secret)")
+        : "Stripe Card Gateway: Awaiting API Keys";
+      badge.style.background = s.card_ready ? "#e5f4ea" : "#fef5e1";
+      badge.style.color = s.card_ready ? "#1b6837" : "#855b0b";
+    }
+  } catch (err) {
+    if ($("#psSaveMsg")) $("#psSaveMsg").textContent = err.message;
   }
 }
