@@ -1,7 +1,7 @@
 (() => {
   const ORIGIN = window.location.origin && window.location.origin.startsWith("http")
     ? window.location.origin
-    : "https://sabil-website.pages.dev";
+    : "https://www.sabil.lm.com.ly";
   const LOGO_URL = `${ORIGIN}/assets/sabil-logo.png`;
   const LMP_URL = `${ORIGIN}/assets/lmp-logo.webp`;
 

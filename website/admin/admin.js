@@ -1637,7 +1637,7 @@ function jobWaBrief(a) {
     a.target_name ? `Route: ${a.origin_name ? a.origin_name + " → " : ""}${a.target_name}` : (a.route_location ? `Route: ${a.route_location}` : ""),
     a.start_date ? `Date: ${a.start_date}${a.end_date ? " → " + a.end_date : ""}` : "",
     nav ? `Directions: ${nav}` : "",
-    `Staff Portal: https://sabil-website.pages.dev/staff/`,
+    `Staff Portal: https://www.sabil.lm.com.ly/staff/`,
   ].filter(Boolean).join("\n");
 }
 function renderAssignmentsTable() {
@@ -2340,7 +2340,7 @@ function renderGpsRoster() {
           <button type="button" class="text-btn" data-gps-mission="${esc(u.id)}">${hasTarget ? "Edit target" : "+ Set target"}</button>
           <button type="button" class="text-btn" data-gps-traccar="${esc(u.id)}">Traccar setup</button>
           ${gmHref ? `<a class="text-btn" href="${gmHref}" target="_blank" rel="noopener">Maps ↗</a>` : ""}
-          <a class="text-btn" href="${esc(buildWaDispatchUrl(u.phone, `SABIL Operations · ${u.full_name}\n` + (hasTarget ? `Target: ${u.mission_origin_name ? u.mission_origin_name + " → " : ""}${u.mission_target_name}\nDirections: https://www.google.com/maps/dir/?api=1&destination=${u.mission_target_lat},${u.mission_target_lng}\n` : "") + `Staff Portal: https://sabil-website.pages.dev/staff/`))}" target="_blank" rel="noopener">WhatsApp ↗</a>
+          <a class="text-btn" href="${esc(buildWaDispatchUrl(u.phone, `SABIL Operations · ${u.full_name}\n` + (hasTarget ? `Target: ${u.mission_origin_name ? u.mission_origin_name + " → " : ""}${u.mission_target_name}\nDirections: https://www.google.com/maps/dir/?api=1&destination=${u.mission_target_lat},${u.mission_target_lng}\n` : "") + `Staff Portal: https://www.sabil.lm.com.ly/staff/`))}" target="_blank" rel="noopener">WhatsApp ↗</a>
         </div>
       </div>`;
     })
