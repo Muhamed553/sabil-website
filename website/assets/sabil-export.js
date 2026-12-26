@@ -143,7 +143,7 @@
           <div class="meta-lbl">${tr("TERMS & CONFIRMATION", "الشروط والتأكيد")}</div>
           <ul>
             <li>${tr("Quotation is valid until the date stated above and subject to permit & operational availability upon confirmation.", "يسري هذا العرض حتى التاريخ الموضح أعلاه، ويخضع لتوفر التصاريح والجدولة التشغيلية عند التأكيد.")}</li>
-            <li>${tr("To confirm this quotation or request adjustments, reply via WhatsApp (+218 91 064 0201) or email leptisplatform@gmail.com.", "لتأكيد العرض أو طلب تعديلات، يرجى التواصل عبر واتساب (+218 91 064 0201) أو البريد الإلكتروني leptisplatform@gmail.com.")}</li>
+            <li>${tr("To confirm this quotation or request adjustments, reply via WhatsApp (+218 91 064 0201) or email info@lm.com.ly.", "لتأكيد العرض أو طلب تعديلات، يرجى التواصل عبر واتساب (+218 91 064 0201) أو البريد الإلكتروني info@lm.com.ly.")}</li>
           </ul>
         </div>
       `;
@@ -200,8 +200,8 @@
         <div class="terms-box">
           <div class="meta-lbl">${tr("24/7 TRIP & DISPATCH SUPPORT", "الدعم الميداني والتنسيق")}</div>
           <p>${tr(
-            "Please keep this voucher available during airport arrivals, hotel check-in, and field transfers. For live arrival coordination, contact SABIL Operations Desk on WhatsApp +218 91 064 0201 or leptisplatform@gmail.com.",
-            "يرجى الاحتفاظ بهذه القسيمة عند الوصول إلى المطار وتسجيل الدخول والتنقلات الميدانية. للتنسيق الفوري تواصل مع غرفة عمليات سبيل عبر واتساب +218 91 064 0201 أو البريد leptisplatform@gmail.com."
+            "Please keep this voucher available during airport arrivals, hotel check-in, and field transfers. For live arrival coordination, contact SABIL Operations Desk on WhatsApp +218 91 064 0201 or info@lm.com.ly.",
+            "يرجى الاحتفاظ بهذه القسيمة عند الوصول إلى المطار وتسجيل الدخول والتنقلات الميدانية. للتنسيق الفوري تواصل مع غرفة عمليات سبيل عبر واتساب +218 91 064 0201 أو البريد info@lm.com.ly."
           )}</p>
         </div>
       `;
@@ -380,7 +380,7 @@
             <div>
               <div class="org-name">${tr("SABIL Integrated Services Group", "مجموعة سبيل للخدمات المتكاملة")}</div>
               <div class="org-sub">${tr("Tripoli, Libya · Travel · Mobility · eVisa · Hospitality · Media", "طرابلس، ليبيا · السفر · التنقل · التأشيرات · الضيافة · الإعلام")}</div>
-              <div class="org-contact" dir="ltr">+218 91 064 0201 · leptisplatform@gmail.com</div>
+              <div class="org-contact" dir="ltr">+218 91 064 0201 · info@lm.com.ly</div>
             </div>
           </div>
           <div class="doc-id-col">

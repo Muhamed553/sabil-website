@@ -154,7 +154,7 @@ function updateGmailUI(g) {
   if (statusEl) {
     statusEl.textContent = state.gmail.connected
       ? "Connected as " + state.gmail.senderEmail + " (Gmail + Google Drive storage — reconnect once if Drive uploads ask for permission)"
-      : "Not connected — connect leptisplatform@gmail.com to enable Gmail replies & Google One Drive file uploads.";
+      : "Not connected — connect info@lm.com.ly to enable Gmail replies & Google One Drive file uploads.";
   }
   const connAt = $("#gmailConnectedAt");
   if (connAt) connAt.textContent = state.gmail.connectedAt ? "Connected: " + fmtDate(state.gmail.connectedAt) : "";
