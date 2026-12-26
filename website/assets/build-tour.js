@@ -1088,7 +1088,7 @@
       minimumFractionDigits: 0,
       maximumFractionDigits: 2,
     });
-    const cur = item.currency || "LYD";
+    const cur = item.currency || "USD";
     return isAr() ? `${amt} ${cur} / يوم` : `${amt} ${cur} / day`;
   }
 

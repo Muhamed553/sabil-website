@@ -2514,7 +2514,7 @@ function renderEquipmentTable() {
         <td>
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
             <input type="number" step="0.01" min="0" value="${rateVal}" data-eq-rate="${esc(it.id)}" style="width:78px;padding:4px 6px;border:1px solid #cbd5d0"/>
-            <span class="subline" style="display:inline">${esc(it.currency || "LYD")}</span>
+            <span class="subline" style="display:inline">${esc(it.currency || "USD")}</span>
             <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer">
               <input type="checkbox" data-eq-showprice="${esc(it.id)}" ${it.show_price ? "checked" : ""}/> Show
             </label>
@@ -2527,6 +2527,7 @@ function renderEquipmentTable() {
         </td>
         <td>
           <div style="display:flex;align-items:center;gap:8px">
+            <button class="text-btn" data-eq-edit="${esc(it.id)}" type="button">Edit</button>
             <button class="text-btn" data-eq-photo="${esc(it.id)}" type="button">${it.image_url ? "Replace photo" : "Photo ↑"}</button>
             <button class="text-btn" style="color:#a13524" data-eq-del="${esc(it.id)}" data-eq-name="${esc(it.name_en)}" type="button">Delete</button>
           </div>
@@ -2601,10 +2602,43 @@ function renderEquipmentTable() {
       }
     })
   );
+  wrap.querySelectorAll("[data-eq-edit]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const it = (state.equipment || []).find((x) => x.id === btn.dataset.eqEdit);
+      if (!it) return;
+      state.editingEqId = it.id;
+      $("#eqNameEn").value = it.name_en || "";
+      $("#eqNameAr").value = it.name_ar || "";
+      $("#eqSku").value = it.sku || "";
+      $("#eqCategory").value = it.category || "cameras";
+      $("#eqBrand").value = it.brand || "";
+      $("#eqStatus").value = it.availability_status || "available";
+      $("#eqQtyTotal").value = it.quantity_total ?? 1;
+      $("#eqQtyAvail").value = it.quantity_available ?? 1;
+      $("#eqRate").value = it.daily_rate_minor ? (Number(it.daily_rate_minor) / 100).toFixed(2) : "";
+      $("#eqCurrency").value = it.currency || "USD";
+      $("#eqSpecsEn").value = it.specs_en || "";
+      $("#eqSpecsAr").value = it.specs_ar || "";
+      $("#eqShowPrice").checked = !!it.show_price;
+      $("#eqReqPermit").checked = !!it.requires_permit;
+      $("#eqReqOperator").checked = !!it.requires_operator;
+      if ($("#submitNewEq")) $("#submitNewEq").textContent = "Save equipment changes";
+      $("#newEqPanel")?.classList.remove("hidden");
+      $("#newEqPanel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    })
+  );
 }
 
-$("#toggleNewEqBtn")?.addEventListener("click", () => $("#newEqPanel")?.classList.toggle("hidden"));
-$("#closeNewEq")?.addEventListener("click", () => $("#newEqPanel")?.classList.add("hidden"));
+$("#toggleNewEqBtn")?.addEventListener("click", () => {
+  state.editingEqId = null;
+  $("#newEqForm")?.reset();
+  if ($("#submitNewEq")) $("#submitNewEq").textContent = "Save equipment item";
+  $("#newEqPanel")?.classList.toggle("hidden");
+});
+$("#closeNewEq")?.addEventListener("click", () => {
+  state.editingEqId = null;
+  $("#newEqPanel")?.classList.add("hidden");
+});
 $("#refreshEquipment")?.addEventListener("click", loadEquipmentDesk);
 $("#searchEquipment")?.addEventListener("input", renderEquipmentTable);
 $("#eqCategoryFilter")?.addEventListener("change", renderEquipmentTable);
@@ -2615,37 +2649,41 @@ $("#newEqForm")?.addEventListener("submit", async (e) => {
   btn.disabled = true;
   try {
     const rateMinor = Math.round((parseFloat($("#eqRate").value) || 0) * 100);
-    const out = await api("/admin-api/equipment", {
-      method: "POST",
-      body: JSON.stringify({
-        name_en: $("#eqNameEn").value.trim(),
-        name_ar: $("#eqNameAr").value.trim(),
-        sku: $("#eqSku").value.trim(),
-        category: $("#eqCategory").value,
-        brand: $("#eqBrand").value.trim(),
-        availability_status: $("#eqStatus").value,
-        quantity_total: parseInt($("#eqQtyTotal").value, 10) || 1,
-        quantity_available: parseInt($("#eqQtyAvail").value, 10) || 0,
-        daily_rate_minor: rateMinor,
-        currency: $("#eqCurrency").value,
-        specs_en: $("#eqSpecsEn").value.trim(),
-        specs_ar: $("#eqSpecsAr").value.trim(),
-        show_price: $("#eqShowPrice").checked,
-        requires_permit: $("#eqReqPermit").checked,
-        requires_operator: $("#eqReqOperator").checked,
-      }),
-    });
+    const payload = {
+      name_en: $("#eqNameEn").value.trim(),
+      name_ar: $("#eqNameAr").value.trim(),
+      sku: $("#eqSku").value.trim(),
+      category: $("#eqCategory").value,
+      brand: $("#eqBrand").value.trim(),
+      availability_status: $("#eqStatus").value,
+      quantity_total: parseInt($("#eqQtyTotal").value, 10) || 1,
+      quantity_available: parseInt($("#eqQtyAvail").value, 10) || 0,
+      daily_rate_minor: rateMinor,
+      currency: $("#eqCurrency").value || "USD",
+      specs_en: $("#eqSpecsEn").value.trim(),
+      specs_ar: $("#eqSpecsAr").value.trim(),
+      show_price: $("#eqShowPrice").checked,
+      requires_permit: $("#eqReqPermit").checked,
+      requires_operator: $("#eqReqOperator").checked,
+    };
+    const editId = state.editingEqId;
+    const out = editId
+      ? await api(`/admin-api/equipment/${editId}`, { method: "PATCH", body: JSON.stringify(payload) })
+      : await api("/admin-api/equipment", { method: "POST", body: JSON.stringify(payload) });
+    const targetId = editId || out.id;
     const photoFile = $("#eqPhotoFile")?.files?.[0];
-    if (photoFile && out.id) {
+    if (photoFile && targetId) {
       try {
-        await uploadCatalogPhoto("equipment", out.id, photoFile);
-        notify(`Added ${out.sku} + photo uploaded to Google Drive!`);
+        await uploadCatalogPhoto("equipment", targetId, photoFile);
+        notify(editId ? "Equipment updated + photo uploaded!" : `Added ${out.sku} + photo uploaded to Google Drive!`);
       } catch (pErr) {
-        notify(`Added ${out.sku}, but photo upload failed: ${pErr.message}`, true);
+        notify(`${editId ? "Updated" : "Added"}, but photo upload failed: ${pErr.message}`, true);
       }
     } else {
-      notify(`Added ${out.sku} to live equipment catalog!`);
+      notify(editId ? "Equipment item updated & synced live!" : `Added ${out.sku} to live equipment catalog!`);
     }
+    state.editingEqId = null;
+    if ($("#submitNewEq")) $("#submitNewEq").textContent = "Save equipment item";
     $("#newEqForm").reset();
     $("#newEqPanel").classList.add("hidden");
     await loadEquipmentDesk();
@@ -2735,7 +2773,7 @@ function renderFleetTable() {
         <td>
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
             <input type="number" step="0.01" min="0" value="${rateVal}" data-veh-rate="${esc(it.id)}" style="width:78px;padding:4px 6px;border:1px solid #cbd5d0"/>
-            <span class="subline" style="display:inline">${esc(it.currency || "LYD")}</span>
+            <span class="subline" style="display:inline">${esc(it.currency || "USD")}</span>
             <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer">
               <input type="checkbox" data-veh-showprice="${esc(it.id)}" ${it.show_price ? "checked" : ""}/> Show
             </label>
@@ -2748,6 +2786,7 @@ function renderFleetTable() {
         </td>
         <td>
           <div style="display:flex;align-items:center;gap:8px">
+            <button class="text-btn" data-veh-edit="${esc(it.id)}" type="button">Edit</button>
             <button class="text-btn" data-veh-photo="${esc(it.id)}" type="button">${it.image_url ? "Replace photo" : "Photo ↑"}</button>
             <button class="text-btn" style="color:#a13524" data-veh-del="${esc(it.id)}" data-veh-name="${esc(it.name_en)}" type="button">Delete</button>
           </div>
@@ -2825,10 +2864,45 @@ function renderFleetTable() {
       }
     })
   );
+  wrap.querySelectorAll("[data-veh-edit]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const it = (state.fleet || []).find((x) => x.id === btn.dataset.vehEdit);
+      if (!it) return;
+      state.editingVehId = it.id;
+      $("#vehNameEn").value = it.name_en || "";
+      $("#vehNameAr").value = it.name_ar || "";
+      $("#vehSku").value = it.sku || "";
+      $("#vehCategory").value = it.category || "suv";
+      $("#vehBrand").value = it.brand || "";
+      $("#vehSeats").value = it.seats ?? 5;
+      $("#vehTrans").value = it.transmission || "Automatic";
+      $("#vehDrive").value = it.drivetrain || "4x4";
+      $("#vehStatus").value = it.availability_status || "available";
+      $("#vehQtyTotal").value = it.quantity_total ?? 1;
+      $("#vehQtyAvail").value = it.quantity_available ?? 1;
+      $("#vehRate").value = it.daily_rate_minor ? (Number(it.daily_rate_minor) / 100).toFixed(2) : "";
+      $("#vehCurrency").value = it.currency || "USD";
+      $("#vehSpecsEn").value = it.specs_en || "";
+      $("#vehSpecsAr").value = it.specs_ar || "";
+      $("#vehShowPrice").checked = !!it.show_price;
+      $("#vehSelfDrive").checked = !!it.self_drive_allowed;
+      if ($("#submitNewVeh")) $("#submitNewVeh").textContent = "Save vehicle changes";
+      $("#newVehPanel")?.classList.remove("hidden");
+      $("#newVehPanel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    })
+  );
 }
 
-$("#toggleNewVehBtn")?.addEventListener("click", () => $("#newVehPanel")?.classList.toggle("hidden"));
-$("#closeNewVeh")?.addEventListener("click", () => $("#newVehPanel")?.classList.add("hidden"));
+$("#toggleNewVehBtn")?.addEventListener("click", () => {
+  state.editingVehId = null;
+  $("#newVehForm")?.reset();
+  if ($("#submitNewVeh")) $("#submitNewVeh").textContent = "Save vehicle";
+  $("#newVehPanel")?.classList.toggle("hidden");
+});
+$("#closeNewVeh")?.addEventListener("click", () => {
+  state.editingVehId = null;
+  $("#newVehPanel")?.classList.add("hidden");
+});
 $("#refreshFleet")?.addEventListener("click", loadFleetDesk);
 $("#searchFleet")?.addEventListener("input", renderFleetTable);
 $("#fleetCategoryFilter")?.addEventListener("change", renderFleetTable);
@@ -2839,39 +2913,43 @@ $("#newVehForm")?.addEventListener("submit", async (e) => {
   btn.disabled = true;
   try {
     const rateMinor = Math.round((parseFloat($("#vehRate").value) || 0) * 100);
-    const out = await api("/admin-api/vehicles", {
-      method: "POST",
-      body: JSON.stringify({
-        name_en: $("#vehNameEn").value.trim(),
-        name_ar: $("#vehNameAr").value.trim(),
-        sku: $("#vehSku").value.trim(),
-        category: $("#vehCategory").value,
-        brand: $("#vehBrand").value.trim(),
-        seats: parseInt($("#vehSeats").value, 10) || 5,
-        transmission: $("#vehTrans").value,
-        drivetrain: $("#vehDrive").value.trim() || "4x4",
-        availability_status: $("#vehStatus").value,
-        quantity_total: parseInt($("#vehQtyTotal").value, 10) || 1,
-        quantity_available: parseInt($("#vehQtyAvail").value, 10) || 0,
-        daily_rate_minor: rateMinor,
-        currency: $("#vehCurrency").value,
-        specs_en: $("#vehSpecsEn").value.trim(),
-        specs_ar: $("#vehSpecsAr").value.trim(),
-        show_price: $("#vehShowPrice").checked,
-        self_drive_allowed: $("#vehSelfDrive").checked,
-      }),
-    });
+    const payload = {
+      name_en: $("#vehNameEn").value.trim(),
+      name_ar: $("#vehNameAr").value.trim(),
+      sku: $("#vehSku").value.trim(),
+      category: $("#vehCategory").value,
+      brand: $("#vehBrand").value.trim(),
+      seats: parseInt($("#vehSeats").value, 10) || 5,
+      transmission: $("#vehTrans").value,
+      drivetrain: $("#vehDrive").value.trim() || "4x4",
+      availability_status: $("#vehStatus").value,
+      quantity_total: parseInt($("#vehQtyTotal").value, 10) || 1,
+      quantity_available: parseInt($("#vehQtyAvail").value, 10) || 0,
+      daily_rate_minor: rateMinor,
+      currency: $("#vehCurrency").value || "USD",
+      specs_en: $("#vehSpecsEn").value.trim(),
+      specs_ar: $("#vehSpecsAr").value.trim(),
+      show_price: $("#vehShowPrice").checked,
+      self_drive_allowed: $("#vehSelfDrive").checked,
+    };
+    const editId = state.editingVehId;
+    const out = editId
+      ? await api(`/admin-api/vehicles/${editId}`, { method: "PATCH", body: JSON.stringify(payload) })
+      : await api("/admin-api/vehicles", { method: "POST", body: JSON.stringify(payload) });
+    const targetId = editId || out.id;
     const photoFile = $("#vehPhotoFile")?.files?.[0];
-    if (photoFile && out.id) {
+    if (photoFile && targetId) {
       try {
-        await uploadCatalogPhoto("vehicle", out.id, photoFile);
-        notify(`Added ${out.sku} + photo uploaded to Google Drive!`);
+        await uploadCatalogPhoto("vehicle", targetId, photoFile);
+        notify(editId ? "Vehicle updated + photo uploaded!" : `Added ${out.sku} + photo uploaded to Google Drive!`);
       } catch (pErr) {
-        notify(`Added ${out.sku}, but photo upload failed: ${pErr.message}`, true);
+        notify(`${editId ? "Updated" : "Added"}, but photo upload failed: ${pErr.message}`, true);
       }
     } else {
-      notify(`Added ${out.sku} to live Mobility fleet!`);
+      notify(editId ? "Vehicle updated & synced live!" : `Added ${out.sku} to live Mobility fleet!`);
     }
+    state.editingVehId = null;
+    if ($("#submitNewVeh")) $("#submitNewVeh").textContent = "Save vehicle";
     $("#newVehForm").reset();
     $("#newVehPanel").classList.add("hidden");
     await loadFleetDesk();

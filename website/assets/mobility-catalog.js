@@ -208,7 +208,7 @@
       minimumFractionDigits: 0,
       maximumFractionDigits: 2,
     });
-    const cur = item.currency || "LYD";
+    const cur = item.currency || "USD";
     return isAr() ? `${amt} ${cur} / يوم` : `${amt} ${cur} / day`;
   };
 
@@ -311,7 +311,7 @@
     let hasUnpriced = false;
     entries.forEach(({ item, qty }) => {
       if (item.show_price && Number(item.daily_rate_minor) > 0) {
-        const cur = item.currency || "LYD";
+        const cur = item.currency || "USD";
         pricedByCur[cur] = (pricedByCur[cur] || 0) + Number(item.daily_rate_minor) * qty * Math.max(1, Number(state.days) || 1);
       } else {
         hasUnpriced = true;
