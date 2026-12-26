@@ -657,6 +657,13 @@ if(u.pathname==='/gps/owntracks'&&req.method==='POST'){
   }catch(e){console.error(e);return res({error:'GPS error'},500)}
 }
 
+async function logStaffAction(env,staff,action,entityType,entityId,entityLabel,summary,details){
+  if(!staff||!staff.id)return;
+  try{
+    await env.DB.prepare('INSERT INTO staff_activity_log(id,staff_id,staff_name,staff_role,action,entity_type,entity_id,entity_label,summary,details_json) VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .bind(crypto.randomUUID(),staff.id,staff.full_name||'Staff',staff.role||'staff',clean(action,60),clean(entityType,40)||null,clean(entityId,80)||null,clean(entityLabel,120)||null,clean(summary,400),details?JSON.stringify(details).slice(0,2000):null).run();
+  }catch(e){console.error('logStaffAction',e);}
+}
 if(u.pathname.startsWith('/staff-api/')){
   try{
     if(u.pathname==='/staff-api/login'&&req.method==='POST'){
@@ -669,6 +676,7 @@ if(u.pathname.startsWith('/staff-api/')){
       const check=await pbkdf2Hash(password,uRow.password_salt,uRow.password_iterations||100000);
       if(!safeEq(check.hash,uRow.password_hash))return res({error:'Invalid staff credentials.'},401);
       const tok=await issueStaffSession(uRow.id,env);
+      await logStaffAction(env,uRow,'login','staff',uRow.id,uRow.email,'Signed in to Staff Portal');
       const profile={id:uRow.id,full_name:uRow.full_name,email:uRow.email,phone:uRow.phone,role:uRow.role,divisions:uRow.divisions,availability:uRow.availability,availability_note:uRow.availability_note,canManageEnquiries:staffCanEnquiries(uRow),canManageEvisa:staffCanEvisa(uRow),canManageEquipment:staffCanEquipment(uRow),canManageFleet:staffCanFleet(uRow)};
       return res({ok:true,staff:profile},200,{'Set-Cookie':'sabil_staff='+encodeURIComponent(tok)+'; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=604800'});
     }
@@ -694,7 +702,22 @@ if(u.pathname.startsWith('/staff-api/')){
       }else{
         await env.DB.prepare('UPDATE staff_users SET availability=?,availability_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(avail,note,staff.id).run();
       }
+      await logStaffAction(env,staff,'availability_update','staff',staff.id,staff.full_name,'Availability -> '+avail+(note?' ('+note+')':''),{availability:avail,note});
       return res({ok:true,availability:avail,availability_note:note});
+    }
+    if(u.pathname==='/staff-api/change-password'&&req.method==='POST'){
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      const cur=typeof b.current_password==='string'?b.current_password:'',nxt=typeof b.new_password==='string'?b.new_password:'';
+      if(!cur||!nxt)return res({error:'Current and new passwords are required.'},400);
+      if(nxt.length<8)return res({error:'New password must be at least 8 characters.'},400);
+      const uRow=await env.DB.prepare('SELECT id,password_salt,password_hash,password_iterations FROM staff_users WHERE id=?').bind(staff.id).first();
+      if(!uRow)return res({error:'Account not found.'},404);
+      const check=await pbkdf2Hash(cur,uRow.password_salt,uRow.password_iterations||100000);
+      if(!safeEq(check.hash,uRow.password_hash))return res({error:'Current password is incorrect.'},401);
+      const hashed=await pbkdf2Hash(nxt,null,100000);
+      await env.DB.prepare('UPDATE staff_users SET password_salt=?,password_hash=?,password_iterations=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(hashed.salt,hashed.hash,hashed.iterations,staff.id).run();
+      await logStaffAction(env,staff,'password_change','staff',staff.id,staff.email,'Changed Staff Portal password');
+      return res({ok:true});
     }
     if(u.pathname==='/staff-api/gps/ping'&&req.method==='POST'){
       let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
@@ -728,7 +751,12 @@ if(u.pathname.startsWith('/staff-api/')){
         const ckRes=await env.DB.prepare(`SELECT c.*,u.full_name staff_name FROM staff_checkins c LEFT JOIN staff_users u ON u.id=c.staff_id WHERE c.assignment_id IN (${ids.map(()=>'?').join(',')}) ORDER BY c.created_at DESC LIMIT 200`).bind(...ids).all();
         for(const r of (ckRes.results||[])){(checkinsByAsgn[r.assignment_id]||(checkinsByAsgn[r.assignment_id]=[])).push(r)}
       }
-      const enriched=mine.map(a=>{let checklist=[];try{checklist=JSON.parse(a.checklist_json||'[]')}catch{}return {...a,checklist,checkins:checkinsByAsgn[a.id]||[]}});
+      let photosByAsgn={};
+      if(ids.length){
+        const phRes=await env.DB.prepare(`SELECT id,entity_id,label,original_name,created_at FROM uploaded_files WHERE entity_type='assignment_photo' AND entity_id IN (${ids.map(()=>'?').join(',')}) ORDER BY created_at DESC LIMIT 120`).bind(...ids).all();
+        for(const p of (phRes.results||[])){(photosByAsgn[p.entity_id]||(photosByAsgn[p.entity_id]=[])).push(p)}
+      }
+      const enriched=mine.map(a=>{let checklist=[];try{checklist=JSON.parse(a.checklist_json||'[]')}catch{}return {...a,checklist,checkins:checkinsByAsgn[a.id]||[],photos:photosByAsgn[a.id]||[]}});
       return res({items:enriched});
     }
     const asgnM=u.pathname.match(/^\/staff-api\/assignments\/([^/]+)(\/checkin)?$/);
@@ -764,7 +792,34 @@ if(u.pathname.startsWith('/staff-api/')){
           ctx.waitUntil(sendGmail(env,OPS_ALERT_EMAIL,stSubj,stBody));
         }
       }
+      const parts=[];if(nextStatus!==row.status)parts.push('status -> '+nextStatus);if(Array.isArray(b.checklist))parts.push('checklist ('+JSON.parse(nextChecklist||'[]').filter(x=>x.done).length+' done)');if(b.field_notes!==undefined)parts.push('field notes');
+      await logStaffAction(env,staff,'assignment_update','assignment',row.id,row.assignment_number||row.title,'Updated '+(row.assignment_number||row.title)+': '+(parts.join(', ')||'details'),{status:nextStatus});
       return res({ok:true,status:nextStatus});
+    }
+    const photoM=u.pathname.match(/^\/staff-api\/assignments\/([^/]+)\/photo$/);
+    if(photoM&&req.method==='POST'){
+      const row=await env.DB.prepare('SELECT * FROM staff_assignments WHERE id=?').bind(photoM[1]).first();
+      if(!row)return res({error:'Assignment not found.'},404);
+      if(row.staff_id!==staff.id&&staff.role!=='coordinator')return res({error:'Forbidden.'},403);
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      const dataUrl=typeof b.data_url==='string'?b.data_url:'';
+      const dm=dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+      if(!dm)return res({error:'Invalid image data.'},400);
+      const mime=dm[1]==='image/jpg'?'image/jpeg':dm[1];
+      const binStr=atob(dm[2]);
+      if(binStr.length>1800000)return res({error:'Photo too large (max 1.8 MB after compression).'},400);
+      const bytes=new Uint8Array(binStr.length);for(let i=0;i<binStr.length;i++)bytes[i]=binStr.charCodeAt(i);
+      const ext=mime==='image/png'?'png':mime==='image/webp'?'webp':'jpg';
+      const caption=clean(b.caption,200)||'Field photo proof';
+      const fileId=crypto.randomUUID();
+      const driveName=(row.assignment_number||'JOB')+'_'+Date.now()+'.'+ext;
+      const up=await uploadToGoogleDrive(env,{bytes,driveName,mimeType:mime,folderKey:'general'});
+      await env.DB.prepare("INSERT INTO uploaded_files(id,entity_type,entity_id,label,original_name,mime_type,size_bytes,drive_file_id,uploaded_by) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(fileId,'assignment_photo',row.id,caption,driveName,mime,bytes.length,up.id,'staff:'+staff.full_name).run();
+      await env.DB.prepare("INSERT INTO staff_checkins(id,assignment_id,staff_id,checkin_type,message) VALUES(?,?,?,'photo',?)")
+        .bind(crypto.randomUUID(),row.id,staff.id,'📷 '+caption).run();
+      await logStaffAction(env,staff,'assignment_photo','assignment',row.id,row.assignment_number||row.title,'Uploaded photo proof: '+caption,{file_id:fileId});
+      return res({ok:true,id:fileId,label:caption,original_name:driveName},201);
     }
     if(asgnM&&req.method==='POST'&&asgnM[2]==='/checkin'){
       const row=await env.DB.prepare('SELECT * FROM staff_assignments WHERE id=?').bind(asgnM[1]).first();
@@ -783,6 +838,7 @@ if(u.pathname.startsWith('/staff-api/')){
         const incBody='A field incident / delay was reported from the Staff Portal.\n\nWorker: '+staff.full_name+' ('+(staff.role||'staff')+')\nJob: '+(row.assignment_number||row.id)+' \u2014 '+(row.title||'')+'\nRoute: '+(row.route_location||row.target_name||'-')+'\nGuest contact: '+(row.guest_contact||'-')+'\n\nReport:\n'+message+'\n\n'+(cLat!==null&&cLng!==null?'Location: https://www.google.com/maps?q='+cLat+','+cLng+'\n':'Location: not shared\n')+'Live map: '+SITE+'/admin/#livemap';
         ctx.waitUntil(sendGmail(env,OPS_ALERT_EMAIL,incSubj,incBody));
       }
+      await logStaffAction(env,staff,'checkin_'+ctype,'assignment',row.id,row.assignment_number||row.title,ctype+': '+message.slice(0,220),{checkin_type:ctype,lat:cLat,lng:cLng});
       return res({ok:true,id},201);
     }
     if(u.pathname==='/staff-api/enquiries'&&req.method==='GET'){
@@ -809,6 +865,7 @@ if(u.pathname.startsWith('/staff-api/')){
       const divs=staffDivs(staff);
       if(!divs.includes('all')&&existing.division_id&&!divs.includes(normDiv(existing.division_id))&&existing.assigned_to!==staff.full_name)return res({error:'Out of your division scope.'},403);
       await env.DB.prepare('UPDATE enquiries SET status=?,internal_notes=?,assigned_to=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,clean(b.internal_notes,5000),staff.full_name,existing.id).run();
+      await logStaffAction(env,staff,'enquiry_update','enquiry',existing.id,existing.subject||existing.id,'Enquiry status -> '+b.status,{status:b.status});
       return res({ok:true,status:b.status,assigned_to:staff.full_name});
     }
     if(u.pathname==='/staff-api/evisa'&&req.method==='GET'){
@@ -836,6 +893,7 @@ if(u.pathname.startsWith('/staff-api/')){
       const msg=clean(b.message,1000)||('Application status updated to '+b.status.replace(/_/g,' ')+'.');
       await env.DB.prepare('UPDATE evisa_applications SET status=?,internal_notes=?,authority_reference=?,submitted_to_authority_at=?,decision_at=COALESCE(?,decision_at),updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,b.internal_notes!==undefined?clean(b.internal_notes,3000):(app.internal_notes||null),authorityRef,submittedAt,decisionAt,app.id).run();
       await env.DB.prepare('INSERT INTO evisa_application_events(id,application_id,event_type,old_status,new_status,message,visible_to_customer,created_by) VALUES(?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),app.id,'status_changed',app.status,b.status,msg,b.visible_to_customer===false?0:1,'staff:'+staff.full_name).run();
+      await logStaffAction(env,staff,'evisa_update','evisa',app.id,app.application_number||app.id,'eVisa -> '+b.status+(authorityRef?' (Ref: '+authorityRef+')':''),{status:b.status,email:!!b.send_email});
       let emailResult=null;
       if(b.send_email===true&&b.visible_to_customer!==false&&app.email){
         const prettyStatus=b.status.replace(/_/g,' ').replace(/\b\w/g,ch=>ch.toUpperCase());
@@ -860,6 +918,7 @@ if(u.pathname.startsWith('/staff-api/')){
       const st=b.availability_status!==undefined&&EQ_STATUSES.includes(b.availability_status)?b.availability_status:row.availability_status;
       const qtyAvail=b.quantity_available!==undefined?Math.max(0,Math.min(99,parseInt(b.quantity_available,10)||0)):row.quantity_available;
       await env.DB.prepare("UPDATE media_equipment SET availability_status=?,quantity_available=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(st,qtyAvail,row.id).run();
+      await logStaffAction(env,staff,'equipment_update','equipment',row.id,row.sku||row.name_en,(row.name_en||row.sku)+' -> '+st+' ('+qtyAvail+'/'+row.quantity_total+')',{status:st,qty:qtyAvail});
       return res({ok:true,availability_status:st,quantity_available:qtyAvail});
     }
 
@@ -877,6 +936,7 @@ if(u.pathname.startsWith('/staff-api/')){
       const st=b.availability_status!==undefined&&VEH_STATUSES.includes(b.availability_status)?b.availability_status:row.availability_status;
       const qtyAvail=b.quantity_available!==undefined?Math.max(0,Math.min(99,parseInt(b.quantity_available,10)||0)):row.quantity_available;
       await env.DB.prepare("UPDATE mobility_vehicles SET availability_status=?,quantity_available=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(st,qtyAvail,row.id).run();
+      await logStaffAction(env,staff,'fleet_update','vehicle',row.id,row.sku||row.name_en,(row.name_en||row.sku)+' -> '+st+' ('+qtyAvail+'/'+row.quantity_total+')',{status:st,qty:qtyAvail});
       return res({ok:true,availability_status:st,quantity_available:qtyAvail});
     }
     if(u.pathname==='/staff-api/files'&&req.method==='GET'){
@@ -888,8 +948,8 @@ if(u.pathname.startsWith('/staff-api/')){
     }
     const sfM=u.pathname.match(/^\/staff-api\/files\/([^/]+)$/);
     if(sfM&&req.method==='GET'){
-      if(!staffCanEvisa(staff))return res({error:'Forbidden.'},403);
-      const row=await env.DB.prepare("SELECT * FROM uploaded_files WHERE id=? AND entity_type='evisa' LIMIT 1").bind(sfM[1]).first();
+      const row=await env.DB.prepare("SELECT * FROM uploaded_files WHERE id=? AND entity_type IN ('evisa','assignment_photo') LIMIT 1").bind(sfM[1]).first();
+      if(row&&row.entity_type==='evisa'&&!staffCanEvisa(staff))return res({error:'Forbidden.'},403);
       if(!row)return res({error:'Document not found.'},404);
       return await streamFromGoogleDrive(env,row,reqCors,{isPublic:false});
     }
@@ -962,7 +1022,24 @@ if(b.send_email===true&&b.visible_to_customer!==false&&app.email){
   const body='Hello '+(app.full_name||'Applicant')+',\n\nThere is an update on your Libya eVisa assistance request.\n\nReference number: '+app.application_number+'\nNew status: '+prettyStatus+(authorityRef?'\nAuthority reference: '+authorityRef:'')+'\n\nUpdate from SABIL:\n'+msg+'\n\nView your full application timeline at:\n'+SITE+'/evisa.html\n\nBest regards,\nSABIL Travel & eVisa Desk';
   emailResult=await sendGmail(env,app.email,subj,body);
 }
-return res({ok:true,status:b.status,submitted_to_authority_at:submittedAt,decision_at:decisionAt,email_sent:!!emailResult?.sent,email_error:emailResult&&!emailResult.sent?emailResult.error:null})}if(u.pathname==='/admin-api/gmail/status'&&req.method==='GET'){const g=await env.DB.prepare('SELECT sender_email,updated_at FROM gmail_sender_tokens WHERE id=1').first();return res({connected:!!g,senderEmail:g?.sender_email||null,connectedAt:g?.updated_at||null})}if(u.pathname==='/admin-api/overview'&&req.method==='GET'){const [a,n,r,c,evTotal,evPending,qTotal,bkActive,payVerified,gmail,recent,recentEvisa]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM enquiries').first(),env.DB.prepare("SELECT COUNT(*) n FROM enquiries WHERE status='new'").first(),env.DB.prepare("SELECT COUNT(*) n FROM enquiries WHERE status='in_review'").first(),env.DB.prepare('SELECT COUNT(*) n FROM customers').first(),env.DB.prepare('SELECT COUNT(*) n FROM evisa_applications').first(),env.DB.prepare("SELECT COUNT(*) n FROM evisa_applications WHERE status NOT IN ('approved','rejected','withdrawn')").first(),env.DB.prepare('SELECT COUNT(*) n FROM quotations').first(),env.DB.prepare("SELECT COUNT(*) n FROM bookings WHERE status NOT IN ('completed','cancelled')").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='verified'").first(),env.DB.prepare('SELECT sender_email,updated_at FROM gmail_sender_tokens WHERE id=1').first(),env.DB.prepare('SELECT e.id,e.subject,e.status,e.created_at,c.full_name,c.email,c.phone,d.name_en division_name FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id LEFT JOIN divisions d ON d.id=e.division_id ORDER BY e.created_at DESC LIMIT 8').all(),env.DB.prepare('SELECT a.id,a.application_number,a.nationality,a.travel_purpose,a.status,a.created_at,c.full_name,c.email FROM evisa_applications a JOIN customers c ON c.id=a.customer_id ORDER BY a.created_at DESC LIMIT 6').all()]);return res({stats:{total:a.n,new:n.n,in_review:r.n,customers:c.n,evisa_total:evTotal.n,evisa_pending:evPending.n,quotations_total:qTotal.n,bookings_active:bkActive.n,payments_verified:payVerified.n},gmail:{connected:!!gmail,senderEmail:gmail?.sender_email||null,connectedAt:gmail?.updated_at||null},recent:recent.results,recentEvisa:recentEvisa.results})}if(u.pathname==='/admin-api/enquiries'&&req.method==='GET'){const q='%'+clean(u.searchParams.get('q'),100)+'%',s=clean(u.searchParams.get('status'),30);const sql="SELECT e.id,e.customer_id,e.subject,e.status,e.created_at,c.full_name,c.email,c.phone,d.name_en division_name FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id LEFT JOIN divisions d ON d.id=e.division_id WHERE (?='' OR e.status=?) AND (c.full_name LIKE ? OR COALESCE(c.email,'') LIKE ? OR COALESCE(c.phone,'') LIKE ? OR COALESCE(e.subject,'') LIKE ? OR COALESCE(d.name_en,'') LIKE ?) ORDER BY e.created_at DESC LIMIT 200";const out=await env.DB.prepare(sql).bind(s,s,q,q,q,q,q).all();const count=await env.DB.prepare("SELECT COUNT(*) n FROM enquiries WHERE status='new'").first();return res({items:out.results,newCount:count.n})}const m=u.pathname.match(/^\/admin-api\/enquiries\/([^/]+)(?:\/reply)?$/);if(m&&req.method==='GET'){const e=await env.DB.prepare('SELECT e.*,c.full_name,c.email,c.phone,d.name_en division_name FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id LEFT JOIN divisions d ON d.id=e.division_id WHERE e.id=?').bind(m[1]).first();if(!e)return res({error:'Not found'},404);const replies=await env.DB.prepare('SELECT id,recipient_email,subject,body,status,gmail_message_id,error_message,created_at FROM enquiry_replies WHERE enquiry_id=? ORDER BY created_at ASC').bind(m[1]).all();return res({...e,replies:replies.results||[]})}if(m&&req.method==='POST'&&u.pathname.endsWith('/reply')){let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}const body=clean(b.body,8000);if(!body)return res({error:'Reply message is required.'},400);const enquiry=await env.DB.prepare('SELECT e.id,e.subject,c.email FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id WHERE e.id=?').bind(m[1]).first();if(!enquiry)return res({error:'Enquiry not found.'},404);const recipient=clean(enquiry.email,254).toLowerCase();if(!recipient||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))return res({error:'This customer has no valid email address.'},400);const tokenRow=await env.DB.prepare('SELECT encrypted_refresh_token,sender_email FROM gmail_sender_tokens WHERE id=1').first();if(!tokenRow)return res({error:'Gmail sender is not connected. Connect Gmail first.'},409);const replyId=crypto.randomUUID(),customSubj=clean(b.subject,180),subject=customSubj||('Re: '+clean(enquiry.subject||'Your SABIL enquiry',180));try{const refresh=await decryptGmailToken(tokenRow.encrypted_refresh_token,env),rf=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.GMAIL_OAUTH_CLIENT_ID,client_secret:env.GMAIL_OAUTH_CLIENT_SECRET,refresh_token:refresh,grant_type:'refresh_token'})}),rt=await rf.json();if(!rf.ok||!rt.access_token)throw new Error('Gmail authorization expired or could not be refreshed. Reconnect Gmail.');const encodedSubject='=?UTF-8?B?'+b64std(enc.encode(subject).buffer)+'?=',encodedBody=b64std(enc.encode(body.replace(/\r?\n/g,'\r\n')).buffer),mime='From: SABIL <'+tokenRow.sender_email+'>\r\nTo: '+recipient+'\r\nSubject: '+encodedSubject+'\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n'+encodedBody;const gr=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:'Bearer '+rt.access_token,'Content-Type':'application/json'},body:JSON.stringify({raw:b64(enc.encode(mime).buffer)})}),gd=await gr.json();if(!gr.ok)throw new Error(clean(gd.error?.message||'Gmail rejected the message.',500));await env.DB.prepare("INSERT INTO enquiry_replies(id,enquiry_id,recipient_email,subject,body,status,gmail_message_id) VALUES(?,?,?,?,?,'sent',?)").bind(replyId,enquiry.id,recipient,subject,body,gd.id||null).run();return res({ok:true,reply:{id:replyId,recipient_email:recipient,subject,body,status:'sent',gmail_message_id:gd.id||null}},201)}catch(err){const reason=clean(err.message||'Email sending failed.',500);await env.DB.prepare("INSERT INTO enquiry_replies(id,enquiry_id,recipient_email,subject,body,status,error_message) VALUES(?,?,?,?,?,'failed',?)").bind(replyId,enquiry.id,recipient,subject,body,reason).run();return res({error:reason,replyId,status:'failed'},502)}}if(m&&req.method==='PATCH'){let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}const allowed=['new','in_review','quoted','accepted','declined','closed'];if(!allowed.includes(b.status))return res({error:'Invalid status'},400);await env.DB.prepare('UPDATE enquiries SET status=?,internal_notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,clean(b.internal_notes,5000),m[1]).run();return res({ok:true})}
+return res({ok:true,status:b.status,submitted_to_authority_at:submittedAt,decision_at:decisionAt,email_sent:!!emailResult?.sent,email_error:emailResult&&!emailResult.sent?emailResult.error:null})}if(u.pathname==='/admin-api/staff-activity'&&req.method==='GET'){
+  const staffId=clean(u.searchParams.get('staff_id'),80);
+  const action=clean(u.searchParams.get('action'),60);
+  const q=clean(u.searchParams.get('q'),100);
+  const lim=Math.max(1,Math.min(500,parseInt(u.searchParams.get('limit')||'200',10)||200));
+  const like='%'+q+'%';
+  const out=await env.DB.prepare("SELECT * FROM staff_activity_log WHERE (?='' OR staff_id=?) AND (?='' OR action=?) AND (?='' OR staff_name LIKE ? OR COALESCE(entity_label,'') LIKE ? OR summary LIKE ? OR action LIKE ?) ORDER BY created_at DESC LIMIT ?").bind(staffId,staffId,action,action,q,like,like,like,like,lim).all();
+  const rows=out.results||[];
+  if(u.searchParams.get('format')==='csv'){
+    const csvEsc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+    const lines=[['Timestamp (UTC)','Staff Member','Role','Action','Entity Type','Reference','Summary'].join(',')];
+    for(const r of rows)lines.push([r.created_at,r.staff_name,r.staff_role,r.action,r.entity_type,r.entity_label,r.summary].map(csvEsc).join(','));
+    return new Response(lines.join('\r\n'),{status:200,headers:{...reqCors,'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="sabil-staff-activity-log.csv"'}});
+  }
+  const staffList=await env.DB.prepare('SELECT id,full_name,role FROM staff_users ORDER BY full_name ASC').all();
+  return res({items:rows,staff:staffList.results||[]});
+}
+if(u.pathname==='/admin-api/gmail/status'&&req.method==='GET'){const g=await env.DB.prepare('SELECT sender_email,updated_at FROM gmail_sender_tokens WHERE id=1').first();return res({connected:!!g,senderEmail:g?.sender_email||null,connectedAt:g?.updated_at||null})}if(u.pathname==='/admin-api/overview'&&req.method==='GET'){const [a,n,r,c,evTotal,evPending,qTotal,bkActive,payVerified,gmail,recent,recentEvisa]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM enquiries').first(),env.DB.prepare("SELECT COUNT(*) n FROM enquiries WHERE status='new'").first(),env.DB.prepare("SELECT COUNT(*) n FROM enquiries WHERE status='in_review'").first(),env.DB.prepare('SELECT COUNT(*) n FROM customers').first(),env.DB.prepare('SELECT COUNT(*) n FROM evisa_applications').first(),env.DB.prepare("SELECT COUNT(*) n FROM evisa_applications WHERE status NOT IN ('approved','rejected','withdrawn')").first(),env.DB.prepare('SELECT COUNT(*) n FROM quotations').first(),env.DB.prepare("SELECT COUNT(*) n FROM bookings WHERE status NOT IN ('completed','cancelled')").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='verified'").first(),env.DB.prepare('SELECT sender_email,updated_at FROM gmail_sender_tokens WHERE id=1').first(),env.DB.prepare('SELECT e.id,e.subject,e.status,e.created_at,c.full_name,c.email,c.phone,d.name_en division_name FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id LEFT JOIN divisions d ON d.id=e.division_id ORDER BY e.created_at DESC LIMIT 8').all(),env.DB.prepare('SELECT a.id,a.application_number,a.nationality,a.travel_purpose,a.status,a.created_at,c.full_name,c.email FROM evisa_applications a JOIN customers c ON c.id=a.customer_id ORDER BY a.created_at DESC LIMIT 6').all()]);return res({stats:{total:a.n,new:n.n,in_review:r.n,customers:c.n,evisa_total:evTotal.n,evisa_pending:evPending.n,quotations_total:qTotal.n,bookings_active:bkActive.n,payments_verified:payVerified.n},gmail:{connected:!!gmail,senderEmail:gmail?.sender_email||null,connectedAt:gmail?.updated_at||null},recent:recent.results,recentEvisa:recentEvisa.results})}if(u.pathname==='/admin-api/enquiries'&&req.method==='GET'){const q='%'+clean(u.searchParams.get('q'),100)+'%',s=clean(u.searchParams.get('status'),30);const sql="SELECT e.id,e.customer_id,e.subject,e.status,e.created_at,c.full_name,c.email,c.phone,d.name_en division_name FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id LEFT JOIN divisions d ON d.id=e.division_id WHERE (?='' OR e.status=?) AND (c.full_name LIKE ? OR COALESCE(c.email,'') LIKE ? OR COALESCE(c.phone,'') LIKE ? OR COALESCE(e.subject,'') LIKE ? OR COALESCE(d.name_en,'') LIKE ?) ORDER BY e.created_at DESC LIMIT 200";const out=await env.DB.prepare(sql).bind(s,s,q,q,q,q,q).all();const count=await env.DB.prepare("SELECT COUNT(*) n FROM enquiries WHERE status='new'").first();return res({items:out.results,newCount:count.n})}const m=u.pathname.match(/^\/admin-api\/enquiries\/([^/]+)(?:\/reply)?$/);if(m&&req.method==='GET'){const e=await env.DB.prepare('SELECT e.*,c.full_name,c.email,c.phone,d.name_en division_name FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id LEFT JOIN divisions d ON d.id=e.division_id WHERE e.id=?').bind(m[1]).first();if(!e)return res({error:'Not found'},404);const replies=await env.DB.prepare('SELECT id,recipient_email,subject,body,status,gmail_message_id,error_message,created_at FROM enquiry_replies WHERE enquiry_id=? ORDER BY created_at ASC').bind(m[1]).all();return res({...e,replies:replies.results||[]})}if(m&&req.method==='POST'&&u.pathname.endsWith('/reply')){let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}const body=clean(b.body,8000);if(!body)return res({error:'Reply message is required.'},400);const enquiry=await env.DB.prepare('SELECT e.id,e.subject,c.email FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id WHERE e.id=?').bind(m[1]).first();if(!enquiry)return res({error:'Enquiry not found.'},404);const recipient=clean(enquiry.email,254).toLowerCase();if(!recipient||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))return res({error:'This customer has no valid email address.'},400);const tokenRow=await env.DB.prepare('SELECT encrypted_refresh_token,sender_email FROM gmail_sender_tokens WHERE id=1').first();if(!tokenRow)return res({error:'Gmail sender is not connected. Connect Gmail first.'},409);const replyId=crypto.randomUUID(),customSubj=clean(b.subject,180),subject=customSubj||('Re: '+clean(enquiry.subject||'Your SABIL enquiry',180));try{const refresh=await decryptGmailToken(tokenRow.encrypted_refresh_token,env),rf=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.GMAIL_OAUTH_CLIENT_ID,client_secret:env.GMAIL_OAUTH_CLIENT_SECRET,refresh_token:refresh,grant_type:'refresh_token'})}),rt=await rf.json();if(!rf.ok||!rt.access_token)throw new Error('Gmail authorization expired or could not be refreshed. Reconnect Gmail.');const encodedSubject='=?UTF-8?B?'+b64std(enc.encode(subject).buffer)+'?=',encodedBody=b64std(enc.encode(body.replace(/\r?\n/g,'\r\n')).buffer),mime='From: SABIL <'+tokenRow.sender_email+'>\r\nTo: '+recipient+'\r\nSubject: '+encodedSubject+'\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n'+encodedBody;const gr=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:'Bearer '+rt.access_token,'Content-Type':'application/json'},body:JSON.stringify({raw:b64(enc.encode(mime).buffer)})}),gd=await gr.json();if(!gr.ok)throw new Error(clean(gd.error?.message||'Gmail rejected the message.',500));await env.DB.prepare("INSERT INTO enquiry_replies(id,enquiry_id,recipient_email,subject,body,status,gmail_message_id) VALUES(?,?,?,?,?,'sent',?)").bind(replyId,enquiry.id,recipient,subject,body,gd.id||null).run();return res({ok:true,reply:{id:replyId,recipient_email:recipient,subject,body,status:'sent',gmail_message_id:gd.id||null}},201)}catch(err){const reason=clean(err.message||'Email sending failed.',500);await env.DB.prepare("INSERT INTO enquiry_replies(id,enquiry_id,recipient_email,subject,body,status,error_message) VALUES(?,?,?,?,?,'failed',?)").bind(replyId,enquiry.id,recipient,subject,body,reason).run();return res({error:reason,replyId,status:'failed'},502)}}if(m&&req.method==='PATCH'){let b;try{b=await req.json()}catch{return res({error:'Invalid JSON'},400)}const allowed=['new','in_review','quoted','accepted','declined','closed'];if(!allowed.includes(b.status))return res({error:'Invalid status'},400);await env.DB.prepare('UPDATE enquiries SET status=?,internal_notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(b.status,clean(b.internal_notes,5000),m[1]).run();return res({ok:true})}
 const CURRENCIES=['LYD','USD','EUR','GBP'];
 const Q_STATUSES=['draft','sent','accepted','rejected','expired'];
 const BK_TYPES=['travel','mobility','hospitality','equipment','academy','events','outdoor','business_solutions'];

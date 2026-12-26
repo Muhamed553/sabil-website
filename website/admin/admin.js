@@ -188,6 +188,7 @@ function showView(name, updateHash = true) {
   if (target === "team") loadTeamDesk();
   if (target === "equipment") loadEquipmentDesk();
   if (target === "fleet") loadFleetDesk();
+  if (target === "stafflog") loadStaffActivityLog();
 }
 
 $$(".nav[data-view]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
@@ -3485,3 +3486,65 @@ $$("[data-csv-export]").forEach((btn) =>
 );
 
 initializeAdmin(true);
+
+// ===== STAFF ACTIVITY LOG SHEET =====
+let staffLogBound = false;
+function staffLogQueryParams() {
+  const p = new URLSearchParams();
+  const sid = $("#staffLogStaff")?.value || "";
+  const act = $("#staffLogAction")?.value || "";
+  const q = ($("#staffLogSearch")?.value || "").trim();
+  if (sid) p.set("staff_id", sid);
+  if (act) p.set("action", act);
+  if (q) p.set("q", q);
+  return p;
+}
+async function loadStaffActivityLog() {
+  if (!staffLogBound) {
+    staffLogBound = true;
+    $("#staffLogRefreshBtn")?.addEventListener("click", loadStaffActivityLog);
+    $("#staffLogStaff")?.addEventListener("change", loadStaffActivityLog);
+    $("#staffLogAction")?.addEventListener("change", loadStaffActivityLog);
+    let t;
+    $("#staffLogSearch")?.addEventListener("input", () => {
+      clearTimeout(t);
+      t = setTimeout(loadStaffActivityLog, 250);
+    });
+    $("#staffLogCsvBtn")?.addEventListener("click", () => {
+      const p = staffLogQueryParams();
+      p.set("format", "csv");
+      window.open(`${API}/admin-api/staff-activity?${p.toString()}`, "_blank", "noopener");
+    });
+  }
+  const tbody = $("#staffLogBody");
+  if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="5" class="muted">Loading activity log…</td></tr>';
+  try {
+    const p = staffLogQueryParams();
+    const out = await api(`/admin-api/staff-activity?${p.toString()}`);
+    const sel = $("#staffLogStaff");
+    if (sel && Array.isArray(out.staff)) {
+      const cur = sel.value;
+      sel.innerHTML = '<option value="">All staff members</option>' + out.staff.map((u) => `<option value="${esc(u.id)}">${esc(u.full_name)} (${esc(u.role)})</option>`).join("");
+      sel.value = cur;
+    }
+    const rows = out.items || [];
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">No staff activity recorded yet for these filters.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows
+      .map(
+        (r) => `<tr>
+          <td style="white-space:nowrap;font-size:12px" dir="ltr">${esc((r.created_at || "").slice(0, 19).replace("T", " "))}</td>
+          <td><strong>${esc(r.staff_name || "Staff")}</strong><br><span class="muted" style="font-size:11px">${esc(r.staff_role || "")}</span></td>
+          <td><span class="badge">${esc(String(r.action || "").replace(/_/g, " "))}</span></td>
+          <td style="font-size:12px">${esc(r.entity_label || r.entity_type || "—")}</td>
+          <td style="font-size:12.5px">${esc(r.summary || "")}</td>
+        </tr>`
+      )
+      .join("");
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="5" style="color:#a84c42">${esc(err.message)}</td></tr>`;
+  }
+}

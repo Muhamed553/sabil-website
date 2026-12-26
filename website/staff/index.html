@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet"/>
 <link rel="icon" href="../assets/sabil-icon.png" type="image/png"/>
-<link rel="stylesheet" href="staff.css?v=20261221i"/>
+<link rel="stylesheet" href="staff.css?v=20261226a"/>
 </head>
 <body>
 <header class="st-topbar">
@@ -28,6 +28,7 @@
   </div>
   <div class="st-top-actions">
     <button id="stLangBtn" class="st-pill-btn" type="button">العربية</button>
+    <button id="stPwBtn" class="st-pill-btn hidden" type="button">Password</button>
     <button id="stRefreshBtn" class="st-pill-btn hidden" type="button">Refresh</button>
     <button id="stLogoutBtn" class="st-pill-btn st-logout hidden" type="button">Sign out</button>
   </div>
@@ -80,6 +81,7 @@
   <nav class="st-tabs-bar">
     <div class="st-wrap st-tabs" id="stTabs">
       <button class="st-tab active" data-tab="jobs" type="button" id="tabJobs">My Schedule &amp; Jobs <span class="st-count" id="cntJobs">0</span></button>
+      <button class="st-tab" data-tab="schedule" type="button" id="tabSchedule">Calendar <span class="st-count" id="cntSched">0</span></button>
       <button class="st-tab" data-tab="gps" type="button" id="tabGps">Live GPS &amp; Route <span class="st-count" id="cntGps">OFF</span></button>
       <button class="st-tab hidden" data-tab="enquiries" type="button" id="tabEnquiries">Division Enquiries <span class="st-count" id="cntEnq">0</span></button>
       <button class="st-tab hidden" data-tab="evisa" type="button" id="tabEvisa">eVisa Desk <span class="st-count" id="cntEvisa">0</span></button>
@@ -87,6 +89,11 @@
       <button class="st-tab hidden" data-tab="fleet" type="button" id="tabFleet">Fleet Stock <span class="st-count" id="cntFleet">0</span></button>
     </div>
   </nav>
+
+  <div id="stQueueBar" class="st-queue-bar hidden" role="status">
+    <span id="stQueueMsg"></span>
+    <button id="stQueueSyncBtn" class="st-btn st-btn-sm st-btn-gold" type="button">Sync now</button>
+  </div>
 
   <div class="st-wrap st-content">
     <!-- JOBS & SCHEDULE -->
@@ -96,6 +103,15 @@
         <p class="st-muted" id="stJobsSub">Status toggles, checklists, and field check-ins sync live with SABIL Administration and linked customer bookings.</p>
       </div>
       <div id="stJobsList" class="st-cards-grid"></div>
+    </section>
+
+    <!-- MONTHLY SCHEDULE CALENDAR -->
+    <section id="paneSchedule" class="st-pane hidden">
+      <div class="st-pane-head">
+        <h2 id="stSchedHeading">Monthly Schedule &amp; Reservations</h2>
+        <p class="st-muted" id="stSchedSub">Your assigned trips and division resource bookings for the selected month.</p>
+      </div>
+      <div id="stSchedMount"></div>
     </section>
 
     <!-- LIVE GPS & MISSION ROUTE -->
@@ -152,8 +168,30 @@
   <a class="st-ops-call" id="stOpsCall" href="tel:+218910640201">📞 <span>Call Ops</span></a>
   <a class="st-ops-wa" id="stOpsWa" href="https://wa.me/218910640201" target="_blank" rel="noopener">💬 <span>WhatsApp</span></a>
 </div>
+<div id="stPwModal" class="st-modal hidden" role="dialog" aria-modal="true" aria-labelledby="stPwTitle">
+  <form id="stPwForm" class="st-modal-card">
+    <h3 id="stPwTitle">Change Password</h3>
+    <label class="st-field">
+      <span id="stPwCurLbl">Current password</span>
+      <input id="stPwCur" type="password" autocomplete="current-password" required/>
+    </label>
+    <label class="st-field">
+      <span id="stPwNewLbl">New password (min 8 characters)</span>
+      <input id="stPwNew" type="password" autocomplete="new-password" minlength="8" required/>
+    </label>
+    <label class="st-field">
+      <span id="stPwConfLbl">Confirm new password</span>
+      <input id="stPwConf" type="password" autocomplete="new-password" minlength="8" required/>
+    </label>
+    <p id="stPwErr" class="st-err" aria-live="polite"></p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+      <button id="stPwCancel" class="st-btn st-btn-sm" type="button">Cancel</button>
+      <button id="stPwSubmit" class="st-btn st-btn-sm st-btn-primary" type="submit">Update password</button>
+    </div>
+  </form>
+</div>
 <div id="stToast" class="st-toast" role="status" aria-live="polite"></div>
 <script src="../assets/libya-waypoints.js?v=20261220q"></script>
-<script src="staff.js?v=20261221i"></script>
+<script src="staff.js?v=20261226a"></script>
 </body>
 </html>

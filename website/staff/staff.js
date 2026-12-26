@@ -23,6 +23,8 @@
     enqStatus: "all",
     evStatus: "open",
     search: {},
+    schedMonth: new Date().toISOString().slice(0, 7),
+    schedule: { assignments: [], reservations: [], daysInMonth: 30 },
     gpsWatchId: null,
     gpsWakeLock: null,
     gpsKeepAwake: true,
@@ -127,6 +129,90 @@
     return data;
   }
 
+  const QUEUE_KEY = "sabil_staff_queue_v1";
+  function readQueue() {
+    try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]"); } catch { return []; }
+  }
+  function saveQueue(q) {
+    try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q.slice(0, 50))); } catch {}
+    renderQueueBar();
+  }
+  function renderQueueBar() {
+    const bar = $("#stQueueBar");
+    if (!bar) return;
+    const q = readQueue();
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    if (!q.length && !offline) { bar.classList.add("hidden"); return; }
+    bar.classList.remove("hidden");
+    const msg = $("#stQueueMsg");
+    if (msg) {
+      msg.textContent = offline
+        ? tr(`Offline — ${q.length} update(s) queued and will sync when signal returns.`, `غير متصل — ${q.length} تحديث(ات) في الانتظار وستتم مزامنتها عند عودة الإشارة.`)
+        : tr(`${q.length} queued update(s) waiting to sync.`, `${q.length} تحديث(ات) بانتظار المزامنة.`);
+    }
+    const btn = $("#stQueueSyncBtn");
+    if (btn) {
+      btn.textContent = tr("Sync now", "مزامنة الآن");
+      btn.classList.toggle("hidden", offline || !q.length);
+    }
+  }
+  async function apiQueued(path, options, label) {
+    try {
+      return await api(path, options);
+    } catch (err) {
+      if (!err.status || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+        const q = readQueue();
+        q.push({ path, method: options.method || "POST", body: options.body, label: label || path, ts: Date.now() });
+        saveQueue(q);
+        notify(tr("Offline — saved to sync queue.", "غير متصل — تم الحفظ في قائمة المزامنة."));
+        return { queued: true };
+      }
+      throw err;
+    }
+  }
+  async function flushQueue() {
+    const q = readQueue();
+    if (!q.length || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+    const rem = [];
+    let synced = 0;
+    for (const item of q) {
+      try {
+        await api(item.path, { method: item.method, body: item.body });
+        synced++;
+      } catch (err) {
+        if (!err.status) rem.push(item);
+      }
+    }
+    saveQueue(rem);
+    if (synced) {
+      notify(tr(`Synced ${synced} queued update(s)!`, `تمت مزامنة ${synced} تحديث(ات)!`));
+      loadAllData().catch(() => {});
+    }
+  }
+  function compressPhoto(file, maxDim = 1280, quality = 0.78) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error(tr("Could not read image.", "تعذر قراءة الصورة.")));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error(tr("Invalid image file.", "ملف صورة غير صالح.")));
+        img.onload = () => {
+          let w = img.width, h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+          }
+          const c = document.createElement("canvas");
+          c.width = w; c.height = h;
+          c.getContext("2d").drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL("image/jpeg", quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function gpsIsFresh(u) {
     if (!u || !u.last_gps_at) return false;
     return Date.now() - new Date(u.last_gps_at).getTime() < 5 * 60 * 1000;
@@ -150,6 +236,15 @@
     $("#stBrandTag").textContent = tr("STAFF PORTAL", "بوابة الفريق");
     $("#stBrandSub").textContent = tr("Internal Operations & Field Dispatch", "العمليات الداخلية والمهام الميدانية");
     $("#stRefreshBtn").textContent = tr("Refresh", "تحديث");
+    if ($("#stPwBtn")) $("#stPwBtn").textContent = tr("Password", "كلمة المرور");
+    if ($("#stSchedHeading")) $("#stSchedHeading").textContent = tr("Monthly Schedule & Reservations", "الجدول الشهري والحجوزات");
+    if ($("#stSchedSub")) $("#stSchedSub").textContent = tr("Your assigned trips and division resource bookings for the selected month.", "مهامك المسندة وحجوزات الموارد للشهر المحدد.");
+    if ($("#stPwTitle")) $("#stPwTitle").textContent = tr("Change Password", "تغيير كلمة المرور");
+    if ($("#stPwCurLbl")) $("#stPwCurLbl").textContent = tr("Current password", "كلمة المرور الحالية");
+    if ($("#stPwNewLbl")) $("#stPwNewLbl").textContent = tr("New password (min 8 characters)", "كلمة المرور الجديدة (8 أحرف على الأقل)");
+    if ($("#stPwConfLbl")) $("#stPwConfLbl").textContent = tr("Confirm new password", "تأكيد كلمة المرور الجديدة");
+    if ($("#stPwCancel")) $("#stPwCancel").textContent = tr("Cancel", "إلغاء");
+    if ($("#stPwSubmit")) $("#stPwSubmit").textContent = tr("Update password", "تحديث كلمة المرور");
     $("#stOpsLabel").textContent = tr("SABIL OPS", "عمليات سبيل");
     $("#stOpsCall span").textContent = tr("Call Ops", "اتصل بالعمليات");
     $("#stOpsWa span").textContent = tr("WhatsApp Ops", "واتساب العمليات");
@@ -211,6 +306,8 @@
     state.tab = tab;
     $$(".st-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     $("#paneJobs").classList.toggle("hidden", tab !== "jobs");
+    if ($("#paneSchedule")) $("#paneSchedule").classList.toggle("hidden", tab !== "schedule");
+    if (tab === "schedule") loadSchedule();
     $("#paneGps").classList.toggle("hidden", tab !== "gps");
     $("#paneEnquiries").classList.toggle("hidden", tab !== "enquiries");
     $("#paneEvisa").classList.toggle("hidden", tab !== "evisa");
@@ -255,6 +352,7 @@
     $("#tabEquipment").classList.toggle("hidden", !u.canManageEquipment);
     $("#tabFleet").classList.toggle("hidden", !u.canManageFleet);
     $("#tabJobs").innerHTML = `${tr("My Schedule & Jobs", "جدولي ومهامي")} <span class="st-count" id="cntJobs">${state.jobs.length}</span>`;
+    if ($("#tabSchedule")) $("#tabSchedule").innerHTML = `${tr("Calendar", "التقويم")} <span class="st-count" id="cntSched">${(state.schedule.assignments || []).length + (state.schedule.reservations || []).length}</span>`;
     $("#tabGps").innerHTML = `${tr("Live GPS & Route", "التتبع والمسار")} <span class="st-count" id="cntGps">${liveNow ? tr("LIVE", "مباشر") : tr("OFF", "متوقف")}</span>`;
     $("#tabEnquiries").innerHTML = `${tr("Division Enquiries", "استفسارات القطاع")} <span class="st-count" id="cntEnq">${state.enquiries.length}</span>`;
     $("#tabEvisa").innerHTML = `${tr("eVisa Desk", "مكتب التأشيرة")} <span class="st-count" id="cntEvisa">${state.evisa.length}</span>`;
@@ -382,7 +480,7 @@
   }
   async function postCheckin(id, payload) {
     await quickFix();
-    return api(`/staff-api/assignments/${id}/checkin`, { method: "POST", body: JSON.stringify(gpsPayload(payload)) });
+    return apiQueued(`/staff-api/assignments/${id}/checkin`, { method: "POST", body: JSON.stringify(gpsPayload(payload)) }, "check-in");
   }
 
   function renderJobs() {
@@ -523,6 +621,21 @@
           </div>
 
           <div class="st-section-box">
+            <div class="st-section-title"><span>📷 ${tr("Photo proof", "صور إثبات ميداني")}</span><span>${(a.photos || []).length}</span></div>
+            <div class="st-photo-row">
+              <input type="text" data-ph-cap="${esc(a.id)}" maxlength="180" placeholder="${tr("Caption (optional, e.g. Arrival at site)", "وصف الصورة (اختياري)")}" style="flex:1;min-width:140px"/>
+              <label class="st-btn st-btn-sm" style="cursor:pointer">📷 ${tr("Take / upload photo", "التقاط / رفع صورة")}<input type="file" accept="image/*" capture="environment" data-ph-file="${esc(a.id)}" hidden/></label>
+            </div>
+            ${
+              (a.photos || []).length
+                ? `<div class="st-photo-strip">${a.photos
+                    .map((ph) => `<a class="st-photo-thumb" href="${API}/staff-api/files/${encodeURIComponent(ph.id)}" target="_blank" rel="noopener">🖼️ ${esc(ph.label || ph.original_name || "Photo")} ↗</a>`)
+                    .join("")}</div>`
+                : ""
+            }
+          </div>
+
+          <div class="st-section-box">
             <div class="st-section-title">${tr("Private field notes (visible to Admin only)", "ملاحظات ميدانية خاصة (تظهر للإدارة فقط)")}</div>
             <textarea rows="2" data-fn-input="${esc(a.id)}" maxlength="4000" placeholder="${tr("Fuel, mileage, guest preferences, follow-ups…", "الوقود، المسافة، تفضيلات الضيوف، متابعات…")}">${esc(a.field_notes || "")}</textarea>
             <div style="margin-top:6px"><button class="st-btn st-btn-sm" data-fn-save="${esc(a.id)}" type="button">${tr("Save notes", "حفظ الملاحظات")}</button></div>
@@ -634,6 +747,31 @@
           notify(err.message);
         } finally {
           btn.disabled = false;
+        }
+      })
+    );
+
+    // Camera photo proof upload
+    wrap.querySelectorAll("[data-ph-file]").forEach((inp) =>
+      inp.addEventListener("change", async () => {
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        const id = inp.dataset.phFile;
+        const capInp = wrap.querySelector(`[data-ph-cap="${id}"]`);
+        const caption = (capInp?.value || "").trim();
+        notify(tr("Compressing & uploading photo…", "جارٍ ضغط ورفع الصورة…"));
+        try {
+          const data_url = await compressPhoto(file);
+          await api(`/staff-api/assignments/${id}/photo`, {
+            method: "POST",
+            body: JSON.stringify({ data_url, caption }),
+          });
+          if (capInp) capInp.value = "";
+          inp.value = "";
+          notify(tr("Photo proof uploaded!", "تم رفع صورة الإثبات!"));
+          await loadAllData();
+        } catch (err) {
+          notify(err.message);
         }
       })
     );
@@ -1534,6 +1672,62 @@
     });
   }
 
+  async function loadSchedule() {
+    try {
+      const out = await api(`/staff-api/schedule?month=${encodeURIComponent(state.schedMonth)}`);
+      state.schedule = out || { assignments: [], reservations: [], daysInMonth: 30 };
+      renderSchedule();
+      renderProfileHeader();
+    } catch (err) {
+      const m = $("#stSchedMount");
+      if (m) m.innerHTML = `<div class="st-empty">${esc(err.message)}</div>`;
+    }
+  }
+  function shiftMonth(ym, delta) {
+    const [y, m] = ym.split("-").map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+  }
+  function renderSchedule() {
+    const mount = $("#stSchedMount");
+    if (!mount) return;
+    const ym = state.schedMonth;
+    const [yy, mm] = ym.split("-").map(Number);
+    const dim = state.schedule.daysInMonth || new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+    const firstDow = new Date(Date.UTC(yy, mm - 1, 1)).getUTCDay();
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const asgns = state.schedule.assignments || [];
+    const resvs = state.schedule.reservations || [];
+    const dows = isAr() ? ["أحد", "إثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const cells = [];
+    for (let i = 0; i < firstDow; i++) cells.push('<div class="st-cal-day empty"></div>');
+    for (let d = 1; d <= dim; d++) {
+      const ds = `${ym}-${String(d).padStart(2, "0")}`;
+      const dayA = asgns.filter((a) => a.start_date <= ds && (a.end_date || a.start_date) >= ds);
+      const dayR = resvs.filter((r) => r.start_date <= ds && (r.end_date || r.start_date) >= ds);
+      cells.push(`<div class="st-cal-day ${ds === todayStr ? "today" : ""}">
+        <span class="st-cal-num">${d}</span>
+        ${dayA.slice(0, 2).map((a) => `<span class="st-cal-pill" title="${esc(a.title)}">${esc(a.assignment_number || a.title)}</span>`).join("")}
+        ${dayR.slice(0, 1).map((r) => `<span class="st-cal-pill resv" title="${esc(r.resource_name || r.resource_type)}">${esc(r.resource_name || r.resource_type)}</span>`).join("")}
+      </div>`);
+    }
+    mount.innerHTML = `
+      <div class="st-sched-bar">
+        <button type="button" class="st-btn st-btn-sm" id="stSchedPrev">← ${tr("Prev", "السابق")}</button>
+        <h3 dir="ltr">${esc(ym)}</h3>
+        <button type="button" class="st-btn st-btn-sm" id="stSchedNext">${tr("Next", "التالي")} →</button>
+      </div>
+      <div class="st-cal-grid">
+        ${dows.map((w) => `<div class="st-cal-dow">${w}</div>`).join("")}
+        ${cells.join("")}
+      </div>
+      <div class="st-cards-grid">
+        ${asgns.length ? asgns.map((a) => `<article class="st-card"><div class="st-card-head"><div><div class="st-kicker">${esc(a.assignment_number)} · ${esc(a.division)}</div><h3>${esc(a.title)}</h3><div class="st-meta-chips"><span class="st-chip">📅 ${esc(a.start_date)}${a.end_date ? " → " + esc(a.end_date) : ""}</span>${a.route_location ? `<span class="st-chip">🗺️ ${esc(a.route_location)}</span>` : ""}</div></div><span class="st-badge st-badge-${esc(a.status)}">${esc(a.status)}</span></div></article>`).join("") : `<div class="st-empty">${tr("No scheduled assignments for this month.", "لا توجد مهام مجدولة لهذا الشهر.")}</div>`}
+      </div>`;
+    $("#stSchedPrev").addEventListener("click", () => { state.schedMonth = shiftMonth(state.schedMonth, -1); loadSchedule(); });
+    $("#stSchedNext").addEventListener("click", () => { state.schedMonth = shiftMonth(state.schedMonth, 1); loadSchedule(); });
+  }
+
   function renderWorkspace() {
     renderProfileHeader();
     renderJobs();
@@ -1569,13 +1763,13 @@
       $("#stLoginScreen").classList.add("hidden");
       $("#stWorkspace").classList.remove("hidden");
       $("#stRefreshBtn").classList.remove("hidden");
-      $("#stLogoutBtn").classList.remove("hidden"); $("#stOpsBar").classList.remove("hidden");
+      $("#stLogoutBtn").classList.remove("hidden"); $("#stOpsBar").classList.remove("hidden"); if ($("#stPwBtn")) $("#stPwBtn").classList.remove("hidden");
       showTab(state.tab);
     } catch {
       $("#stWorkspace").classList.add("hidden");
       $("#stLoginScreen").classList.remove("hidden");
       $("#stRefreshBtn").classList.add("hidden");
-      $("#stLogoutBtn").classList.add("hidden"); $("#stOpsBar").classList.add("hidden");
+      $("#stLogoutBtn").classList.add("hidden"); $("#stOpsBar").classList.add("hidden"); if ($("#stPwBtn")) $("#stPwBtn").classList.add("hidden");
     }
   }
 
@@ -1603,7 +1797,7 @@
     $("#stWorkspace").classList.add("hidden");
     $("#stLoginScreen").classList.remove("hidden");
     $("#stRefreshBtn").classList.add("hidden");
-    $("#stLogoutBtn").classList.add("hidden"); $("#stOpsBar").classList.add("hidden");
+    $("#stLogoutBtn").classList.add("hidden"); $("#stOpsBar").classList.add("hidden"); if ($("#stPwBtn")) $("#stPwBtn").classList.add("hidden");
     notify(tr("Signed out.", "تم تسجيل الخروج."));
   });
 
@@ -1676,6 +1870,44 @@
   });
 
   $$(".st-tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+  // Password change modal
+  if ($("#stPwBtn")) {
+    $("#stPwBtn").addEventListener("click", () => {
+      $("#stPwErr").textContent = "";
+      $("#stPwForm").reset();
+      $("#stPwModal").classList.remove("hidden");
+    });
+    $("#stPwCancel").addEventListener("click", () => $("#stPwModal").classList.add("hidden"));
+    $("#stPwForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const cur = $("#stPwCur").value, nxt = $("#stPwNew").value, conf = $("#stPwConf").value;
+      if (nxt !== conf) { $("#stPwErr").textContent = tr("New passwords do not match.", "كلمتا المرور الجديدتان غير متطابقتين."); return; }
+      $("#stPwErr").textContent = "";
+      $("#stPwSubmit").disabled = true;
+      try {
+        await api("/staff-api/change-password", { method: "POST", body: JSON.stringify({ current_password: cur, new_password: nxt }) });
+        $("#stPwModal").classList.add("hidden");
+        notify(tr("Password updated successfully!", "تم تحديث كلمة المرور بنجاح!"));
+      } catch (err) {
+        $("#stPwErr").textContent = err.message;
+      } finally {
+        $("#stPwSubmit").disabled = false;
+      }
+    });
+  }
+
+  // Offline queue sync + 45s auto-refresh
+  if ($("#stQueueSyncBtn")) $("#stQueueSyncBtn").addEventListener("click", flushQueue);
+  window.addEventListener("online", () => { renderQueueBar(); flushQueue(); });
+  window.addEventListener("offline", renderQueueBar);
+  renderQueueBar();
+  setInterval(() => {
+    if (!state.staff || document.hidden || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    loadAllData().catch(() => {});
+  }, 45000);
 
   boot();
 })();

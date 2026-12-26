@@ -176,3 +176,27 @@ input:focus,select:focus,textarea:focus{border-color:var(--teal)}
   .st-search{max-width:none}
 }
 .st-toast{bottom:76px}
+
+/* ===== Wave 2: offline queue, monthly schedule calendar, photo proof, password modal ===== */
+.st-queue-bar{background:#fef5e1;border-bottom:1px solid #ecd9a8;color:#7a5308;padding:10px 18px;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:600}
+.st-sched-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.st-sched-bar h3{margin:0;font-size:18px;color:var(--navy)}
+.st-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:16px}
+.st-cal-dow{font-size:11px;font-weight:700;text-align:center;color:var(--muted);padding:4px 0;text-transform:uppercase}
+.st-cal-day{min-height:72px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:4px}
+.st-cal-day.empty{background:transparent;border-color:transparent}
+.st-cal-day.today{border-color:var(--bronze);box-shadow:0 0 0 1px var(--bronze)}
+.st-cal-num{font-size:12px;font-weight:700;color:var(--navy)}
+.st-cal-pill{font-size:10.5px;font-weight:600;padding:2px 5px;border-radius:5px;background:#e4f2ef;color:#17594c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-cal-pill.resv{background:#eef2f7;color:#1e456e}
+.st-photo-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.st-photo-strip{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.st-photo-thumb{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#f8faf9;font-size:12px;text-decoration:none;color:var(--ink);font-weight:600}
+.st-photo-thumb:hover{border-color:var(--bronze)}
+.st-modal{position:fixed;inset:0;background:rgba(13,31,39,.55);z-index:120;display:flex;align-items:center;justify-content:center;padding:16px}
+.st-modal-card{background:#fff;border-radius:14px;padding:20px;width:100%;max-width:400px;display:grid;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+.st-modal-card h3{margin:0;color:var(--navy)}
+@media (max-width:640px){
+  .st-cal-day{min-height:54px;padding:4px}
+  .st-cal-pill{font-size:9.5px}
+}
