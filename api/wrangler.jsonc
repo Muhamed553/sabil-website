@@ -1,0 +1,17 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "sabil-api",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-17",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sabil-core",
+      "database_id": "63c4b77c-0a6b-4af6-80df-3779a19ab12e"
+    }
+  ]
+  // Secrets are managed in Cloudflare Workers Secrets (never committed to Git):
+  // ADMIN_PASSWORD, SESSION_SECRET, TURNSTILE_SECRET, GOOGLE_CLIENT_ID,
+  // GMAIL_OAUTH_CLIENT_ID, GMAIL_OAUTH_CLIENT_SECRET, GMAIL_TOKEN_ENCRYPTION_KEY,
+  // and (optional) STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET.
+}
