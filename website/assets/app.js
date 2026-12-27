@@ -639,6 +639,20 @@ function renderPaymentSlipUploader(d){
   if(!host)return;
   const wrap=document.createElement("div");
   wrap.style.cssText="margin-top:10px;padding-top:10px;border-top:1px dashed rgba(20,43,53,.15)";
+  const payableBookings=(d.bookings||[]).filter(b=>Number(b.total_minor)>0&&b.status!=="cancelled");
+  const payableQuotes=(d.quotations||[]).filter(q=>Number(q.total_minor)>0&&!["declined","cancelled"].includes(q.status));
+  const payableMap={};
+  payableBookings.forEach(b=>{payableMap["b:"+b.id]={minor:Number(b.total_minor),currency:b.currency||"USD",label:`${b.booking_number||b.booking_type} — ${(Number(b.total_minor)/100).toFixed(2)} ${b.currency||"USD"}`};});
+  payableQuotes.forEach(q=>{payableMap["q:"+q.id]={minor:Number(q.total_minor),currency:q.currency||"USD",label:`${q.quote_number||t("Quotation","عرض سعر")} — ${(Number(q.total_minor)/100).toFixed(2)} ${q.currency||"USD"}`};});
+  const payableKeys=Object.keys(payableMap);
+  if(!payableKeys.length){
+    const waitNote=document.createElement("p");
+    waitNote.style.cssText="margin:0;font-size:12px;color:#5c6c72";
+    waitNote.textContent=t("Payment options (Credit Card, IBAN Wire, Cash) will appear here once you receive a quotation from SABIL.","ستظهر خيارات الدفع (البطاقة، التحويل البنكي IBAN، نقداً) هنا فور استلامك عرض سعر من سبيل.");
+    wrap.append(waitNote);
+    host.append(wrap);
+    return;
+  }
   const toggleBtn=document.createElement("button");
   toggleBtn.type="button";
   toggleBtn.className="account-text-button";
@@ -647,19 +661,23 @@ function renderPaymentSlipUploader(d){
   const form=document.createElement("form");
   form.hidden=true;
   form.style.cssText="display:grid;gap:10px;margin-top:8px;padding:12px;border:1px solid rgba(20,43,53,.16);border-radius:10px;background:#fafaf7";
-  const bOpts=(d.bookings||[]).map(b=>`<option value="b:${b.id}">${b.booking_number||b.booking_type}</option>`).join("");
-  const qOpts=(d.quotations||[]).map(q=>`<option value="q:${q.id}">${q.quote_number||"Quotation"}</option>`).join("");
+  const allOpts=payableKeys.map(k=>`<option value="${k}">${escHtml(payableMap[k].label)}</option>`).join("");
   form.innerHTML=`
     <div data-pay-tabs style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
       <button type="button" data-pm="card" style="padding:8px 6px;border-radius:7px;border:2px solid #142b35;background:#142b35;color:#fff;font-weight:700;font-size:11.5px;cursor:pointer">💳 ${t("Credit Card","بطاقة ائتمان")}</button>
       <button type="button" data-pm="iban" style="padding:8px 6px;border-radius:7px;border:1px solid #cbd5d0;background:#fff;color:#142b35;font-weight:700;font-size:11.5px;cursor:pointer">🏦 ${t("IBAN Wire","تحويل IBAN")}</button>
       <button type="button" data-pm="cash" style="padding:8px 6px;border-radius:7px;border:1px solid #cbd5d0;background:#fff;color:#142b35;font-weight:700;font-size:11.5px;cursor:pointer">💵 ${t("Cash","نقداً")}</button>
     </div>
-    ${(bOpts||qOpts)?`<select name="link_ref" style="padding:8px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px"><option value="">${t("Link to booking / quote (optional)","ربط بحجز أو عرض سعر (اختياري)")}</option>${bOpts}${qOpts}</select>`:""}
-    <div style="display:grid;grid-template-columns:1fr 90px;gap:6px">
-      <input name="amount" type="number" step="0.01" min="0.01" required placeholder="${t("Amount","المبلغ")}" style="padding:8px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px">
-      <select name="currency" style="padding:8px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px"><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option><option value="LYD">LYD</option></select>
+    <label style="display:grid;gap:4px;font-size:11.5px;font-weight:700;color:#142b35">
+      <span>${t("Select quotation / booking to pay","اختر عرض السعر / الحجز للدفع")}</span>
+      <select name="link_ref" required style="padding:8px;border:1px solid #cbd5d0;border-radius:6px;font-size:12px">${allOpts}</select>
+    </label>
+    <div data-locked-total style="display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border-radius:7px;background:#fff;border:1px solid #cbd5d0;font-size:13px;font-weight:700;color:#142b35">
+      <span>${t("Quotation Total","إجمالي عرض السعر")}</span>
+      <span data-locked-val dir="ltr">—</span>
     </div>
+    <input name="amount" type="hidden">
+    <input name="currency" type="hidden">
     <div data-pm-box="card" style="padding:10px;border-radius:8px;background:#eef5f3;border:1px solid #c5ddd7;font-size:12px;color:#142b35">
       <strong>${t("Pay securely by Credit / Debit Card (Visa & Mastercard)","الدفع الآمن ببطاقة الائتمان / الخصم (فيزا وماستركارد)")}</strong>
       <p data-card-note style="margin:4px 0 0;color:#4a5e66;font-size:11.5px">${t("You will be redirected to our encrypted Stripe Checkout page. Payment confirms automatically.","سيتم تحويلك إلى صفحة الدفع المشفّرة عبر Stripe، ويتم تأكيد الدفع تلقائياً.")}</p>
@@ -694,6 +712,16 @@ function renderPaymentSlipUploader(d){
     if(sub) sub.textContent=pm==="card"?t("Pay by Credit Card →","ادفع بالبطاقة ←"):pm==="iban"?t("Submit IBAN Transfer","تأكيد التحويل البنكي"):t("Confirm Cash Payment","تأكيد الدفع نقداً");
   };
   form.querySelectorAll("[data-pm]").forEach(b=>b.addEventListener("click",()=>setPm(b.dataset.pm)));
+  const syncLockedTotal=()=>{
+    const sel=payableMap[form.elements.link_ref?.value];
+    if(!sel) return;
+    form.elements.amount.value=(sel.minor/100).toFixed(2);
+    form.elements.currency.value=sel.currency;
+    const lv=form.querySelector("[data-locked-val]");
+    if(lv) lv.textContent=`${(sel.minor/100).toFixed(2)} ${sel.currency}`;
+  };
+  form.elements.link_ref?.addEventListener("change",syncLockedTotal);
+  syncLockedTotal();
 
   const loadPaySettings=async()=>{
     if(paySettingsLoaded) return;
@@ -786,8 +814,7 @@ function renderPaymentSlipUploader(d){
     form.hidden=false;
     loadPaySettings();
     if(form.elements.link_ref&&pre.bookingId) form.elements.link_ref.value="b:"+pre.bookingId;
-    if(form.elements.amount&&pre.totalMinor>0) form.elements.amount.value=(Number(pre.totalMinor)/100).toFixed(2);
-    if(form.elements.currency&&pre.currency) form.elements.currency.value=pre.currency;
+    syncLockedTotal();
     const st=form.querySelector("[data-slip-status]");
     if(st) st.textContent=t(`Booking ${pre.bookingNumber} confirmed! Choose Credit Card, IBAN Wire, or Cash below.`,`تم تأكيد الحجز ${pre.bookingNumber}! اختر الدفع بالبطاقة أو التحويل البنكي أو نقداً أدناه.`);
     setTimeout(()=>form.scrollIntoView({behavior:"smooth",block:"nearest"}),120);

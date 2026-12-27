@@ -157,13 +157,13 @@ if(u.pathname==='/customer-api/payments/submit'&&req.method==='POST'){
   let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
   const methRaw=clean(b.method,30).toLowerCase();
   const method=['cash','bank_transfer'].includes(methRaw)?methRaw:'bank_transfer';
-  const amountMajor=parseFloat(String(b.amount||'0').replace(/,/g,''));
-  const amountMinor=Number.isFinite(amountMajor)&&amountMajor>0?Math.round(amountMajor*100):0;
-  const currency=clean(b.currency,10).toUpperCase()||'USD';
   const reference=clean(b.reference,180)||(method==='cash'?'Cash payment confirmation':'IBAN wire transfer');
   const bookingId=clean(b.booking_id,80)||null,quotationId=clean(b.quotation_id,80)||null;
-  if(bookingId){const own=await env.DB.prepare('SELECT id FROM bookings WHERE id=? AND customer_id=?').bind(bookingId,s.customer_id).first();if(!own)return res({error:'Booking not found.'},404);}
-  if(quotationId){const own=await env.DB.prepare('SELECT q.id FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE q.id=? AND e.customer_id=?').bind(quotationId,s.customer_id).first();if(!own)return res({error:'Quotation not found.'},404);}
+  if(!bookingId&&!quotationId)return res({error:'Select a quotation or booking to pay.'},400);
+  let amountMinor=0,currency='USD';
+  if(bookingId){const own=await env.DB.prepare('SELECT id,total_minor,currency FROM bookings WHERE id=? AND customer_id=?').bind(bookingId,s.customer_id).first();if(!own)return res({error:'Booking not found.'},404);amountMinor=Number(own.total_minor)||0;currency=(own.currency||'USD').toUpperCase();}
+  else if(quotationId){const own=await env.DB.prepare('SELECT q.id,q.total_minor,q.currency FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE q.id=? AND e.customer_id=?').bind(quotationId,s.customer_id).first();if(!own)return res({error:'Quotation not found.'},404);amountMinor=Number(own.total_minor)||0;currency=(own.currency||'USD').toUpperCase();}
+  if(amountMinor<=0)return res({error:'This quotation has no payable total yet.'},400);
   const payId=crypto.randomUUID();
   const status=method==='cash'?'pending':'submitted';
   await env.DB.prepare('INSERT INTO payments(id,booking_id,quotation_id,amount_minor,currency,method,status,reference) VALUES(?,?,?,?,?,?,?,?)')
@@ -175,14 +175,12 @@ if(u.pathname==='/customer-api/payments/checkout'&&req.method==='POST'){
   const s=await custSession(req,env);if(!s)return res({error:'Sign in required.'},401);
   if(!env.STRIPE_SECRET_KEY)return res({configured:false,error:'Credit card checkout is ready and awaiting Stripe merchant activation. Please use IBAN Wire Transfer or Cash for now.'},503);
   let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
-  const amountMajor=parseFloat(String(b.amount||'0').replace(/,/g,''));
-  const amountMinor=Number.isFinite(amountMajor)&&amountMajor>0?Math.round(amountMajor*100):0;
-  if(amountMinor<100)return res({error:'Enter a valid payment amount (minimum 1.00).'},400);
-  const currency=(clean(b.currency,10)||'USD').toLowerCase();
   const bookingId=clean(b.booking_id,80)||null,quotationId=clean(b.quotation_id,80)||null;
-  let label=clean(b.label,140)||'SABIL Services Payment';
-  if(bookingId){const own=await env.DB.prepare('SELECT id,booking_number FROM bookings WHERE id=? AND customer_id=?').bind(bookingId,s.customer_id).first();if(!own)return res({error:'Booking not found.'},404);label='SABIL Booking '+(own.booking_number||own.id);}
-  if(quotationId){const own=await env.DB.prepare('SELECT q.id,q.quote_number FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE q.id=? AND e.customer_id=?').bind(quotationId,s.customer_id).first();if(!own)return res({error:'Quotation not found.'},404);label='SABIL Quote '+(own.quote_number||own.id);}
+  if(!bookingId&&!quotationId)return res({error:'Select a quotation or booking to pay.'},400);
+  let amountMinor=0,currency='usd',label='SABIL Services Payment';
+  if(bookingId){const own=await env.DB.prepare('SELECT id,booking_number,total_minor,currency FROM bookings WHERE id=? AND customer_id=?').bind(bookingId,s.customer_id).first();if(!own)return res({error:'Booking not found.'},404);amountMinor=Number(own.total_minor)||0;currency=(own.currency||'USD').toLowerCase();label='SABIL Booking '+(own.booking_number||own.id);}
+  else if(quotationId){const own=await env.DB.prepare('SELECT q.id,q.quote_number,q.total_minor,q.currency FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE q.id=? AND e.customer_id=?').bind(quotationId,s.customer_id).first();if(!own)return res({error:'Quotation not found.'},404);amountMinor=Number(own.total_minor)||0;currency=(own.currency||'USD').toLowerCase();label='SABIL Quote '+(own.quote_number||own.id);}
+  if(amountMinor<100)return res({error:'This quotation has no payable total yet.'},400);
   const payId=crypto.randomUUID();
   const form=new URLSearchParams();
   form.set('mode','payment');
