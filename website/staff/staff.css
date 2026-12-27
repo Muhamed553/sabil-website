@@ -200,3 +200,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--teal)}
   .st-cal-day{min-height:54px;padding:4px}
   .st-cal-pill{font-size:9.5px}
 }
+.st-cal-pill.staff{background:#e4f2ef;color:#17594c}
+.st-cal-pill.vehicle{background:#fef5e1;color:#855b0b}
+.st-cal-pill.equipment{background:#eef2f7;color:#1e456e}

@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /admin/
 Disallow: /staff/
-Sitemap: https://sabil-website.pages.dev/sitemap.xml
+Sitemap: https://www.sabil.lm.com.ly/sitemap.xml
