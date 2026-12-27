@@ -1047,9 +1047,48 @@ if(u.pathname.startsWith('/staff-api/')){
       const types=['staff'];
       if(staffCanFleet(staff))types.push('vehicle');
       if(staffCanEquipment(staff))types.push('equipment');
-      const resv=await env.DB.prepare(`SELECT r.*,b.booking_number FROM resource_reservations r LEFT JOIN bookings b ON b.id=r.booking_id WHERE r.status!='cancelled' AND r.start_date<=? AND r.end_date>=? AND ((r.resource_type='staff' AND r.resource_id=?) OR r.resource_type IN (${types.filter(t=>t!=='staff').map(()=>'?').join(',')||"'__none__'"})) ORDER BY r.start_date ASC LIMIT 120`).bind(mEnd,mStart,staff.id,...types.filter(t=>t!=='staff')).all();
-      const asgn=await env.DB.prepare("SELECT id,assignment_number,title,division,start_date,end_date,status,route_location FROM staff_assignments WHERE staff_id=? AND status!='cancelled' AND start_date IS NOT NULL AND start_date<=? AND COALESCE(end_date,start_date)>=? ORDER BY start_date ASC LIMIT 60").bind(staff.id,mEnd,mStart).all();
-      return res({month:ym,daysInMonth:dim,reservations:resv.results||[],assignments:asgn.results||[]});
+      const [resv,asgn,teamOut,eqOut,vehOut]=await Promise.all([
+        env.DB.prepare(`SELECT r.*,b.booking_number FROM resource_reservations r LEFT JOIN bookings b ON b.id=r.booking_id WHERE r.status!='cancelled' AND r.start_date<=? AND r.end_date>=? AND r.resource_type IN (${types.map(()=>'?').join(',')}) ORDER BY r.start_date ASC LIMIT 200`).bind(mEnd,mStart,...types).all(),
+        env.DB.prepare("SELECT a.id,a.assignment_number,a.title,a.division,a.start_date,a.end_date,a.status,a.route_location,a.staff_id,u.full_name staff_name,u.role staff_role FROM staff_assignments a LEFT JOIN staff_users u ON u.id=a.staff_id WHERE a.status!='cancelled' AND a.start_date IS NOT NULL AND a.start_date<=? AND COALESCE(a.end_date,a.start_date)>=? ORDER BY a.start_date ASC LIMIT 120").bind(mEnd,mStart).all(),
+        env.DB.prepare("SELECT id,full_name,role,availability FROM staff_users WHERE is_active=1 ORDER BY full_name ASC").all(),
+        env.DB.prepare("SELECT id,sku,name_en,name_ar FROM media_equipment").all(),
+        env.DB.prepare("SELECT id,sku,name_en,name_ar FROM mobility_vehicles").all()
+      ]);
+      const nameMap={};
+      for(const u of (teamOut.results||[]))nameMap['staff:'+u.id]=u.full_name;
+      for(const q of (eqOut.results||[]))nameMap['equipment:'+q.id]=q.name_en;
+      for(const v of (vehOut.results||[]))nameMap['vehicle:'+v.id]=v.name_en;
+      const reservations=(resv.results||[]).map(r=>({...r,resource_name:nameMap[r.resource_type+':'+r.resource_id]||r.resource_id}));
+      return res({month:ym,daysInMonth:dim,reservations,assignments:asgn.results||[],staffList:teamOut.results||[]});
+    }
+    if(u.pathname==='/staff-api/schedule/reservations'&&req.method==='POST'){
+      let b;try{b=await req.json()}catch{return res({error:'Invalid JSON.'},400)}
+      const rt=clean(b.resource_type,20),rid=clean(b.resource_id,80);
+      if(rt==='vehicle'&&!staffCanFleet(staff))return res({error:'Role does not include fleet calendar access.'},403);
+      if(rt==='equipment'&&!staffCanEquipment(staff))return res({error:'Role does not include equipment calendar access.'},403);
+      if(rt==='staff'&&rid!==staff.id&&staff.role!=='coordinator')return res({error:'Only coordinators can block another staff member.'},403);
+      if(!RES_TYPES.includes(rt)||!rid)return res({error:'Select a valid resource.'},400);
+      const title=clean(b.title,180),notes=clean(b.notes,1000);
+      const sd=clean(b.start_date,10),ed=clean(b.end_date||b.start_date,10);
+      const qty=rt==='staff'?1:Math.max(1,Math.min(99,parseInt(b.quantity,10)||1));
+      if(title.length<2)return res({error:'Title / trip name is required.'},400);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(sd)||!/^\d{4}-\d{2}-\d{2}$/.test(ed)||ed<sd)return res({error:'End date must be on or after start date.'},400);
+      const chk=await checkResourceConflicts(env,{resourceType:rt,resourceId:rid,startDate:sd,endDate:ed,quantity:qty});
+      if(chk.conflict)return res({error:`Conflict: ${chk.resourceName} is already booked between ${sd} and ${ed}.`,code:'RESOURCE_CONFLICT',...chk},409);
+      const id=crypto.randomUUID();
+      await env.DB.prepare('INSERT INTO resource_reservations(id,resource_type,resource_id,booking_id,title,customer_name,start_date,end_date,quantity,status,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(id,rt,rid,null,title,staff.full_name,sd,ed,qty,'confirmed',notes,'staff:'+staff.full_name).run();
+      await logStaffAction(env,staff,'calendar_reserve',rt,rid,chk.resourceName||rid,`Booked ${chk.resourceName||rid} (x${qty}) ${sd} -> ${ed}: ${title}`,{start_date:sd,end_date:ed,quantity:qty});
+      return res({ok:true,id,resource_name:chk.resourceName},201);
+    }
+    const sresM=u.pathname.match(/^\/staff-api\/schedule\/reservations\/([^/]+)$/);
+    if(sresM&&req.method==='DELETE'){
+      const row=await env.DB.prepare('SELECT * FROM resource_reservations WHERE id=?').bind(sresM[1]).first();
+      if(!row)return res({error:'Reservation not found.'},404);
+      if(staff.role!=='coordinator'&&row.created_by!==('staff:'+staff.full_name)&&!(row.resource_type==='staff'&&row.resource_id===staff.id))return res({error:'Forbidden.'},403);
+      await env.DB.prepare("UPDATE resource_reservations SET status='cancelled' WHERE id=?").bind(row.id).run();
+      await logStaffAction(env,staff,'calendar_cancel',row.resource_type,row.resource_id,row.title,`Cancelled calendar booking: ${row.title} (${row.start_date} -> ${row.end_date})`);
+      return res({ok:true});
     }
     return res({error:'Not found'},404);
   }catch(e){console.error(e);return res({error:'Staff request failed.'},500)}

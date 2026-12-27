@@ -24,7 +24,11 @@
     evStatus: "open",
     search: {},
     schedMonth: new Date().toISOString().slice(0, 7),
-    schedule: { assignments: [], reservations: [], daysInMonth: 30 },
+    schedule: { assignments: [], reservations: [], staffList: [], daysInMonth: 30 },
+    schedFilter: "all",
+    schedStaffId: "",
+    schedBookOpen: false,
+    schedBookDraft: null,
     gpsWatchId: null,
     gpsWakeLock: null,
     gpsKeepAwake: true,
@@ -1162,6 +1166,12 @@
               <div class="st-kicker" dir="ltr">${kickerFn(it)}</div>
               <h3>${esc(tr(it.name_en, it.name_ar || it.name_en))}</h3>
               <p class="st-muted" style="margin:4px 0 0">${esc(tr(it.specs_en, it.specs_ar || it.specs_en))}</p>
+              ${(() => {
+                const rt = key === "eq" ? "equipment" : "vehicle";
+                const bks = (state.schedule.reservations || []).filter((r) => r.resource_type === rt && r.resource_id === it.id);
+                if (!bks.length) return "";
+                return `<div class="st-meta-chips" style="margin-top:6px">${bks.slice(0, 3).map((r) => `<span class="st-chip st-chip-link">📅 ${esc(r.start_date)}${r.end_date && r.end_date !== r.start_date ? " → " + esc(r.end_date) : ""} · ${esc(r.customer_name || (r.created_by || "").replace(/^staff:/, "") || r.title)} (×${r.quantity || 1})</span>`).join("")}</div>`;
+              })()}
             </div>
             <span class="st-badge st-badge-${it.availability_status === "available" ? "completed" : it.availability_status === "limited" ? "in_progress" : "cancelled"}">${esc(tr(stPair[0], stPair[1]))}</span>
           </div>
@@ -1176,7 +1186,8 @@
                 )
                 .join("")}
             </div>
-            <div style="display:flex;align-items:center;gap:6px">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <button type="button" class="st-step-btn" data-stk-cal="${esc(it.id)}" data-stk-type="${key === "eq" ? "equipment" : "vehicle"}">📅 ${tr("Book dates", "حجز بالتقويم")}</button>
               <span class="st-muted" style="font-size:12px">${tr("Available", "المتاح")}:</span>
               <button type="button" class="st-step-btn" data-stk-qty="${esc(it.id)}" data-delta="-1" style="padding:4px 10px" aria-label="-1">−</button>
               <strong style="min-width:34px;text-align:center" dir="ltr">${it.quantity_available}/${it.quantity_total}</strong>
@@ -1209,6 +1220,14 @@
       btn.addEventListener("click", () => {
         const item = allItems.find((x) => x.id === btn.dataset.stkStatus);
         if (item) send(btn, item, smartStock(item, btn.dataset.next, outKey));
+      })
+    );
+    wrap.querySelectorAll("[data-stk-cal]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        state.schedBookOpen = true;
+        state.schedBookDraft = { resource_type: btn.dataset.stkType, resource_id: btn.dataset.stkCal };
+        state.schedFilter = btn.dataset.stkType;
+        showTab("schedule");
       })
     );
     wrap.querySelectorAll("[data-stk-qty]").forEach((btn) =>
@@ -1696,8 +1715,25 @@
     const dim = state.schedule.daysInMonth || new Date(Date.UTC(yy, mm, 0)).getUTCDate();
     const firstDow = new Date(Date.UTC(yy, mm - 1, 1)).getUTCDay();
     const todayStr = new Date().toISOString().slice(0, 10);
-    const asgns = state.schedule.assignments || [];
-    const resvs = state.schedule.reservations || [];
+    const allAsgns = state.schedule.assignments || [];
+    const allResvs = state.schedule.reservations || [];
+    const staffList = state.schedule.staffList || [];
+
+    const asgns = allAsgns.filter((a) => {
+      if (state.schedFilter !== "all" && state.schedFilter !== "staff") return false;
+      if (state.schedStaffId && a.staff_id !== state.schedStaffId) return false;
+      return true;
+    });
+    const resvs = allResvs.filter((r) => {
+      if (state.schedFilter !== "all" && r.resource_type !== state.schedFilter) return false;
+      if (state.schedStaffId) {
+        const stObj = staffList.find((u) => u.id === state.schedStaffId);
+        const matchStaff = (r.resource_type === "staff" && r.resource_id === state.schedStaffId) || (stObj && (r.created_by === "staff:" + stObj.full_name || r.customer_name === stObj.full_name));
+        if (!matchStaff) return false;
+      }
+      return true;
+    });
+
     const dows = isAr() ? ["أحد", "إثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const cells = [];
     for (let i = 0; i < firstDow; i++) cells.push('<div class="st-cal-day empty"></div>');
@@ -1707,25 +1743,145 @@
       const dayR = resvs.filter((r) => r.start_date <= ds && (r.end_date || r.start_date) >= ds);
       cells.push(`<div class="st-cal-day ${ds === todayStr ? "today" : ""}">
         <span class="st-cal-num">${d}</span>
-        ${dayA.slice(0, 2).map((a) => `<span class="st-cal-pill" title="${esc(a.title)}">${esc(a.assignment_number || a.title)}</span>`).join("")}
-        ${dayR.slice(0, 1).map((r) => `<span class="st-cal-pill resv" title="${esc(r.resource_name || r.resource_type)}">${esc(r.resource_name || r.resource_type)}</span>`).join("")}
+        ${dayA.slice(0, 2).map((a) => `<span class="st-cal-pill staff" title="${esc((a.staff_name || "") + ": " + a.title)}">👤 ${esc(a.staff_name || a.assignment_number)}</span>`).join("")}
+        ${dayR.slice(0, 2).map((r) => `<span class="st-cal-pill ${esc(r.resource_type)}" title="${esc(r.resource_name + " — " + r.title + " (" + (r.customer_name || "") + ")")}">${r.resource_type === "vehicle" ? "🚙" : r.resource_type === "equipment" ? "🎥" : "👤"} ${esc(r.resource_name || r.title)}</span>`).join("")}
       </div>`);
     }
+
+    const draft = state.schedBookDraft || { resource_type: state.staff?.canManageFleet ? "vehicle" : state.staff?.canManageEquipment ? "equipment" : "staff", resource_id: state.staff?.id || "" };
+    const resourceOptions = (rt) => {
+      if (rt === "vehicle") return (state.fleet || []).map((v) => `<option value="${esc(v.id)}" ${draft.resource_id === v.id ? "selected" : ""}>${esc(tr(v.name_en, v.name_ar || v.name_en))} (${v.quantity_available}/${v.quantity_total})</option>`).join("");
+      if (rt === "equipment") return (state.equipment || []).map((q) => `<option value="${esc(q.id)}" ${draft.resource_id === q.id ? "selected" : ""}>${esc(tr(q.name_en, q.name_ar || q.name_en))} (${q.quantity_available}/${q.quantity_total})</option>`).join("");
+      return staffList.map((u) => `<option value="${esc(u.id)}" ${(draft.resource_id || state.staff?.id) === u.id ? "selected" : ""}>${esc(u.full_name)} (${esc(u.role)})</option>`).join("");
+    };
+
     mount.innerHTML = `
       <div class="st-sched-bar">
-        <button type="button" class="st-btn st-btn-sm" id="stSchedPrev">← ${tr("Prev", "السابق")}</button>
-        <h3 dir="ltr">${esc(ym)}</h3>
-        <button type="button" class="st-btn st-btn-sm" id="stSchedNext">${tr("Next", "التالي")} →</button>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button type="button" class="st-btn st-btn-sm" id="stSchedPrev">← ${tr("Prev", "السابق")}</button>
+          <h3 dir="ltr">${esc(ym)}</h3>
+          <button type="button" class="st-btn st-btn-sm" id="stSchedNext">${tr("Next", "التالي")} →</button>
+        </div>
+        <button type="button" class="st-btn st-btn-sm st-btn-gold" id="stSchedBookToggle">+ ${tr("Book / Block on Calendar", "حجز / حجب في التقويم")}</button>
       </div>
+
+      <div class="st-toolbar" style="flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between">
+        <div class="st-toolbar-chips">
+          <button type="button" class="st-step-btn ${state.schedFilter === "all" ? "active" : ""}" data-sf="all">${tr("All", "الكل")}</button>
+          <button type="button" class="st-step-btn ${state.schedFilter === "staff" ? "active" : ""}" data-sf="staff">👥 ${tr("Staff", "الفريق")}</button>
+          ${state.staff?.canManageFleet ? `<button type="button" class="st-step-btn ${state.schedFilter === "vehicle" ? "active" : ""}" data-sf="vehicle">🚙 ${tr("Vehicles", "المركبات")}</button>` : ""}
+          ${state.staff?.canManageEquipment ? `<button type="button" class="st-step-btn ${state.schedFilter === "equipment" ? "active" : ""}" data-sf="equipment">🎥 ${tr("Equipment", "المعدات")}</button>` : ""}
+        </div>
+        <select id="stSchedStaffSel" class="st-search" style="max-width:240px;padding:7px 10px">
+          <option value="">${tr("All staff calendars", "تقويم جميع الموظفين")}</option>
+          ${staffList.map((u) => `<option value="${esc(u.id)}" ${state.schedStaffId === u.id ? "selected" : ""}>${esc(u.full_name)} (${esc(u.role)})</option>`).join("")}
+        </select>
+      </div>
+
+      <form id="stSchedBookForm" class="st-card ${state.schedBookOpen ? "" : "hidden"}" style="margin-bottom:16px">
+        <div class="st-section-title" style="margin-bottom:8px">📅 ${tr("Reserve Vehicle, Equipment, or Staff on Calendar", "حجز مركبة أو معدة أو موظف في التقويم")}</div>
+        <div class="st-inline-form">
+          <label class="st-field">
+            <span>${tr("Resource type", "نوع المورد")}</span>
+            <select id="sbType">
+              <option value="staff" ${draft.resource_type === "staff" ? "selected" : ""}>${tr("Staff member", "موظف")}</option>
+              ${state.staff?.canManageFleet ? `<option value="vehicle" ${draft.resource_type === "vehicle" ? "selected" : ""}>${tr("Vehicle", "مركبة")}</option>` : ""}
+              ${state.staff?.canManageEquipment ? `<option value="equipment" ${draft.resource_type === "equipment" ? "selected" : ""}>${tr("Equipment", "معدة")}</option>` : ""}
+            </select>
+          </label>
+          <label class="st-field">
+            <span>${tr("Select item / person", "اختر المورد / الموظف")}</span>
+            <select id="sbResId">${resourceOptions(draft.resource_type)}</select>
+          </label>
+          <label class="st-field">
+            <span>${tr("Start date", "تاريخ البداية")}</span>
+            <input id="sbStart" type="date" value="${todayStr}" required/>
+          </label>
+          <label class="st-field">
+            <span>${tr("End date", "تاريخ النهاية")}</span>
+            <input id="sbEnd" type="date" value="${todayStr}" required/>
+          </label>
+          <label class="st-field">
+            <span>${tr("Quantity", "الكمية")}</span>
+            <input id="sbQty" type="number" min="1" max="99" value="1"/>
+          </label>
+          <label class="st-field st-wide">
+            <span>${tr("Trip / Shoot title", "عنوان المهمة / التصوير")}</span>
+            <input id="sbTitle" type="text" required maxlength="180" placeholder="${tr("e.g. Leptis Magna film crew / VIP airport transfer", "مثلاً: تصوير في لبدة الكبرى / استقبال مطار")}"/>
+          </label>
+          <div class="st-wide" style="display:flex;gap:8px;align-items:center">
+            <button type="submit" id="sbSubmit" class="st-btn st-btn-sm st-btn-primary">${tr("Confirm calendar booking", "تأكيد الحجز في التقويم")}</button>
+            <button type="button" id="sbCancel" class="st-btn st-btn-sm">${tr("Cancel", "إلغاء")}</button>
+          </div>
+        </div>
+      </form>
+
       <div class="st-cal-grid">
         ${dows.map((w) => `<div class="st-cal-dow">${w}</div>`).join("")}
         ${cells.join("")}
       </div>
+
       <div class="st-cards-grid">
-        ${asgns.length ? asgns.map((a) => `<article class="st-card"><div class="st-card-head"><div><div class="st-kicker">${esc(a.assignment_number)} · ${esc(a.division)}</div><h3>${esc(a.title)}</h3><div class="st-meta-chips"><span class="st-chip">📅 ${esc(a.start_date)}${a.end_date ? " → " + esc(a.end_date) : ""}</span>${a.route_location ? `<span class="st-chip">🗺️ ${esc(a.route_location)}</span>` : ""}</div></div><span class="st-badge st-badge-${esc(a.status)}">${esc(a.status)}</span></div></article>`).join("") : `<div class="st-empty">${tr("No scheduled assignments for this month.", "لا توجد مهام مجدولة لهذا الشهر.")}</div>`}
+        ${asgns.map((a) => `<article class="st-card"><div class="st-card-head"><div><div class="st-kicker">👤 ${esc(a.staff_name || "Staff")} · ${esc(a.assignment_number)} · ${esc(a.division)}</div><h3>${esc(a.title)}</h3><div class="st-meta-chips"><span class="st-chip">📅 ${esc(a.start_date)}${a.end_date ? " → " + esc(a.end_date) : ""}</span>${a.route_location ? `<span class="st-chip">🗺️ ${esc(a.route_location)}</span>` : ""}</div></div><span class="st-badge st-badge-${esc(a.status)}">${esc(a.status)}</span></div></article>`).join("")}
+        ${resvs.map((r) => `<article class="st-card"><div class="st-card-head"><div><div class="st-kicker">${r.resource_type === "vehicle" ? "🚙 " + tr("VEHICLE", "مركبة") : r.resource_type === "equipment" ? "🎥 " + tr("EQUIPMENT", "معدة") : "👤 " + tr("STAFF", "موظف")} · ${esc(r.resource_name)} (×${r.quantity || 1})</div><h3>${esc(r.title)}</h3><div class="st-meta-chips"><span class="st-chip">📅 ${esc(r.start_date)}${r.end_date && r.end_date !== r.start_date ? " → " + esc(r.end_date) : ""}</span><span class="st-chip st-chip-link">👤 ${tr("Staff", "الموظف")}: ${esc(r.customer_name || (r.created_by || "").replace(/^staff:/, "") || "Ops")}</span>${r.booking_number ? `<span class="st-chip">🔗 ${esc(r.booking_number)}</span>` : ""}</div></div><button type="button" class="st-btn st-btn-sm st-btn-danger" data-del-sres="${esc(r.id)}">${tr("Cancel", "إلغاء")}</button></div></article>`).join("")}
+        ${!asgns.length && !resvs.length ? `<div class="st-empty">${tr("No scheduled assignments or bookings for this filter.", "لا توجد مهام أو حجوزات مجدولة لهذا الفلتر.")}</div>` : ""}
       </div>`;
+
     $("#stSchedPrev").addEventListener("click", () => { state.schedMonth = shiftMonth(state.schedMonth, -1); loadSchedule(); });
     $("#stSchedNext").addEventListener("click", () => { state.schedMonth = shiftMonth(state.schedMonth, 1); loadSchedule(); });
+    $("#stSchedBookToggle").addEventListener("click", () => { state.schedBookOpen = !state.schedBookOpen; renderSchedule(); });
+    $("#sbCancel")?.addEventListener("click", () => { state.schedBookOpen = false; state.schedBookDraft = null; renderSchedule(); });
+    mount.querySelectorAll("[data-sf]").forEach((b) => b.addEventListener("click", () => { state.schedFilter = b.dataset.sf; renderSchedule(); }));
+    $("#stSchedStaffSel")?.addEventListener("change", (e) => { state.schedStaffId = e.target.value; renderSchedule(); });
+    $("#sbType")?.addEventListener("change", (e) => {
+      const rt = e.target.value;
+      state.schedBookDraft = { resource_type: rt, resource_id: "" };
+      $("#sbResId").innerHTML = resourceOptions(rt);
+    });
+    $("#stSchedBookForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = $("#sbSubmit");
+      btn.disabled = true;
+      try {
+        await api("/staff-api/schedule/reservations", {
+          method: "POST",
+          body: JSON.stringify({
+            resource_type: $("#sbType").value,
+            resource_id: $("#sbResId").value,
+            start_date: $("#sbStart").value,
+            end_date: $("#sbEnd").value,
+            quantity: parseInt($("#sbQty").value, 10) || 1,
+            title: $("#sbTitle").value.trim(),
+          }),
+        });
+        state.schedBookOpen = false;
+        state.schedBookDraft = null;
+        notify(tr("Calendar booking saved & synced!", "تم حفظ الحجز في التقويم ومزامنته!"));
+        await loadSchedule();
+        renderEquipment();
+        renderFleet();
+      } catch (err) {
+        notify(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    mount.querySelectorAll("[data-del-sres]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        if (!confirm(tr("Cancel this calendar booking?", "هل تريد إلغاء هذا الحجز من التقويم؟"))) return;
+        btn.disabled = true;
+        try {
+          await api(`/staff-api/schedule/reservations/${btn.dataset.delSres}`, { method: "DELETE" });
+          notify(tr("Calendar booking cancelled.", "تم إلغاء الحجز من التقويم."));
+          await loadSchedule();
+          renderEquipment();
+          renderFleet();
+        } catch (err) {
+          notify(err.message);
+          btn.disabled = false;
+        }
+      })
+    );
   }
 
   function renderWorkspace() {
@@ -1741,14 +1897,15 @@
   async function loadAllData() {
     const me = await api("/staff-api/me");
     state.staff = me.staff;
-    const reqs = [api("/staff-api/assignments")];
+    const reqs = [api("/staff-api/assignments"), api(`/staff-api/schedule?month=${encodeURIComponent(state.schedMonth)}`).catch(() => ({ assignments: [], reservations: [], staffList: [], daysInMonth: 30 }))];
     if (state.staff.canManageEnquiries) reqs.push(api("/staff-api/enquiries"));
     if (state.staff.canManageEvisa) reqs.push(api("/staff-api/evisa"));
     if (state.staff.canManageEquipment) reqs.push(api("/staff-api/equipment"));
     if (state.staff.canManageFleet) reqs.push(api("/staff-api/vehicles"));
     const results = await Promise.all(reqs);
     state.jobs = results[0].items || [];
-    let idx = 1;
+    state.schedule = results[1] || { assignments: [], reservations: [], staffList: [], daysInMonth: 30 };
+    let idx = 2;
     state.enquiries = state.staff.canManageEnquiries ? results[idx++].items || [] : [];
     state.evisa = state.staff.canManageEvisa ? results[idx++].items || [] : [];
     state.equipment = state.staff.canManageEquipment ? results[idx++].items || [] : [];
