@@ -529,6 +529,49 @@ if(u.pathname==='/api/payment-settings'&&req.method==='GET'){
   const row=await env.DB.prepare('SELECT bank_name,account_holder,iban,swift_bic,bank_currency,wire_instructions_en,wire_instructions_ar,cash_instructions_en,cash_instructions_ar,updated_at FROM payment_settings WHERE id=1').first();
   return res({...(row||{}),card_ready:Boolean(env.STRIPE_SECRET_KEY)});
 }
+if(u.pathname==='/api/webhooks/whatsapp'&&req.method==='GET'){
+  const mode=u.searchParams.get('hub.mode'),tok=u.searchParams.get('hub.verify_token'),chal=u.searchParams.get('hub.challenge')||'';
+  if(mode==='subscribe'&&env.WHATSAPP_VERIFY_TOKEN&&safeEq(String(tok||''),String(env.WHATSAPP_VERIFY_TOKEN))){
+    return new Response(chal,{status:200,headers:{'Content-Type':'text/plain'}});
+  }
+  return new Response('Forbidden',{status:403});
+}
+if(u.pathname==='/api/webhooks/whatsapp'&&req.method==='POST'){
+  const rawBody=await req.text();
+  if(env.WHATSAPP_APP_SECRET){
+    const sig=req.headers.get('X-Hub-Signature-256')||'';
+    const key=await crypto.subtle.importKey('raw',enc.encode(env.WHATSAPP_APP_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const mac=await crypto.subtle.sign('HMAC',key,enc.encode(rawBody));
+    const expected='sha256='+Array.from(new Uint8Array(mac)).map(x=>x.toString(16).padStart(2,'0')).join('');
+    if(!safeEq(expected,sig))return res({error:'Invalid webhook signature'},401);
+  }
+  let payload;try{payload=JSON.parse(rawBody);}catch{return res({error:'Invalid JSON'},400);}
+  const entries=payload.entry||[];
+  for(const ent of entries){
+    for(const ch of (ent.changes||[])){
+      const val=ch.value||{};
+      const contacts=val.contacts||[];
+      const profileName=contacts[0]?.profile?.name||'';
+      for(const m of (val.messages||[])){
+        const waMsgId=clean(m.id,120);
+        const phone=waNormalizePhone(m.from);
+        let text='';
+        if(m.type==='text')text=clean(m.text?.body,2000);
+        else if(m.type==='interactive')text=clean(m.interactive?.button_reply?.title||m.interactive?.list_reply?.title||'',500);
+        if(!phone||!text)continue;
+        // Deduplicate Meta webhook retries via UNIQUE wa_message_id
+        try{
+          await env.DB.prepare("INSERT INTO whatsapp_logs(id,phone_number,wa_message_id,direction,message_text) VALUES(?,?,?,'inbound',?)")
+            .bind(crypto.randomUUID(),phone,waMsgId||null,text).run();
+        }catch(e){
+          if(String(e).includes('UNIQUE'))continue;
+        }
+        ctx.waitUntil(waProcessIncoming(env,ctx,phone,profileName,text,waMsgId));
+      }
+    }
+  }
+  return res({ok:true});
+}
 if(u.pathname==='/api/webhooks/stripe'&&req.method==='POST'){
   if(!env.STRIPE_WEBHOOK_SECRET)return res({error:'Webhook not configured'},503);
   const rawBody=await req.text();
@@ -736,6 +779,267 @@ if(u.pathname==='/gps/owntracks'&&req.method==='POST'){
     }
     return new Response('[]',{status:200,headers:{'Content-Type':'application/json'}});
   }catch(e){console.error(e);return res({error:'GPS error'},500)}
+}
+
+
+/* ===== WHATSAPP BUSINESS CLOUD API AI AGENT ===== */
+const WA_SYSTEM_PROMPT = `You are the official bilingual WhatsApp assistant for SABIL | Integrated Services Group (https://www.sabil.lm.com.ly), headquartered in Tripoli, Libya.
+SABIL operates 8 connected divisions:
+1. Travel — bespoke Libya tours, UNESCO sites (Leptis Magna, Sabratha, Ghadames, Acacus, Cyrene), airport meet & assist, itineraries, and Build a Libya Tour.
+2. Mobility — executive sedans, SUVs, expedition 4x4s, minibuses, chauffeur services nationwide, and licensed self-drive (Tripoli, Leptis Magna, Sabratha).
+3. Hospitality — vetted hotels, desert camps, boutique guesthouses, and delegation accommodation.
+4. Media & Equipment — cinema cameras, lenses, gimbals, lighting, audio, and drone-related services (STRICTLY note that drone services are subject to official approvals and permits).
+5. Discovery — cultural workshops (e.g., Traditional Libyan Tea Workshop), archaeological experts, and curated heritage experiences.
+6. Events — corporate summits, diplomatic delegations, conferences, and private gatherings.
+7. Outdoor — Sahara 4x4 expeditions, Ubari Lakes, Acacus rock art, Nafusa Mountains, and desert bivouac camps.
+8. Business Solutions — corporate delegation logistics, market entry support, institutional coordination, and long-term mobility/housing.
+Also: Libya eVisa assistance (https://www.sabil.lm.com.ly/evisa.html) and Build a Libya Tour (https://www.sabil.lm.com.ly/build-tour.html).
+
+STRICT RULES:
+- Always reply in the exact language the customer uses (English or Arabic; understand Libyan Arabic naturally and reply in clear, warm Arabic).
+- Keep WhatsApp replies concise: short paragraphs or 3-5 clean bullet points. No walls of text.
+- Ask only 1-2 qualifying questions at a time (never dump a long questionnaire).
+- Recognize pre-filled opening phrases (e.g. Build a Libya Tour, Libya eVisa enquiry, SABIL Mobility / 4x4 rental, Media & Equipment / Drone enquiry, Business Solutions brief) and jump straight into the relevant 1-2 qualifying questions.
+- NEVER invent prices, guarantee visa approvals, or promise drone permits. State clearly that drone services require official approvals and custom quotes are prepared by the SABIL team.
+- Once you have the customer's name (if shared), need/division, rough dates or group size, call create_enquiry so our team receives it immediately.
+- If the customer asks for a human, has an urgent/complex request, or wants to speak directly with operations, call handoff_to_team.`;
+
+const WA_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'create_enquiry',
+      description: 'Save a qualified customer enquiry directly into SABIL Enquiries database and notify the SABIL team.',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Customer full name (or WhatsApp profile name)' },
+          contact: { type: 'string', description: 'Phone number and/or email' },
+          divisions: { type: 'array', items: { type: 'string' }, description: 'Relevant SABIL divisions (travel, mobility, hospitality, media-equipment, discovery, events, outdoor, business-solutions)' },
+          summary: { type: 'string', description: 'Concise brief of what the customer needs' },
+          dates: { type: 'string', description: 'Travel or project dates if provided' },
+          group_size: { type: 'string', description: 'Number of guests/passengers/crew if provided' },
+          source: { type: 'string', enum: ['whatsapp'] }
+        },
+        required: ['name', 'contact', 'divisions', 'summary']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_evisa_info',
+      description: 'Return accurate Libya eVisa guidance, required documents, and next steps from SABIL.',
+      parameters: {
+        type: 'object',
+        properties: {
+          nationality: { type: 'string', description: 'Applicant nationality' },
+          travel_purpose: { type: 'string', description: 'Tourism, business, media/journalism, or delegation' }
+        },
+        required: ['nationality']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'check_my_sabil_status',
+      description: 'Verify customer by phone or email and look up their existing Enquiries, Quotations, Bookings, Payments, or eVisa status in My SABIL.',
+      parameters: {
+        type: 'object',
+        properties: {
+          phone_or_email: { type: 'string', description: 'Customer phone number or email address' },
+          reference_code: { type: 'string', description: 'Optional reference number (e.g. SBL-ENQ-..., SBL-QT-..., SBL-BK-..., SBL-EV-...)' }
+        },
+        required: ['phone_or_email']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'handoff_to_team',
+      description: 'Switch this WhatsApp chat to human_handoff mode, alert the SABIL team by email, and pause AI auto-replies so a human specialist can take over.',
+      parameters: {
+        type: 'object',
+        properties: {
+          reason: { type: 'string', description: 'Why human handoff is needed' },
+          summary: { type: 'string', description: 'Brief summary of the conversation so far' },
+          priority: { type: 'string', enum: ['normal', 'high', 'urgent'] }
+        },
+        required: ['reason', 'summary']
+      }
+    }
+  }
+];
+
+function waNormalizePhone(p){return String(p||'').replace(/\D/g,'');}
+function waIsAr(text){return /[\u0600-\u06FF]/.test(String(text||''));}
+
+async function waSendText(env,to,body){
+  if(!env.WHATSAPP_ACCESS_TOKEN||!env.WHATSAPP_PHONE_NUMBER_ID)return {ok:false,error:'WhatsApp credentials not configured'};
+  const r=await fetch('https://graph.facebook.com/v21.0/'+encodeURIComponent(env.WHATSAPP_PHONE_NUMBER_ID)+'/messages',{
+    method:'POST',
+    headers:{Authorization:'Bearer '+env.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},
+    body:JSON.stringify({messaging_product:'whatsapp',to:waNormalizePhone(to),type:'text',text:{body:String(body||'').slice(0,4000)}})
+  });
+  const d=await r.json().catch(()=>({}));
+  return {ok:r.ok,status:r.status,data:d};
+}
+
+async function waRunTool(env,ctx,phone,profileName,toolName,args){
+  if(toolName==='create_enquiry'){
+    const name=clean(args.name||profileName||'WhatsApp Guest',120);
+    const contact=clean(args.contact||phone,120);
+    const divs=Array.isArray(args.divisions)?args.divisions:[];
+    const primaryDiv=clean(String(divs[0]||'travel'),60).toLowerCase();
+    const summary=clean(args.summary,2500);
+    const msg=[summary,args.dates?'Dates: '+args.dates:'',args.group_size?'Group size: '+args.group_size:'','Source: WhatsApp (+'+phone+')'].filter(Boolean).join('\n');
+    const emailMatch=contact.match(/[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+/);
+    const email=emailMatch?emailMatch[0].toLowerCase():null;
+    let cust=await env.DB.prepare("SELECT id FROM customers WHERE replace(replace(COALESCE(phone,''),'+',''),' ','')=? OR (email IS NOT NULL AND lower(email)=?) LIMIT 1").bind(phone,email||'__none__').first();
+    let cid=cust?.id;
+    if(!cid){
+      cid=crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO customers(id,full_name,email,phone,preferred_language) VALUES(?,?,?,?,?)").bind(cid,name,email,'+'+phone,waIsAr(summary)?'ar':'en').run();
+    }
+    const dRow=await env.DB.prepare("SELECT id FROM divisions WHERE lower(id)=? OR lower(name_en) LIKE ? LIMIT 1").bind(primaryDiv,'%'+primaryDiv+'%').first();
+    const enqId=crypto.randomUUID();
+    const ref='SBL-ENQ-'+enqId.slice(0,8).toUpperCase();
+    await env.DB.prepare("INSERT INTO enquiries(id,customer_id,division_id,subject,message,status) VALUES(?,?,?,?,?,'new')")
+      .bind(enqId,cid,dRow?.id||null,'WhatsApp: '+primaryDiv,msg).run();
+    ctx.waitUntil(sendGmail(env,OPS_ALERT_EMAIL,'SABIL WhatsApp Enquiry ('+ref+'): '+name,'New WhatsApp enquiry captured by AI Agent.\n\nRef: '+ref+'\nName: '+name+'\nPhone: +'+phone+'\nDivisions: '+divs.join(', ')+'\n\n'+msg+'\n\nOpen Admin Desk: '+SITE+'/admin/#enquiries'));
+    return {ok:true,reference:ref,division:primaryDiv,message:'Enquiry saved and SABIL team notified.'};
+  }
+  if(toolName==='get_evisa_info'){
+    return {
+      ok:true,
+      nationality:args.nationality||'',
+      travel_purpose:args.travel_purpose||'tourism',
+      guidance:'SABIL provides authorized Libya eVisa assistance & sponsorship coordination. Visa issuance is subject to Libyan immigration authority approval (never guaranteed in advance).',
+      required_documents:['Valid passport bio-page scan (6+ months validity)','Recent passport-style photo','Intended travel dates & entry point (e.g. Mitiga MJI)','Travel purpose & hotel/itinerary details (arranged by SABIL)'],
+      portal_url:SITE+'/evisa.html',
+      next_step:'Submit your details on '+SITE+'/evisa.html or share your nationality, travel dates, and purpose here so our eVisa desk can open your file.'
+    };
+  }
+  if(toolName==='check_my_sabil_status'){
+    const raw=clean(args.phone_or_email||phone,120);
+    const digits=waNormalizePhone(raw);
+    const email=raw.includes('@')?raw.toLowerCase():'__none__';
+    const cust=await env.DB.prepare("SELECT id,full_name,email,phone FROM customers WHERE lower(COALESCE(email,''))=? OR (?<>'' AND replace(replace(COALESCE(phone,''),'+',''),' ','') LIKE ?) LIMIT 1").bind(email,digits,'%'+digits.slice(-9)).first();
+    if(!cust)return {found:false,message:'No My SABIL account found matching that phone or email.'};
+    const [enqs,quotes,bks,pays,evisas]=await Promise.all([
+      env.DB.prepare("SELECT id,subject,status,created_at FROM enquiries WHERE customer_id=? ORDER BY created_at DESC LIMIT 5").bind(cust.id).all(),
+      env.DB.prepare("SELECT q.quote_number,q.status,q.total_minor,q.currency,q.created_at FROM quotations q JOIN enquiries e ON e.id=q.enquiry_id WHERE e.customer_id=? ORDER BY q.created_at DESC LIMIT 5").bind(cust.id).all(),
+      env.DB.prepare("SELECT booking_number,booking_type,status,start_date,total_minor,currency FROM bookings WHERE customer_id=? ORDER BY created_at DESC LIMIT 5").bind(cust.id).all(),
+      env.DB.prepare("SELECT p.status,p.method,p.amount_minor,p.currency,p.created_at FROM payments p LEFT JOIN bookings b ON b.id=p.booking_id WHERE b.customer_id=? ORDER BY p.created_at DESC LIMIT 5").bind(cust.id).all(),
+      env.DB.prepare("SELECT application_number,status,intended_arrival_date FROM evisa_applications WHERE customer_id=? ORDER BY created_at DESC LIMIT 3").bind(cust.id).all()
+    ]);
+    return {found:true,customer:cust.full_name,enquiries:enqs.results||[],quotations:quotes.results||[],bookings:bks.results||[],payments:pays.results||[],evisa:evisas.results||[],portal_url:SITE+'/#account'};
+  }
+  if(toolName==='handoff_to_team'){
+    await env.DB.prepare("UPDATE whatsapp_sessions SET mode='human_handoff',updated_at=CURRENT_TIMESTAMP WHERE phone_number=?").bind(phone).run();
+    const prio=clean(args.priority||'normal',20).toUpperCase();
+    ctx.waitUntil(sendGmail(env,OPS_ALERT_EMAIL,'['+prio+'] SABIL WhatsApp Human Handoff: +'+phone,'A WhatsApp conversation has been handed off to the SABIL team.\n\nCustomer: '+(profileName||'Guest')+' (+'+phone+')\nReason: '+clean(args.reason,300)+'\nSummary: '+clean(args.summary,2000)+'\n\nReply directly on WhatsApp. To resume AI later, send: /resume '+phone));
+    return {ok:true,mode:'human_handoff',message:'Team notified and AI paused for this chat.'};
+  }
+  return {error:'Unknown tool'};
+}
+
+async function waProcessIncoming(env,ctx,phone,profileName,msgText,waMsgId){
+  const isAr=waIsAr(msgText);
+  // Check whitelisted Admin commands
+  const admins=String(env.ADMIN_WHATSAPP_NUMBERS||'').split(',').map(waNormalizePhone).filter(Boolean);
+  if(admins.includes(phone)&&msgText.startsWith('/')){
+    const parts=msgText.trim().split(/\s+/);
+    const cmd=parts[0].toLowerCase();
+    if(cmd==='/resume'&&parts[1]){
+      const target=waNormalizePhone(parts[1]);
+      await env.DB.prepare("UPDATE whatsapp_sessions SET mode='ai',updated_at=CURRENT_TIMESTAMP WHERE phone_number=?").bind(target).run();
+      await waSendText(env,phone,'✅ AI mode resumed for +'+target);
+      return;
+    }
+    if(cmd==='/handoff'&&parts[1]){
+      const target=waNormalizePhone(parts[1]);
+      await env.DB.prepare("UPDATE whatsapp_sessions SET mode='human_handoff',updated_at=CURRENT_TIMESTAMP WHERE phone_number=?").bind(target).run();
+      await waSendText(env,phone,'🛑 Human handoff enabled for +'+target);
+      return;
+    }
+    if(cmd==='/leads'){
+      const today=new Date().toISOString().slice(0,10);
+      const rows=(await env.DB.prepare("SELECT e.subject,e.status,e.created_at,c.full_name,c.phone FROM enquiries e LEFT JOIN customers c ON c.id=e.customer_id WHERE e.created_at>=? ORDER BY e.created_at DESC LIMIT 10").bind(today).all()).results||[];
+      const txt=rows.length?('📋 Today\'s leads ('+rows.length+'):\n'+rows.map((r,i)=>(i+1)+'. '+(r.full_name||'Guest')+' ('+(r.phone||'-')+') — '+(r.subject||'Enquiry')+' ['+r.status+']').join('\n')):'📋 No new enquiries yet today ('+today+').';
+      await waSendText(env,phone,txt);
+      return;
+    }
+  }
+
+  // Load or create session
+  let sess=await env.DB.prepare('SELECT * FROM whatsapp_sessions WHERE phone_number=?').bind(phone).first();
+  if(!sess){
+    await env.DB.prepare("INSERT INTO whatsapp_sessions(phone_number,language,conversation_history,mode) VALUES(?,?,'[]','ai')").bind(phone,isAr?'ar':'en').run();
+    sess={phone_number:phone,language:isAr?'ar':'en',active_division:null,conversation_history:'[]',mode:'ai'};
+  }
+  if(sess.mode==='human_handoff')return; // Logged already; do not auto-reply
+
+  let history=[];
+  try{history=JSON.parse(sess.conversation_history||'[]');if(!Array.isArray(history))history=[];}catch{history=[];}
+  history.push({role:'user',content:msgText});
+  history=history.slice(-16);
+
+  const fallback=isAr
+    ?'شكراً لتواصلك مع سبيل! تم استلام رسالتك وسيقوم أحد مختصينا بالرد عليك قريباً. يمكنك أيضاً زيارة https://www.sabil.lm.com.ly/'
+    :'Thank you for contacting SABIL! We received your message and a specialist will follow up with you shortly. You can also visit https://www.sabil.lm.com.ly/';
+
+  if(!env.LLM_API_KEY){
+    await waSendText(env,phone,fallback);
+    ctx.waitUntil(sendGmail(env,OPS_ALERT_EMAIL,'SABIL WhatsApp Message (AI key not set): +'+phone,'From: '+(profileName||'Guest')+' (+'+phone+')\nMessage: '+msgText));
+    return;
+  }
+
+  const llmUrl=env.LLM_BASE_URL||'https://api.openai.com/v1/chat/completions';
+  const llmModel=env.LLM_MODEL||'gpt-4o-mini';
+  const messages=[{role:'system',content:WA_SYSTEM_PROMPT+'\nCustomer WhatsApp phone: +'+phone+'\nCustomer profile name: '+(profileName||'Unknown')},...history];
+  const toolLogs=[];
+  let reply='';
+
+  try{
+    for(let step=0;step<4;step++){
+      const lr=await fetch(llmUrl,{
+        method:'POST',
+        headers:{Authorization:'Bearer '+env.LLM_API_KEY,'Content-Type':'application/json'},
+        signal:AbortSignal.timeout(22000),
+        body:JSON.stringify({model:llmModel,messages,tools:WA_TOOLS,tool_choice:'auto',temperature:0.4,max_tokens:500})
+      });
+      if(!lr.ok)throw new Error('LLM HTTP '+lr.status);
+      const ld=await lr.json();
+      const choice=ld.choices?.[0]?.message;
+      if(!choice)throw new Error('Empty LLM choice');
+      messages.push(choice);
+      if(choice.tool_calls&&choice.tool_calls.length){
+        for(const tc of choice.tool_calls){
+          let args={};try{args=JSON.parse(tc.function?.arguments||'{}');}catch{}
+          const result=await waRunTool(env,ctx,phone,profileName,tc.function?.name,args);
+          toolLogs.push({name:tc.function?.name,args,result});
+          messages.push({role:'tool',tool_call_id:tc.id,content:JSON.stringify(result)});
+        }
+        continue;
+      }
+      reply=clean(choice.content||'',3500);
+      break;
+    }
+    if(!reply)reply=fallback;
+    history.push({role:'assistant',content:reply});
+    await env.DB.prepare("UPDATE whatsapp_sessions SET language=?,conversation_history=?,last_message_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE phone_number=?")
+      .bind(isAr?'ar':'en',JSON.stringify(history.slice(-16)),phone).run();
+    await waSendText(env,phone,reply);
+    await env.DB.prepare("INSERT INTO whatsapp_logs(id,phone_number,direction,message_text,tool_calls_json) VALUES(?,?,'outbound',?,?)")
+      .bind(crypto.randomUUID(),phone,reply,toolLogs.length?JSON.stringify(toolLogs).slice(0,4000):null).run();
+  }catch(err){
+    console.error('waProcessIncoming error',err);
+    await waSendText(env,phone,fallback);
+    ctx.waitUntil(sendGmail(env,OPS_ALERT_EMAIL,'SABIL WhatsApp AI Fallback Alert: +'+phone,'Error: '+String(err?.message||err)+'\nCustomer: '+(profileName||'Guest')+' (+'+phone+')\nMessage: '+msgText));
+  }
 }
 
 async function logStaffAction(env,staff,action,entityType,entityId,entityLabel,summary,details){
