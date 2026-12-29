@@ -1438,8 +1438,22 @@ $("#loginForm").addEventListener("submit", async (ev) => {
   b.disabled = true;
   $("#loginError").textContent = "";
   try {
-    await api("/admin-api/login", { method: "POST", body: JSON.stringify({ password: $("#adminPassword").value }) });
+    const out = await api("/admin-api/login", {
+      method: "POST",
+      body: JSON.stringify({
+        password: $("#adminPassword").value,
+        totp: ($("#adminTotp")?.value || "").trim(),
+      }),
+    });
+    if (out && out.requireTotp) {
+      $("#adminTotpWrap")?.classList.remove("hidden");
+      $("#adminTotp")?.focus();
+      $("#loginError").textContent = "Enter the 6-digit code from your Authenticator app.";
+      return;
+    }
     $("#adminPassword").value = "";
+    if ($("#adminTotp")) $("#adminTotp").value = "";
+    $("#adminTotpWrap")?.classList.add("hidden");
     await initializeAdmin(false);
   } catch (e) {
     $("#loginError").textContent = e.message;
