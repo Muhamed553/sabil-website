@@ -1499,3 +1499,4 @@ if(mediaEnquiry) mediaEnquiry.addEventListener("click",()=>{
 
 if(language==="ar") applyLanguage("ar");
 
+document.querySelectorAll("video.hero-video").forEach(v=>{v.muted=true;v.play().catch(()=>{});});
